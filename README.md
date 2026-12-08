@@ -34,7 +34,7 @@ Modular monolith: Django + DRF backend, React frontend, PostgreSQL.
 ## Layout
 
 - backend/         Django project (config/ and apps/)
-- frontend/        React app (not created yet)
+- frontend/        React + TypeScript + Vite app
 - infrastructure/  Docker and deployment files
 - docs/            Architecture, database and API notes
 
