@@ -37,3 +37,8 @@ Modular monolith: Django + DRF backend, React frontend, PostgreSQL.
 - frontend/        React app (not created yet)
 - infrastructure/  Docker and deployment files
 - docs/            Architecture, database and API notes
+
+## Notes
+
+- The database password in `backend/.env` must match `POSTGRES_PASSWORD` in `infrastructure/docker-compose.yml`.
+- Auth endpoints: `/api/v1/auth/login/`, `/refresh/`, `/logout/`, `/me/`.
