@@ -13,7 +13,7 @@ class Weekday(models.IntegerChoices):
 
 
 class DoctorSchedule(models.Model):
-    # Who, where (stored as IDs: senior's decision)
+    # Who, where (stored as IDs:
     facility_id = models.BigIntegerField(db_index=True)
     department_id = models.BigIntegerField(db_index=True)
     practitioner_id = models.BigIntegerField(db_index=True)
@@ -55,3 +55,35 @@ class DoctorSchedule(models.Model):
 
     def __str__(self):
         return f"Doctor #{self.practitioner_id} {self.get_weekday_display()} {self.start_time:%H:%M}-{self.end_time:%H:%M}"
+
+class Slot(models.Model):
+    schedule = models.ForeignKey(DoctorSchedule, on_delete=models.PROTECT, related_name="slots")
+    facility_id = models.BigIntegerField(db_index=True)
+    department_id = models.BigIntegerField(db_index=True)
+    practitioner_id = models.BigIntegerField(db_index=True)
+
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField()
+    is_blocked = models.BooleanField(default=False, help_text="Doctor on leave or session cancelled")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["start_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["practitioner_id", "start_at"],
+                name="one_slot_per_doctor_per_time",
+                violation_error_message="This doctor already has a slot at this time.",
+            ),
+            models.CheckConstraint(
+                condition=Q(end_at__gt=F("start_at")),
+                name="slot_end_after_start",
+                violation_error_message="Slot must end after it starts.",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Doctor #{self.practitioner_id} {self.start_at:%Y-%m-%d %H:%M}"      
+      
