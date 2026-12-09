@@ -6,6 +6,8 @@ catches every single-digit typo and every swap of two adjacent digits.
 
 import re
 
+from django.core.exceptions import ValidationError
+
 _D = [
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
     [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
@@ -31,10 +33,18 @@ _P = [
 _INV = [0, 4, 3, 2, 1, 5, 6, 7, 8, 9]
 
 NUMBER_DIGITS = 7
-_UHID_RE = re.compile(r"^([A-Z]\d{2})-(\d{7})-(\d)$")
+# ASCII only: \d and $ would also accept Devanagari digits and a trailing newline.
+_PREFIX_RE = re.compile(r"[A-Z][0-9]{2}", re.ASCII)
+_UHID_RE = re.compile(r"([A-Z][0-9]{2})-([0-9]{7})-([0-9])", re.ASCII)
+
+
+def _require_ascii_digits(number: str) -> None:
+    if not (number and number.isascii() and number.isdigit()):
+        raise ValueError("Only ASCII digits 0-9 are allowed.")
 
 
 def verhoeff_check_digit(number: str) -> int:
+    _require_ascii_digits(number)
     c = 0
     for i, ch in enumerate(reversed(number)):
         c = _D[c][_P[(i + 1) % 8][int(ch)]]
@@ -42,6 +52,7 @@ def verhoeff_check_digit(number: str) -> int:
 
 
 def verhoeff_is_valid(number_with_check: str) -> bool:
+    _require_ascii_digits(number_with_check)
     c = 0
     for i, ch in enumerate(reversed(number_with_check)):
         c = _D[c][_P[i % 8][int(ch)]]
@@ -49,6 +60,10 @@ def verhoeff_is_valid(number_with_check: str) -> bool:
 
 
 def format_uhid(prefix: str, number: int) -> str:
+    if not _PREFIX_RE.fullmatch(prefix or ""):
+        raise ValueError(f"UHID prefix must be one capital letter and two digits, got {prefix!r}")
+    if number < 1:
+        raise ValueError("UHID number must be 1 or more")
     digits = f"{number:0{NUMBER_DIGITS}d}"
     if len(digits) > NUMBER_DIGITS:
         raise ValueError("UHID number space exhausted for this prefix")
@@ -56,8 +71,16 @@ def format_uhid(prefix: str, number: int) -> str:
 
 
 def is_valid_uhid(value: str) -> bool:
-    match = _UHID_RE.match(value or "")
+    if not isinstance(value, str):
+        return False
+    match = _UHID_RE.fullmatch(value)
     if not match:
         return False
     _, digits, check = match.groups()
     return verhoeff_is_valid(digits + check)
+
+
+def validate_uhid(value: str) -> None:
+    """Django field validator."""
+    if not is_valid_uhid(value):
+        raise ValidationError("Not a valid UHID (wrong format or check digit).", code="invalid_uhid")

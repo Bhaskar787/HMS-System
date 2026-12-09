@@ -95,6 +95,18 @@ class RoleAssignment(AuditedModel):
                 condition=Q(valid_to__isnull=True) | Q(valid_to__gte=F("valid_from")),
                 name="role_valid_to_after_from",
             ),
+            # No duplicate assignment. Two constraints because a NULL
+            # department never compares equal in a plain unique constraint.
+            models.UniqueConstraint(
+                fields=["user", "group", "facility", "department", "valid_from"],
+                condition=Q(department__isnull=False),
+                name="uniq_role_assignment_with_department",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "group", "facility", "valid_from"],
+                condition=Q(department__isnull=True),
+                name="uniq_role_assignment_facility_wide",
+            ),
         ]
 
     def __str__(self):

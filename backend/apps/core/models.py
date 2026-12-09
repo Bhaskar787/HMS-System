@@ -1,5 +1,14 @@
 from django.conf import settings
+from django.core.validators import RegexValidator
 from django.db import models
+from django.db.models import Q
+
+from .audit_context import get_current_user_id
+
+# UHID prefix: one letter and two digits, e.g. A01 (see apps.patients.uhid).
+GROUP_CODE_PATTERN = r"^[A-Z][0-9]{2}$"
+# Fiscal year in BS, e.g. 2083-84.
+FISCAL_YEAR_PATTERN = r"^[0-9]{4}-[0-9]{2}$"
 
 
 class AuditedModel(models.Model):
@@ -27,6 +36,21 @@ class AuditedModel(models.Model):
     class Meta:
         abstract = True
 
+    def save(self, *args, **kwargs):
+        """Fill created_by / updated_by from the acting user (see
+        apps.core.audit_context). Rows saved outside a request keep NULL."""
+        update_fields = kwargs.get("update_fields")
+        user_id = get_current_user_id()
+        if user_id is not None:
+            if self._state.adding and self.created_by_id is None:
+                self.created_by_id = user_id
+            self.updated_by_id = user_id
+            if update_fields:
+                kwargs["update_fields"] = {*update_fields, "updated_by"}
+        if update_fields:
+            kwargs["update_fields"] = {*kwargs["update_fields"], "updated_at"}
+        super().save(*args, **kwargs)
+
 
 class Facility(AuditedModel):
     """A hospital or branch. group_code is shared by all branches of one
@@ -34,12 +58,21 @@ class Facility(AuditedModel):
 
     code = models.CharField(max_length=10, unique=True)
     name = models.CharField(max_length=200)
-    group_code = models.CharField(max_length=10)
+    group_code = models.CharField(
+        max_length=10,
+        validators=[RegexValidator(GROUP_CODE_PATTERN, "Use one capital letter and two digits, e.g. A01.")],
+    )
     is_active = models.BooleanField(default=True)
 
     class Meta:
         verbose_name_plural = "facilities"
         ordering = ["code"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(group_code__regex=GROUP_CODE_PATTERN),
+                name="facility_group_code_format",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.code} - {self.name}"
@@ -123,12 +156,25 @@ class NumberSeries(AuditedModel):
 
     scope = models.CharField(max_length=20)
     series_type = models.CharField(max_length=20)
-    fiscal_year = models.CharField(max_length=9, blank=True, default="")
+    fiscal_year = models.CharField(
+        max_length=9,
+        blank=True,
+        default="",
+        validators=[RegexValidator(FISCAL_YEAR_PATTERN, "Use the form 2083-84.")],
+    )
     current_value = models.PositiveBigIntegerField(default=0)
 
     class Meta:
         verbose_name_plural = "number series"
         constraints = [
+            models.CheckConstraint(
+                condition=Q(fiscal_year="") | Q(fiscal_year__regex=FISCAL_YEAR_PATTERN),
+                name="number_series_fiscal_year_format",
+            ),
+            models.CheckConstraint(
+                condition=~Q(scope="") & ~Q(series_type=""),
+                name="number_series_scope_and_type_set",
+            ),
             models.UniqueConstraint(
                 fields=["scope", "series_type", "fiscal_year"], name="uniq_number_series"
             ),
