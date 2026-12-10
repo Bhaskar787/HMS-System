@@ -1,5 +1,7 @@
 from django.db import models
 from django.db.models import F, Q
+from django.utils import timezone
+
 
 
 class Weekday(models.IntegerChoices):
@@ -29,7 +31,7 @@ class DoctorSchedule(models.Model):
     valid_to = models.DateField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
-    # Housekeeping 
+    # Housekeeping
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -85,5 +87,65 @@ class Slot(models.Model):
         ]
 
     def __str__(self):
-        return f"Doctor #{self.practitioner_id} {self.start_at:%Y-%m-%d %H:%M}"      
-      
+        return f"Doctor #{self.practitioner_id} {timezone.localtime(self.start_at):%Y-%m-%d %H:%M}"
+
+class Appointment(models.Model):
+    class Status(models.TextChoices):
+        HELD = "held", "Held (online, awaiting payment)"
+        BOOKED = "booked", "Booked"
+        CHECKED_IN = "checked_in", "Checked in"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+        NO_SHOW = "no_show", "No-show"
+        EXPIRED = "expired", "Hold expired"
+
+    class Channel(models.TextChoices):
+        COUNTER = "counter", "Counter"
+        PHONE = "phone", "Phone"
+        ONLINE = "online", "Online"
+        WALK_IN = "walk_in", "Walk-in"
+
+    # These statuses occupy a seat.
+    ACTIVE = ["held", "booked", "checked_in"]
+
+    patient_id = models.BigIntegerField(db_index=True)
+    slot = models.ForeignKey(Slot, on_delete=models.PROTECT, related_name="appointments")
+
+    practitioner_id = models.BigIntegerField()
+    appointment_date = models.DateField()
+
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.BOOKED)
+    channel = models.CharField(max_length=10, choices=Channel.choices, default=Channel.COUNTER)
+    hold_expires_at = models.DateTimeField(null=True, blank=True)     # used in 4B
+    checked_in_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancel_reason = models.CharField(max_length=200, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["slot__start_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["slot"],
+                condition=Q(status__in=["held", "booked", "checked_in"]),
+                name="one_active_appointment_per_slot",
+                violation_error_message="This slot is already booked.",
+            ),
+            models.UniqueConstraint(
+                fields=["patient_id", "practitioner_id", "appointment_date"],
+                condition=Q(status__in=["held", "booked", "checked_in"]),
+                name="one_active_appointment_per_patient_doctor_day",
+                violation_error_message="Patient already has an appointment with this doctor on this day.",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status="held") | Q(hold_expires_at__isnull=False),
+                name="held_needs_expiry",
+                violation_error_message="A held appointment must have an expiry time.",
+            ),
+
+        ]
+
+    def __str__(self):
+        return f"Patient #{self.patient_id} → {self.slot} ({self.status})"
