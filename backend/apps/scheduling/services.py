@@ -1,9 +1,17 @@
 import datetime as dt
 
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import DoctorSchedule, Slot
+from .models import Appointment, DoctorSchedule, Slot
 
+HOLD_MINUTES = 10   #  online pre-payment holds the slot for 10 minutes
+
+def _expire_stale_holds(**filters):
+    """Turn holds whose 10 minutes are over into 'expired'. Returns how many."""
+    return Appointment.objects.filter(
+        status=Appointment.Status.HELD, hold_expires_at__lte=timezone.now(), **filters
+    ).update(status=Appointment.Status.EXPIRED)
 
 def weekday_of(day):
     """Return the weekday of a date as an integer, where Sunday is 0 and Saturday is 6."""
@@ -43,3 +51,98 @@ def generate_slots(from_date, to_date):
             day += dt.timedelta(days=1)
 
     return created
+
+class BookingError(Exception):
+    """The booking was refused. The message is safe to show staff."""
+
+
+@transaction.atomic
+def book(patient_id, slot_id, channel="counter"):
+    # 1. Time lock: lock this slot row. A second person booking it at the same moment waits here.
+    slot = Slot.objects.select_for_update().filter(pk=slot_id).first()
+    if slot is None:
+        raise BookingError("Slot not found.")
+    if slot.is_blocked:
+        raise BookingError("This slot is blocked (doctor unavailable).")
+    if slot.start_at <= timezone.now():
+        raise BookingError("This slot has already started.")
+
+    day = timezone.localtime(slot.start_at).date()
+    
+    # An old hold whose 10 minutes are over shouldn't block anyone
+    _expire_stale_holds(slot=slot)
+    _expire_stale_holds(patient_id=patient_id, practitioner_id=slot.practitioner_id, appointment_date=day)
+
+    # 2. Clear messages for staff
+    if Appointment.objects.filter(slot=slot, status__in=Appointment.ACTIVE).exists():
+        raise BookingError("This slot is already booked.")
+    if Appointment.objects.filter(
+        patient_id=patient_id, practitioner_id=slot.practitioner_id,
+        appointment_date=day, status__in=Appointment.ACTIVE,
+    ).exists():
+        raise BookingError("Patient already has an appointment with this doctor on this day.")
+
+        # 3. Save. The database rules are the final guard.
+    try:
+        with transaction.atomic():
+            online = channel == "online"
+            return Appointment.objects.create(
+                patient_id=patient_id, slot=slot, practitioner_id=slot.practitioner_id,
+                appointment_date=day, channel=channel,
+                status=Appointment.Status.HELD if online else Appointment.Status.BOOKED,
+                hold_expires_at=timezone.now() + dt.timedelta(minutes=HOLD_MINUTES) if online else None,
+            )
+    except IntegrityError:
+        raise BookingError("This slot was just booked by someone else.")
+    
+def confirm(appointment_id):
+    """Held → booked (after online payment). Fails if the 10 minutes are over."""
+    with transaction.atomic():
+        appt = Appointment.objects.select_for_update().get(pk=appointment_id)
+        if appt.status != "held":
+            raise BookingError(f"Cannot confirm an appointment that is '{appt.status}'.")
+        expired = appt.hold_expires_at <= timezone.now()
+        appt.status = Appointment.Status.EXPIRED if expired else Appointment.Status.BOOKED
+        appt.save()
+    # Raised after saving, so the 'expired' status is kept
+    if expired:
+        raise BookingError("The 10-minute hold has expired. Please book again.")
+    return appt
+
+
+def expire_holds():
+    """Expire every hold older than 10 minutes. Run every minute (cron job later)."""
+    return _expire_stale_holds()
+
+
+@transaction.atomic
+def cancel(appointment_id, reason):
+    appt = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if appt.status not in ("held", "booked"):
+        raise BookingError(f"Cannot cancel an appointment that is '{appt.status}'.")
+    appt.status = Appointment.Status.CANCELLED
+    appt.cancelled_at = timezone.now()
+    appt.cancel_reason = reason
+    appt.save()
+    return appt
+
+
+@transaction.atomic
+def check_in(appointment_id):
+    appt = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if appt.status != "booked":
+        raise BookingError(f"Cannot check in an appointment that is '{appt.status}'.")
+    appt.status = Appointment.Status.CHECKED_IN
+    appt.checked_in_at = timezone.now()
+    appt.save()
+    return appt
+
+
+@transaction.atomic
+def complete(appointment_id):
+    appt = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if appt.status != "checked_in":
+        raise BookingError(f"Cannot complete an appointment that is '{appt.status}'.")
+    appt.status = Appointment.Status.COMPLETED
+    appt.save()
+    return appt
