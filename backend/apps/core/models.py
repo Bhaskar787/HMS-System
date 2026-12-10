@@ -182,3 +182,88 @@ class NumberSeries(AuditedModel):
 
     def __str__(self):
         return f"{self.scope}/{self.series_type}/{self.fiscal_year or '-'} = {self.current_value}"
+
+
+class Module(models.Model):
+    """One switchable product area (report 3.5). Rows are seeded from catalog."""
+
+    code = models.CharField(max_length=40, primary_key=True)
+    name = models.CharField(max_length=120)
+    domain = models.CharField(max_length=40)
+    phase = models.CharField(max_length=4)
+    always_on = models.BooleanField(default=False)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "code"]
+
+    def __str__(self):
+        return f"{self.code} ({self.name})"
+
+
+class FacilityModule(AuditedModel):
+    """Per-facility on/off switch for a module. Admin cannot be turned off."""
+
+    facility = models.ForeignKey(Facility, on_delete=models.CASCADE, related_name="module_flags")
+    module = models.ForeignKey(Module, on_delete=models.CASCADE, related_name="facility_flags")
+    is_enabled = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["facility", "module"], name="uniq_facility_module"),
+        ]
+        ordering = ["module__sort_order"]
+
+    def __str__(self):
+        state = "on" if self.is_enabled else "off"
+        return f"{self.facility.code}/{self.module_id} {state}"
+
+
+class ImmutableAuditQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValueError("Security audit records are immutable.")
+
+    def delete(self):
+        raise ValueError("Security audit records cannot be deleted.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValueError("Security audit records are immutable.")
+
+
+class SecurityAuditEvent(models.Model):
+    """Append-only security event metadata. Never place credentials or PHI here."""
+
+    class Result(models.TextChoices):
+        SUCCESS = "success", "Success"
+        FAILURE = "failure", "Failure"
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="security_audit_events",
+    )
+    facility = models.ForeignKey(
+        Facility, null=True, blank=True, on_delete=models.PROTECT, related_name="security_audit_events"
+    )
+    action = models.CharField(max_length=80)
+    resource_type = models.CharField(max_length=80, blank=True)
+    resource_id = models.CharField(max_length=80, blank=True)
+    result = models.CharField(max_length=12, choices=Result.choices)
+    remote_addr = models.GenericIPAddressField(null=True, blank=True)
+    metadata = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = ImmutableAuditQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Security audit records are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Security audit records cannot be deleted.")

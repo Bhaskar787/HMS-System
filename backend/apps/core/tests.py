@@ -15,11 +15,27 @@ from apps.core.audit_context import acting_as, get_current_user_id
 from apps.core.checks import check_field_keys
 from apps.core.errors import NumberingError
 from apps.core.middleware import AuditUserMiddleware
-from apps.core.models import Facility, NumberSeries
+from apps.core.models import Facility, FacilityModule, NumberSeries, SecurityAuditEvent
 from apps.core.services import next_number
 from apps.core.text import alnum_key, ascii_digits
 
 User = get_user_model()
+
+
+class SecurityAuditEventTests(TestCase):
+    def test_event_is_immutable_through_instance_and_queryset_apis(self):
+        event = SecurityAuditEvent.objects.create(
+            action="module.toggled", result=SecurityAuditEvent.Result.SUCCESS,
+            resource_type="module", resource_id="billing", metadata={"before": True, "after": False},
+        )
+        with self.assertRaises(ValueError):
+            event.save()
+        with self.assertRaises(ValueError):
+            event.delete()
+        with self.assertRaises(ValueError):
+            SecurityAuditEvent.objects.filter(pk=event.pk).update(action="rewritten")
+        with self.assertRaises(ValueError):
+            SecurityAuditEvent.objects.filter(pk=event.pk).delete()
 
 
 class NumberSeriesTests(TestCase):
@@ -236,3 +252,4 @@ class SeedTests(TestCase):
         call_command("seed_initial")
         call_command("seed_initial")
         self.assertEqual(Facility.objects.filter(code="A01").count(), 1)
+        self.assertGreater(FacilityModule.objects.filter(facility__code="A01").count(), 0)

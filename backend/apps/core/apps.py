@@ -6,4 +6,4 @@ class CoreConfig(AppConfig):
     name = "apps.core"
 
     def ready(self):
-        from . import checks  # noqa: F401  (registers the start-up checks)
+        from . import checks, signals  # noqa: F401  (registers checks and Facility module flags)

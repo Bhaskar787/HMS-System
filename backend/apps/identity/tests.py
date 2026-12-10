@@ -11,7 +11,7 @@ from rest_framework.test import APIRequestFactory, APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.core.audit_context import get_current_user_id, set_current_user_id
-from apps.core.models import Department, Facility
+from apps.core.models import Department, Facility, SecurityAuditEvent
 
 from .authentication import AuditJWTAuthentication
 from .models import PractitionerProfile, RoleAssignment, StaffProfile, User
@@ -40,6 +40,9 @@ class AuthTests(APITestCase):
         self.assertEqual(me.status_code, 200)
         self.assertEqual(me.data["username"], "doc")
         self.assertFalse(me.data["is_superuser"])
+        event = SecurityAuditEvent.objects.get(action="auth.login.succeeded")
+        self.assertEqual(event.actor, User.objects.get(username="doc"))
+        self.assertEqual(event.result, SecurityAuditEvent.Result.SUCCESS)
 
     def test_wrong_password(self):
         response = self.client.post(
@@ -47,6 +50,9 @@ class AuthTests(APITestCase):
             {"username": "doc", "password": "wrong"},
         )
         self.assertEqual(response.status_code, 401)
+        event = SecurityAuditEvent.objects.get(action="auth.login.failed")
+        self.assertEqual(event.metadata["username"], "doc")
+        self.assertNotIn("password", event.metadata)
 
 
 class StaffModelTests(TestCase):

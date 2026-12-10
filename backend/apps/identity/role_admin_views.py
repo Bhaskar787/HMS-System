@@ -1,0 +1,302 @@
+from django.contrib.auth.models import Group
+from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from drf_spectacular.utils import extend_schema
+from rest_framework import serializers, status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.response import Response
+
+from apps.core.models import Department
+from apps.core.audit import record_security_event
+
+from .access import facility_for_request
+from .models import (
+    ModulePermission,
+    RoleAssignment,
+    RolePermission,
+    RolePermissionChange,
+    RolePermissionCustomization,
+    StaffProfile,
+)
+from .permissions import require_module, require_permission
+from .rbac_catalog import ROLES
+
+
+class StaffChoiceSerializer(serializers.ModelSerializer):
+    user_id = serializers.IntegerField(allow_null=True)
+    department_id = serializers.IntegerField(allow_null=True)
+
+    class Meta:
+        model = StaffProfile
+        fields = ("staff_code", "full_name", "designation", "department_id", "user_id")
+
+
+class AssignmentInputSerializer(serializers.Serializer):
+    staff_code = serializers.CharField(max_length=20)
+    role = serializers.ChoiceField(choices=ROLES)
+    department = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
+    valid_from = serializers.DateField(required=False, default=timezone.localdate)
+    valid_to = serializers.DateField(required=False, allow_null=True, default=None)
+
+    def validate(self, attrs):
+        if attrs["valid_to"] and attrs["valid_to"] < attrs["valid_from"]:
+            raise serializers.ValidationError({"valid_to": "Expiry date must be on or after the start date."})
+        return attrs
+
+
+class AssignmentSerializer(serializers.ModelSerializer):
+    staff_code = serializers.CharField(source="user.staff_profile.staff_code")
+    staff_name = serializers.CharField(source="user.staff_profile.full_name")
+    username = serializers.CharField(source="user.username")
+    role = serializers.CharField(source="group.name")
+    facility_code = serializers.CharField(source="facility.code")
+    department_code = serializers.CharField(source="department.code", allow_null=True)
+
+    class Meta:
+        model = RoleAssignment
+        fields = (
+            "id", "staff_code", "staff_name", "username", "role", "facility_code",
+            "department_code", "valid_from", "valid_to", "revoked_at",
+        )
+
+
+class PermissionSetSerializer(serializers.Serializer):
+    permissions = serializers.ListField(child=serializers.CharField(max_length=80), allow_empty=True)
+
+
+class RolePermissionsSerializer(serializers.Serializer):
+    role = serializers.CharField()
+    permissions = serializers.ListField(child=serializers.CharField())
+
+
+class DepartmentChoiceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Department
+        fields = ("id", "code", "name")
+
+
+ADMIN_READ = [require_module("admin"), require_permission("admin.read")]
+ADMIN_WRITE = [require_module("admin"), require_permission("admin.write")]
+
+
+@extend_schema(responses=StaffChoiceSerializer(many=True))
+@api_view(["GET"])
+@permission_classes(ADMIN_READ)
+def list_staff(request):
+    facility = facility_for_request(request)
+    rows = StaffProfile.objects.filter(facility=facility, status=StaffProfile.Status.ACTIVE, user__isnull=False)
+    return Response(StaffChoiceSerializer(rows.select_related("department", "user"), many=True).data)
+
+
+@extend_schema(responses=AssignmentSerializer(many=True))
+@api_view(["GET"])
+@permission_classes(ADMIN_READ)
+def list_role_assignments(request):
+    facility = facility_for_request(request)
+    rows = (
+        RoleAssignment.objects.filter(facility=facility, user__staff_profile__isnull=False)
+        .select_related("user", "user__staff_profile", "group", "facility", "department")
+        .order_by("user__staff_profile__full_name", "group__name", "valid_from")
+    )
+    return Response(AssignmentSerializer(rows, many=True).data)
+
+
+@extend_schema(request=AssignmentInputSerializer, responses=AssignmentSerializer)
+@api_view(["POST"])
+@permission_classes(ADMIN_WRITE)
+def create_role_assignment(request):
+    facility = facility_for_request(request)
+    payload = AssignmentInputSerializer(data=request.data)
+    payload.is_valid(raise_exception=True)
+    data = payload.validated_data
+    with transaction.atomic():
+        staff = get_object_or_404(
+            StaffProfile.objects.select_for_update(of=("self",)).select_related("user"),
+            staff_code=data["staff_code"], facility=facility, status=StaffProfile.Status.ACTIVE,
+        )
+        if staff.user_id is None or not staff.user.is_active:
+            raise serializers.ValidationError({"staff_code": "Staff must have an active login account."})
+        department = None
+        if data["department"]:
+            department = get_object_or_404(Department, facility=facility, code=data["department"], is_active=True)
+            if staff.department_id != department.id:
+                raise serializers.ValidationError({
+                    "department": "Staff can only receive a department assignment for their active department."
+                })
+        group = get_object_or_404(Group, name=data["role"])
+        # A facility-wide assignment overlaps any department assignment for the
+        # same role. A department assignment overlaps its own and facility-wide
+        # assignments, but not assignments in unrelated departments.
+        overlap = RoleAssignment.objects.filter(
+            user=staff.user, group=group, facility=facility, revoked_at__isnull=True,
+        )
+        if department is not None:
+            overlap = overlap.filter(Q(department__isnull=True) | Q(department=department))
+        overlap = overlap.filter(
+            Q(valid_to__isnull=True) | Q(valid_to__gte=data["valid_from"])
+        )
+        if data["valid_to"]:
+            overlap = overlap.filter(valid_from__lte=data["valid_to"])
+        if overlap.exists():
+            raise serializers.ValidationError({"role": "This role already has an overlapping assignment for that scope."})
+        row = RoleAssignment.objects.create(
+            user=staff.user,
+            group=group,
+            facility=facility,
+            department=department,
+            valid_from=data["valid_from"],
+            valid_to=data["valid_to"],
+        )
+        record_security_event(
+            request=request,
+            actor=request.user,
+            facility=facility,
+            action="rbac.assignment.created",
+            result="success",
+            resource_type="role_assignment",
+            resource_id=row.pk,
+            metadata={
+                "role": group.name,
+                "department": department.code if department else None,
+                "valid_from": data["valid_from"].isoformat(),
+                "valid_to": data["valid_to"].isoformat() if data["valid_to"] else None,
+            },
+        )
+    row = RoleAssignment.objects.select_related("user", "user__staff_profile", "group", "facility", "department").get(pk=row.pk)
+    return Response(AssignmentSerializer(row).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["DELETE"])
+@permission_classes(ADMIN_WRITE)
+def revoke_role_assignment(request, assignment_id):
+    facility = facility_for_request(request)
+    with transaction.atomic():
+        row = get_object_or_404(
+            RoleAssignment.objects.select_for_update(),
+            pk=assignment_id, facility=facility, revoked_at__isnull=True,
+        )
+        row.revoked_at = timezone.now()
+        row.revoked_by = request.user
+        row.save(update_fields=["revoked_at", "revoked_by", "updated_at", "updated_by"])
+        record_security_event(
+            request=request,
+            actor=request.user,
+            facility=facility,
+            action="rbac.assignment.revoked",
+            result="success",
+            resource_type="role_assignment",
+            resource_id=row.pk,
+            metadata={"role": row.group.name, "department": row.department.code if row.department else None},
+        )
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(["GET"])
+@permission_classes(ADMIN_READ)
+def list_roles(request):
+    return Response([{"name": name} for name in ROLES])
+
+
+@api_view(["GET"])
+@permission_classes(ADMIN_READ)
+def list_permission_codes(request):
+    return Response(list(ModulePermission.objects.order_by("code").values_list("code", flat=True)))
+
+
+@api_view(["GET"])
+@permission_classes(ADMIN_READ)
+def list_role_permission_changes(request):
+    changes = RolePermissionChange.objects.select_related("group", "changed_by")[:200]
+    return Response([
+        {
+            "role": change.group.name,
+            "changed_by": change.changed_by.username,
+            "scope": change.scope,
+            "permissions_before": change.permissions_before,
+            "permissions_after": change.permissions_after,
+            "changed_at": change.changed_at,
+        }
+        for change in changes
+    ])
+
+
+@api_view(["GET"])
+@permission_classes(ADMIN_READ)
+def list_security_events(request):
+    from apps.core.models import SecurityAuditEvent
+
+    facility = facility_for_request(request)
+    events = SecurityAuditEvent.objects.filter(facility=facility).select_related("actor")[:200]
+    return Response([
+        {
+            "id": event.pk,
+            "actor": event.actor.username if event.actor_id else None,
+            "action": event.action,
+            "resource_type": event.resource_type,
+            "resource_id": event.resource_id,
+            "result": event.result,
+            "remote_addr": event.remote_addr,
+            "metadata": event.metadata,
+            "created_at": event.created_at,
+        }
+        for event in events
+    ])
+
+
+@extend_schema(responses=DepartmentChoiceSerializer(many=True))
+@api_view(["GET"])
+@permission_classes(ADMIN_READ)
+def list_departments(request):
+    facility = facility_for_request(request)
+    rows = Department.objects.filter(facility=facility, is_active=True)
+    return Response(DepartmentChoiceSerializer(rows, many=True).data)
+
+
+@extend_schema(request=PermissionSetSerializer, responses=RolePermissionsSerializer)
+@api_view(["PUT"])
+@permission_classes(ADMIN_WRITE)
+def set_role_permissions(request, role_name):
+    if role_name not in ROLES:
+        return Response({"detail": "Unknown predefined role."}, status=status.HTTP_404_NOT_FOUND)
+    payload = PermissionSetSerializer(data=request.data)
+    payload.is_valid(raise_exception=True)
+    codes = payload.validated_data["permissions"]
+    if len(codes) != len(set(codes)):
+        raise serializers.ValidationError({"permissions": "Permission codes must be unique."})
+    permissions = list(ModulePermission.objects.filter(code__in=codes).select_related("module"))
+    found = {permission.code for permission in permissions}
+    if found != set(codes):
+        raise serializers.ValidationError({"permissions": {"unknown": sorted(set(codes) - found)}})
+    group = get_object_or_404(Group, name=role_name)
+    with transaction.atomic():
+        before = sorted(RolePermission.objects.filter(group=group).values_list("permission__code", flat=True))
+        after = sorted(codes)
+        if before != after:
+            RolePermission.objects.filter(group=group).delete()
+            RolePermission.objects.bulk_create(
+                [RolePermission(group=group, permission=permission) for permission in permissions]
+            )
+            RolePermissionChange.objects.create(
+                group=group,
+                changed_by=request.user,
+                scope="global",
+                permissions_before=before,
+                permissions_after=after,
+            )
+            RolePermissionCustomization.objects.update_or_create(
+                group=group,
+                defaults={"customized_by": request.user},
+            )
+            record_security_event(
+                request=request,
+                actor=request.user,
+                facility=facility_for_request(request),
+                action="rbac.permissions.changed",
+                result="success",
+                resource_type="role",
+                resource_id=group.pk,
+                metadata={"role": group.name, "scope": "global", "before": before, "after": after},
+            )
+    return Response({"role": role_name, "permissions": sorted(codes)})

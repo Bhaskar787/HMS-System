@@ -1,17 +1,23 @@
 from datetime import date, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connections, transaction
 from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.utils import timezone
+from rest_framework.test import APITestCase
 
 from apps.core import crypto
 from apps.core.audit_context import acting_as
 from apps.core.errors import AppendOnlyError, NumberingError
-from apps.core.models import Facility
+from apps.core.models import District, Facility, FacilityModule, NumberSeries, Province, SecurityAuditEvent
+from apps.identity.models import RoleAssignment, StaffProfile
+from apps.identity.rbac import sync_rbac
 
 from .admin import PatientAdmin, PatientIdentifierAdmin
 from .models import (
@@ -24,7 +30,7 @@ from .models import (
     PatientRelationship,
 )
 from .normalize import normalize_contact, normalize_name
-from .services import DuplicateIdentifierError, add_identifier, generate_uhid
+from .services import DuplicateIdentifierError, DuplicatePatientError, add_identifier, generate_uhid, register_patient
 from .uhid import format_uhid, is_valid_uhid, validate_uhid, verhoeff_check_digit, verhoeff_is_valid
 
 User = get_user_model()
@@ -111,6 +117,33 @@ class GenerateUhidTransactionTests(TransactionTestCase):
             pass
         with transaction.atomic():
             self.assertTrue(generate_uhid(facility).startswith("A01-0000001-"))
+
+    def test_concurrent_same_patient_registration_creates_one_record_and_one_uhid(self):
+        facility = Facility.objects.create(code="A01", name="Main", group_code="A01")
+        user = User.objects.create_user(username="registrar", password="x")
+        barrier = Barrier(2)
+
+        def register():
+            connections.close_all()
+            barrier.wait(timeout=10)
+            try:
+                patient = register_patient(
+                    facility=Facility.objects.get(pk=facility.pk),
+                    data={"name": "Concurrent Patient", "sex": Patient.Sex.FEMALE, "dob": date(1990, 1, 1)},
+                    registered_by=user,
+                )
+                return ("created", patient.uhid)
+            except DuplicatePatientError:
+                return ("duplicate", None)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [future.result(timeout=30) for future in [pool.submit(register), pool.submit(register)]]
+
+        self.assertCountEqual([result[0] for result in results], ["created", "duplicate"])
+        self.assertEqual(Patient.objects.count(), 1)
+        self.assertEqual(NumberSeries.objects.get(scope="A01", series_type="UHID").current_value, 1)
 
 
 class NormalizeTests(TestCase):
@@ -426,3 +459,219 @@ class SeedPatientsTests(TestCase):
         call_command("seed_patients")
         call_command("seed_patients")
         self.assertEqual(PatientCategory.objects.count(), 5)
+
+
+class PatientRegistrationApiTests(APITestCase):
+    def setUp(self):
+        sync_rbac()
+        self.facility = Facility.objects.create(code="A01", name="Main", group_code="A01")
+        self.front_office = User.objects.create_user(username="front", password="LocalDemo!2026")
+        StaffProfile.objects.create(
+            staff_code="FRONT-1", full_name="Front Office", user=self.front_office, facility=self.facility
+        )
+        RoleAssignment.objects.create(
+            user=self.front_office,
+            group=Group.objects.get(name="Front office"),
+            facility=self.facility,
+            valid_from=timezone.localdate(),
+        )
+        self.doctor = User.objects.create_user(username="doctor", password="LocalDemo!2026")
+        StaffProfile.objects.create(
+            staff_code="DOCTOR-1", full_name="Doctor", user=self.doctor, facility=self.facility
+        )
+        RoleAssignment.objects.create(
+            user=self.doctor,
+            group=Group.objects.get(name="Doctor"),
+            facility=self.facility,
+            valid_from=timezone.localdate(),
+        )
+        self.client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+
+    def payload(self, **extra):
+        data = {
+            "name": "Sita Example Rai",
+            "sex": "F",
+            "dob": "1990-02-03",
+            "contacts": [{"kind": "mobile", "value": "9800000001", "is_primary": True}],
+            "relationships": [{"name": "Ram Rai", "phone": "9800000002", "relation": "spouse"}],
+            "consents": [{"kind": "treatment_and_data", "text_version": "1.0"}],
+        }
+        data.update(extra)
+        return data
+
+    def test_front_office_can_register_and_related_records_are_saved(self):
+        self.client.force_authenticate(self.front_office)
+        response = self.client.post("/api/v1/patients/", self.payload(), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        patient = Patient.objects.get(uhid=response.data["uhid"])
+        self.assertTrue(is_valid_uhid(patient.uhid))
+        self.assertEqual(patient.contacts.count(), 1)
+        self.assertEqual(patient.relationships.count(), 1)
+        self.assertEqual(patient.consents.count(), 1)
+        self.assertTrue(SecurityAuditEvent.objects.filter(
+            action="patient.registered", actor=self.front_office, resource_id=str(patient.pk)
+        ).exists())
+
+    def test_doctor_without_registration_write_is_forbidden(self):
+        self.client.force_authenticate(self.doctor)
+        response = self.client.post("/api/v1/patients/", self.payload(), format="json")
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(Patient.objects.count(), 0)
+
+    def test_disabled_registration_module_is_forbidden_at_api(self):
+        self.client.force_authenticate(self.front_office)
+        FacilityModule.objects.filter(facility=self.facility, module_id="registration").update(is_enabled=False)
+        response = self.client.post("/api/v1/patients/", self.payload(), format="json")
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(Patient.objects.count(), 0)
+
+    def test_exact_duplicate_returns_conflict_without_creating_another_record(self):
+        self.client.force_authenticate(self.front_office)
+        first = self.client.post("/api/v1/patients/", self.payload(), format="json")
+        second = self.client.post("/api/v1/patients/", self.payload(name="Dr. Sita Example Rai"), format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 409, second.data)
+        self.assertEqual(Patient.objects.count(), 1)
+
+    def test_failure_after_patient_creation_rolls_back_patient_and_number(self):
+        from unittest.mock import patch
+
+        from .serializers import PatientRegistrationSerializer
+
+        payload = PatientRegistrationSerializer(data=self.payload(identifiers=[{
+            "kind": "national_id", "value": "1234567890",
+        }]))
+        self.assertTrue(payload.is_valid(), payload.errors)
+        with patch("apps.patients.services.add_identifier", side_effect=RuntimeError("simulated failure")):
+            with self.assertRaises(RuntimeError):
+                register_patient(
+                    facility=self.facility,
+                    data=dict(payload.validated_data),
+                    registered_by=self.front_office,
+                )
+        self.assertEqual(Patient.objects.count(), 0)
+        self.assertFalse(NumberSeries.objects.filter(scope=self.facility.group_code, series_type="UHID").exists())
+
+    def test_invalid_address_and_relationship_roll_back_registration(self):
+        province_a = Province.objects.create(name="Province A")
+        province_b = Province.objects.create(name="Province B")
+        district = District.objects.create(province=province_a, name="District A")
+        self.client.force_authenticate(self.front_office)
+        bad_address = self.client.post(
+            "/api/v1/patients/",
+            self.payload(addresses=[{
+                "province": province_b.pk,
+                "district": district.pk,
+                "street": "Ward road",
+            }]),
+            format="json",
+        )
+        self.assertEqual(bad_address.status_code, 400)
+        self.assertEqual(Patient.objects.count(), 0)
+
+        bad_relationship = self.client.post(
+            "/api/v1/patients/",
+            self.payload(relationships=[{
+                "name": "Unknown relative", "relation": "sibling", "related_uhid": "A01-0000000-0",
+            }]),
+            format="json",
+        )
+        self.assertEqual(bad_relationship.status_code, 400)
+        self.assertEqual(Patient.objects.count(), 0)
+        self.assertFalse(NumberSeries.objects.filter(scope=self.facility.group_code, series_type="UHID").exists())
+
+    def test_duplicate_identifier_returns_conflict_and_rolls_back_second_patient(self):
+        self.client.force_authenticate(self.front_office)
+        identifier = [{"kind": "national_id", "value": "1234567890"}]
+        first = self.client.post("/api/v1/patients/", self.payload(identifiers=identifier), format="json")
+        second = self.client.post(
+            "/api/v1/patients/",
+            self.payload(name="Hari Example Rai", identifiers=identifier, consents=[]),
+            format="json",
+        )
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 409, second.data)
+        self.assertEqual(Patient.objects.count(), 1)
+        self.assertEqual(PatientIdentifier.objects.count(), 1)
+
+    def test_invalid_identifier_value_is_rejected_before_creation(self):
+        self.client.force_authenticate(self.front_office)
+        response = self.client.post(
+            "/api/v1/patients/",
+            self.payload(identifiers=[{"kind": "national_id", "value": "   "}]),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Patient.objects.count(), 0)
+
+    def test_multiple_contacts_and_addresses_are_saved_and_consent_is_optional(self):
+        self.client.force_authenticate(self.front_office)
+        response = self.client.post(
+            "/api/v1/patients/",
+            self.payload(
+                contacts=[
+                    {"kind": "mobile", "value": "9800000001", "is_primary": True},
+                    {"kind": "email", "value": "sita@example.test"},
+                ],
+                addresses=[
+                    {"kind": "permanent", "street": "Main road"},
+                    {"kind": "temporary", "street": "Market road", "is_current": False},
+                ],
+                relationships=[],
+                consents=[],
+            ),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        patient = Patient.objects.get(pk=response.data["id"])
+        self.assertEqual(patient.contacts.count(), 2)
+        self.assertEqual(patient.addresses.count(), 2)
+        self.assertEqual(patient.consents.count(), 0)
+
+    def test_registered_family_relationship_links_to_existing_patient(self):
+        self.client.force_authenticate(self.front_office)
+        existing = self.client.post("/api/v1/patients/", self.payload(), format="json")
+        linked = self.client.post(
+            "/api/v1/patients/",
+            self.payload(
+                name="Hari Example Rai",
+                relationships=[{
+                    "name": "Sita Example Rai", "relation": "sibling", "related_uhid": existing.data["uhid"],
+                }],
+                consents=[],
+            ),
+            format="json",
+        )
+        self.assertEqual(existing.status_code, 201, existing.data)
+        self.assertEqual(linked.status_code, 201, linked.data)
+        relationship = Patient.objects.get(pk=linked.data["id"]).relationships.get()
+        self.assertEqual(relationship.related_patient_id, existing.data["id"])
+
+    def test_invalid_consent_kind_is_rejected(self):
+        self.client.force_authenticate(self.front_office)
+        response = self.client.post(
+            "/api/v1/patients/",
+            self.payload(consents=[{"kind": "unsupported", "text_version": "1.0"}]),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Patient.objects.count(), 0)
+
+    def test_real_login_token_can_register_at_selected_facility(self):
+        self.client.force_authenticate(None)
+        self.front_office.set_password("FrontOffice!2026")
+        self.front_office.save(update_fields=["password"])
+        login = self.client.post("/api/v1/auth/login/", {
+            "username": self.front_office.username,
+            "password": "FrontOffice!2026",
+        }, format="json")
+        self.assertEqual(login.status_code, 200, login.data)
+        response = self.client.post(
+            "/api/v1/patients/",
+            self.payload(),
+            format="json",
+            HTTP_AUTHORIZATION=f"Bearer {login.data['access']}",
+            HTTP_X_FACILITY_CODE=self.facility.code,
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["registered_facility"], self.facility.code)

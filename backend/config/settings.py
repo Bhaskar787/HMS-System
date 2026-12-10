@@ -6,6 +6,7 @@ from pathlib import Path
 from datetime import timedelta
 
 import environ
+from corsheaders.defaults import default_headers
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -100,6 +101,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
     # Login limits (apps.identity.throttling). Uses Django's cache; with more
     # than one server process, point CACHES at Redis so the counts are shared.
     "DEFAULT_THROTTLE_RATES": {
@@ -121,3 +123,8 @@ SPECTACULAR_SETTINGS = {
 }
 
 CORS_ALLOWED_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+CORS_ALLOW_HEADERS = (
+    *default_headers,
+    "x-facility-code",
+    "x-department-code",
+)

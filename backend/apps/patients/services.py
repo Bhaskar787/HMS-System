@@ -1,10 +1,21 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from apps.core import crypto
 from apps.core.models import Facility
 from apps.core.services import next_number
 
-from .models import Patient, PatientIdentifier
+from .models import (
+    Consent,
+    Patient,
+    PatientAddress,
+    PatientCategory,
+    PatientContact,
+    PatientIdentifier,
+    PatientRelationship,
+)
+from .normalize import normalize_contact, normalize_name
 from .uhid import format_uhid
 
 
@@ -16,6 +27,102 @@ class DuplicateIdentifierError(Exception):
     def __init__(self, patient: Patient):
         super().__init__(f"Identifier already registered to {patient.uhid}")
         self.patient = patient
+
+
+class DuplicatePatientError(Exception):
+    def __init__(self, patient: Patient):
+        super().__init__(f"A matching patient already exists: {patient.uhid}.")
+        self.patient = patient
+
+
+@transaction.atomic
+def register_patient(*, facility, data, registered_by):
+    """Atomically create a patient and all registration-time related records.
+
+    The UHID counter is locked in this same transaction. Any validation,
+    identifier conflict, or database failure rolls back the patient, related
+    records, and counter together.
+    """
+    # Serialize registrations within the facility group so simultaneous branch
+    # requests cannot create duplicate MPI entries for the same patient.
+    list(
+        Facility.objects.select_for_update()
+        .filter(group_code=facility.group_code)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+    name_normalized = normalize_name(data["name"])
+    candidate = (
+        Patient.objects.select_for_update()
+        .filter(
+            registered_facility__group_code=facility.group_code,
+            name_normalized=name_normalized,
+            dob=data["dob"],
+            sex=data["sex"],
+        )
+        .exclude(status=Patient.Status.MERGED)
+        .first()
+    )
+    if candidate is not None:
+        raise DuplicatePatientError(candidate)
+
+    category = data.get("category")
+    patient = Patient(
+        uhid=generate_uhid(facility),
+        registered_facility=facility,
+        name=data["name"].strip(),
+        name_local=data.get("name_local", "").strip(),
+        sex=data["sex"],
+        dob=data["dob"],
+        dob_is_estimated=data.get("dob_is_estimated", False),
+        category=category,
+    )
+    patient.name_normalized = name_normalized
+    patient.full_clean()
+    patient.save()
+
+    for item in data.get("contacts", []):
+        contact = PatientContact(patient=patient, **item)
+        contact.value_normalized = normalize_contact(contact.kind, contact.value)
+        contact.full_clean()
+        contact.save()
+
+    for item in data.get("addresses", []):
+        address = PatientAddress(patient=patient, **item)
+        address.full_clean()
+        address.save()
+
+    for item in data.get("relationships", []):
+        related_uhid = item.pop("related_uhid", None)
+        related_patient = None
+        if related_uhid:
+            related_patient = Patient.objects.filter(uhid=related_uhid).exclude(
+                status=Patient.Status.MERGED
+            ).first()
+            if related_patient is None or related_patient.registered_facility.group_code != facility.group_code:
+                raise DjangoValidationError({"relationships": "Related patient was not found in this facility group."})
+        relationship = PatientRelationship(patient=patient, related_patient=related_patient, **item)
+        relationship.full_clean()
+        relationship.save()
+
+    for item in data.get("identifiers", []):
+        add_identifier(
+            patient,
+            item["kind"],
+            item["value"],
+            item.get("issuer", ""),
+        )
+
+    for item in data.get("consents", []):
+        Consent.objects.create(
+            patient=patient,
+            kind=item["kind"],
+            text_version=item["text_version"],
+            granted_at=timezone.now(),
+            captured_by=registered_by,
+        )
+
+    return patient
 
 
 def generate_uhid(facility: Facility) -> str:
