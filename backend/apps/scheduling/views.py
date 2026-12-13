@@ -1,3 +1,98 @@
 from django.shortcuts import render
 
 # Create your views here.
+"""Scheduling API. Views only translate HTTP to and from services.py;
+all booking rules live in services.py."""
+
+from drf_spectacular.utils import extend_schema
+from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from . import services
+from .models import Appointment
+from .serializers import (
+    AppointmentSerializer,
+    BookSerializer,
+    CancelSerializer,
+    FreeSlotQuerySerializer,
+    SlotSerializer,
+)
+
+
+def refused(error):
+    """A booking rule said no: 409 Conflict with the reason."""
+    return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
+
+
+class FreeSlotsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(parameters=[FreeSlotQuerySerializer], responses=SlotSerializer(many=True))
+    def get(self, request):
+        """List free slots for one doctor on one day."""
+        query = FreeSlotQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        slots = services.free_slots(query.validated_data["practitioner_id"], query.validated_data["date"])
+        return Response(SlotSerializer(slots, many=True).data)
+
+
+class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """List, view and book appointments, and move them through their statuses."""
+
+    serializer_class = AppointmentSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = Appointment.objects.select_related("slot")
+        patient_id = self.request.query_params.get("patient_id")
+        date = self.request.query_params.get("date")
+        if patient_id:
+            qs = qs.filter(patient_id=patient_id)
+        if date:
+            qs = qs.filter(appointment_date=date)
+        return qs
+
+    @extend_schema(request=BookSerializer, responses={201: AppointmentSerializer})
+    def create(self, request):
+        """Book a slot. Online bookings are held for 10 minutes; others are booked at once."""
+        data = BookSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            appt = services.book(**data.validated_data)
+        except services.BookingError as error:
+            return refused(error)
+        return Response(AppointmentSerializer(appt).data, status=status.HTTP_201_CREATED)
+
+    def _run(self, func, *args):
+        appt = self.get_object()  # 404 if the id doesn't exist
+        try:
+            appt = func(appt.id, *args)
+        except services.BookingError as error:
+            return refused(error)
+        return Response(AppointmentSerializer(appt).data)
+
+    @extend_schema(request=None, responses=AppointmentSerializer)
+    @action(detail=True, methods=["post"])
+    def confirm(self, request, pk=None):
+        """Held to booked (after online payment). 409 if the 10 minutes are over."""
+        return self._run(services.confirm)
+
+    @extend_schema(request=CancelSerializer, responses=AppointmentSerializer)
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        data = CancelSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        return self._run(services.cancel, data.validated_data["reason"])
+
+    @extend_schema(request=None, responses=AppointmentSerializer)
+    @action(detail=True, methods=["post"], url_path="check-in")
+    def check_in(self, request, pk=None):
+        return self._run(services.check_in)
+
+    @extend_schema(request=None, responses=AppointmentSerializer)
+    @action(detail=True, methods=["post"])
+    def complete(self, request, pk=None):
+        return self._run(services.complete)

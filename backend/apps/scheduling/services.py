@@ -146,3 +146,24 @@ def complete(appointment_id):
     appt.status = Appointment.Status.COMPLETED
     appt.save()
     return appt
+
+def free_slots(practitioner_id, day):
+    """Slots that can still be booked for one doctor on one day (Nepal date):
+    not blocked, not already started, and not taken by a booked, checked-in
+    or still-running held appointment. An expired hold counts as free."""
+    tz = timezone.get_current_timezone()
+    day_start = dt.datetime.combine(day, dt.time.min, tzinfo=tz)
+    now = timezone.now()
+    taken = Appointment.objects.filter(status__in=["booked", "checked_in"]).values("slot_id")
+    live_holds = Appointment.objects.filter(status="held", hold_expires_at__gt=now).values("slot_id")
+    return (
+        Slot.objects.filter(
+            practitioner_id=practitioner_id,
+            start_at__gte=max(day_start, now),
+            start_at__lt=day_start + dt.timedelta(days=1),
+            is_blocked=False,
+        )
+        .exclude(pk__in=taken)
+        .exclude(pk__in=live_holds)
+        .order_by("start_at")
+    )
