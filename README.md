@@ -37,3 +37,71 @@ Modular monolith: Django + DRF backend, React frontend, PostgreSQL.
 - frontend/        React app (not created yet)
 - infrastructure/  Docker and deployment files
 - docs/            Architecture, database and API notes
+
+## Scheduling (appointments)
+
+App: `backend/apps/scheduling/`. Booking uses timed slots.
+
+### Logic
+
+| Part | What it is | Example |
+|------|------------|---------|
+| DoctorSchedule | Weekly timetable for one doctor, entered by staff in the admin | Doctor 1, Monday, 09:00 to 12:00, 10-minute slots, valid from 13 Dec |
+| Slot | One bookable time, made from a schedule by `generate_slots` | 14 Dec, 09:30 to 09:40 |
+| Appointment | One patient booked into one slot | Patient 101, 14 Dec 09:30, booked |
+
+Patient, doctor, facility and department are stored as IDs (`patient_id`, `practitioner_id`, `facility_id`, `department_id`). Scheduling does not read other modules' tables.
+
+Rules, enforced by the database:
+
+- One active appointment per slot (no double booking).
+- One active appointment per patient, per doctor, per day.
+- A held (online) appointment must have an expiry time.
+
+Active means `held`, `booked` or `checked_in`. Cancelled, expired and finished appointments are kept as history and free the slot.
+
+### Flow
+
+```mermaid
+flowchart LR
+    A[DoctorSchedule] -->|generate_slots| B[Slots]
+    B -->|free_slots| C[Free list]
+    C -->|book| D{Channel}
+    D -->|counter / phone / walk-in| E[booked]
+    D -->|online| F[held, 10 min]
+    F -->|confirm in time| E
+    F -->|10 min pass| G[expired, slot free]
+    E -->|check_in| H[checked_in]
+    H -->|complete| I[completed]
+    E -->|cancel| J[cancelled, slot free]
+```
+
+Booking locks the slot row (`SELECT ... FOR UPDATE`), so two people booking the same slot at once cannot both succeed.
+
+### Commands
+
+```
+python manage.py generate_slots --days 30   # create slots ahead; run nightly
+python manage.py expire_holds               # expire unpaid online holds; run every minute
+```
+
+### API
+
+| Method | URL | Purpose |
+|--------|-----|---------|
+| GET | `/api/v1/scheduling/slots/free/?practitioner_id=1&date=2026-12-14` | Free slots for a doctor on a day |
+| GET | `/api/v1/scheduling/appointments/?patient_id=101&date=2026-12-14` | List appointments (filters optional) |
+| POST | `/api/v1/scheduling/appointments/` | Book: `{"patient_id": 101, "slot_id": 37, "channel": "counter"}` |
+| GET | `/api/v1/scheduling/appointments/{id}/` | One appointment |
+| POST | `/api/v1/scheduling/appointments/{id}/confirm/` | Held to booked (after online payment) |
+| POST | `/api/v1/scheduling/appointments/{id}/cancel/` | Cancel: `{"reason": "Patient called"}` |
+| POST | `/api/v1/scheduling/appointments/{id}/check-in/` | Patient arrived |
+| POST | `/api/v1/scheduling/appointments/{id}/complete/` | Consultation finished |
+
+Responses: 400 bad input, 404 not found, 409 refused by a booking rule (with the reason in `detail`). Login required.
+
+### Tests
+
+```
+python manage.py test apps.scheduling
+```
