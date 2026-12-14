@@ -10,6 +10,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
+from django.core.exceptions import ValidationError
 from rest_framework.test import APIClient
 
 from .models import Appointment, DoctorSchedule, Slot
@@ -164,5 +165,62 @@ class AppointmentApiTests(TestCase):
         call_command("mark_no_shows", verbosity=0)
         self.assertEqual(Appointment.objects.get(pk=late["id"]).status, "no_show")
         self.assertEqual(Appointment.objects.get(pk=future["id"]).status, "booked")
-        
+
+
+
+class ScheduleOverlapTests(TestCase):
+    """One doctor can't have two sessions at the same time."""
+
+    def make(self, **changes):
+        data = dict(
+            facility_id=1, department_id=1, practitioner_id=1, weekday=0,
+            start_time=dt.time(9), end_time=dt.time(12), slot_minutes=10,
+            valid_from=dt.date(2026, 12, 1),
+        )
+        data.update(changes)
+        schedule = DoctorSchedule(**data)
+        schedule.full_clean()          # the same checks the admin form runs
+        schedule.save()
+        return schedule
+
+    def test_overlapping_time_refused(self):
+        self.make()                                                   # Sunday 9-12
+        with self.assertRaises(ValidationError):
+            self.make(start_time=dt.time(11), end_time=dt.time(13))   # Sunday 11-13
+
+    def test_session_inside_another_refused(self):
+        self.make()
+        with self.assertRaises(ValidationError):
+            self.make(start_time=dt.time(10), end_time=dt.time(11))
+
+    def test_back_to_back_sessions_allowed(self):
+        self.make()                                                   # 9-12
+        self.make(start_time=dt.time(12), end_time=dt.time(14))       # 12-14 starts as the first ends
+        self.assertEqual(DoctorSchedule.objects.count(), 2)
+
+    def test_afternoon_session_allowed(self):
+        self.make()
+        self.make(start_time=dt.time(14), end_time=dt.time(17))
+        self.assertEqual(DoctorSchedule.objects.count(), 2)
+
+    def test_other_weekday_or_doctor_allowed(self):
+        self.make()
+        self.make(weekday=1)                                          # Monday
+        self.make(practitioner_id=2)                                  # another doctor
+        self.assertEqual(DoctorSchedule.objects.count(), 3)
+
+    def test_dates_that_do_not_overlap_allowed(self):
+        self.make(valid_to=dt.date(2026, 12, 31))                     # old timetable ends 31 Dec
+        self.make(valid_from=dt.date(2027, 1, 1), start_time=dt.time(10), end_time=dt.time(13))
+        self.assertEqual(DoctorSchedule.objects.count(), 2)
+
+    def test_inactive_schedule_does_not_block(self):
+        self.make(is_active=False)
+        self.make()
+        self.assertEqual(DoctorSchedule.objects.count(), 2)
+
+    def test_editing_a_schedule_does_not_clash_with_itself(self):
+        schedule = self.make()
+        schedule.end_time = dt.time(13)
+        schedule.full_clean()                                         # no error        
     

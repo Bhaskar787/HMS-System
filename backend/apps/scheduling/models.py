@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
@@ -54,7 +55,30 @@ class DoctorSchedule(models.Model):
                 violation_error_message="'Valid to' date must be on or after 'Valid from'.",
             ),
         ]
-
+        
+        
+    def clean(self):
+        """One doctor can't be in two sessions at once: same weekday, times
+        that overlap, and valid dates that overlap. Runs in the admin form and
+        whenever code calls full_clean()."""
+        if not (self.start_time and self.end_time and self.valid_from) or self.weekday is None:
+            return  # the field checks will report what's missing
+        if not self.is_active:
+            return  # a switched-off schedule can't clash
+        clashes = DoctorSchedule.objects.filter(
+            practitioner_id=self.practitioner_id,
+            weekday=self.weekday,
+            is_active=True,
+            start_time__lt=self.end_time,      # starts before this one ends
+            end_time__gt=self.start_time,      # ends after this one starts
+        ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=self.valid_from))
+        if self.valid_to:
+            clashes = clashes.filter(valid_from__lte=self.valid_to)
+        clash = clashes.exclude(pk=self.pk).first()
+        if clash:
+            raise ValidationError(
+                f"This doctor already has an overlapping session: {clash}."
+            )
     def __str__(self):
         return f"Doctor #{self.practitioner_id} {self.get_weekday_display()} {self.start_time:%H:%M}-{self.end_time:%H:%M}"
 
