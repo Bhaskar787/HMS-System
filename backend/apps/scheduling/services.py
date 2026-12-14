@@ -140,13 +140,26 @@ def check_in(appointment_id):
 
 
 @transaction.atomic
-def complete(appointment_id):
+def start_consultation(appointment_id):
+    """Doctor calls the patient in: checked_in -> in_consultation."""
     appt = Appointment.objects.select_for_update().get(pk=appointment_id)
     if appt.status != "checked_in":
+        raise BookingError(f"Cannot start a consultation for an appointment that is '{appt.status}'.")
+    appt.status = Appointment.Status.IN_CONSULTATION
+    appt.save()
+    return appt
+
+
+@transaction.atomic
+def complete(appointment_id):
+    """Doctor finishes: in_consultation -> completed."""
+    appt = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if appt.status != "in_consultation":
         raise BookingError(f"Cannot complete an appointment that is '{appt.status}'.")
     appt.status = Appointment.Status.COMPLETED
     appt.save()
     return appt
+
 
 def free_slots(practitioner_id, day):
     """Slots that can still be booked for one doctor on one day (Nepal date):
@@ -155,7 +168,7 @@ def free_slots(practitioner_id, day):
     tz = timezone.get_current_timezone()
     day_start = dt.datetime.combine(day, dt.time.min, tzinfo=tz)
     now = timezone.now()
-    taken = Appointment.objects.filter(status__in=["booked", "checked_in"]).values("slot_id")
+    taken = Appointment.objects.filter(status__in=["booked", "checked_in", "in_consultation"]).values("slot_id")    
     live_holds = Appointment.objects.filter(status="held", hold_expires_at__gt=now).values("slot_id")
     return (
         Slot.objects.filter(

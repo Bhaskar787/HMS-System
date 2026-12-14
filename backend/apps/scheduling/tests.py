@@ -1,6 +1,3 @@
-from django.test import TestCase
-
-# Create your tests here.
 import datetime as dt
 
 from django.apps import apps
@@ -71,7 +68,7 @@ class AppointmentApiTests(TestCase):
         self.assertEqual(len(self.free().json()), 17)
 
     def test_double_booking_returns_409(self):
-        self.book(101, self.slots[0])
+        self.book(101, self.slots[0])                                                                               
         response = self.book(202, self.slots[0])
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["detail"], "This slot is already booked.")
@@ -81,18 +78,20 @@ class AppointmentApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_cancel_check_in_complete(self):
-        appt = self.book(101, self.slots[0]).json()
+        appt = self.book(101, self.slots[0]).json()                            
         url = f"/api/v1/scheduling/appointments/{appt['id']}"
         cancel = self.client.post(f"{url}/cancel/", {"reason": "Patient called"}, format="json")
         self.assertEqual(cancel.json()["status"], "cancelled")
-        appt2 = self.book(202, self.slots[0]).json()                     # slot is free again
+        appt2 = self.book(202, self.slots[0]).json()                     # slot is free again                                  
         url2 = f"/api/v1/scheduling/appointments/{appt2['id']}"
         self.assertEqual(self.client.post(f"{url2}/check-in/").json()["status"], "checked_in")
+        self.client.force_authenticate(self.doctor)                      # the doctor takes over
+        self.assertEqual(self.client.post(f"{url2}/start-consultation/").json()["status"], "in_consultation")
         self.assertEqual(self.client.post(f"{url2}/complete/").json()["status"], "completed")
-
-    def test_online_hold_and_confirm(self):
+    
+    def test_online_hold_and_confirm(self):                                              
         held = self.book(301, self.slots[0], channel="online").json()
-        self.assertEqual(held["status"], "held")
+        self.assertEqual(held["status"], "held")                                                                                                                                                                                                       
         self.assertEqual(len(self.free().json()), 17)                    # a live hold occupies the slot
         confirmed = self.client.post(f"/api/v1/scheduling/appointments/{held['id']}/confirm/")
         self.assertEqual(confirmed.json()["status"], "booked")
@@ -165,8 +164,35 @@ class AppointmentApiTests(TestCase):
         call_command("mark_no_shows", verbosity=0)
         self.assertEqual(Appointment.objects.get(pk=late["id"]).status, "no_show")
         self.assertEqual(Appointment.objects.get(pk=future["id"]).status, "booked")
+     
+     # --- in consultation ---
+    def checked_in(self):
+        appt = self.book(101, self.slots[0]).json()
+        self.client.post(f"/api/v1/scheduling/appointments/{appt['id']}/check-in/")
+        return f"/api/v1/scheduling/appointments/{appt['id']}"
 
+    def test_front_office_cannot_start_consultation(self):
+        url = self.checked_in()                                          # still front office
+        self.assertEqual(self.client.post(f"{url}/start-consultation/").status_code, 403)
 
+    def test_must_check_in_before_consultation(self):
+        appt = self.book(101, self.slots[0]).json()
+        self.client.force_authenticate(self.doctor)
+        response = self.client.post(f"/api/v1/scheduling/appointments/{appt['id']}/start-consultation/")
+        self.assertEqual(response.status_code, 409)
+
+    def test_cannot_complete_without_consultation(self):
+        url = self.checked_in()
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.client.post(f"{url}/complete/").status_code, 409)
+
+    def test_in_consultation_still_occupies_the_slot(self):
+        url = self.checked_in()
+        self.client.force_authenticate(self.doctor)
+        self.client.post(f"{url}/start-consultation/")
+        self.client.force_authenticate(self.front_office)
+        self.assertEqual(self.book(202, self.slots[0]).status_code, 409)
+        self.assertEqual(len(self.free().json()), 17)
 
 class ScheduleOverlapTests(TestCase):
     """One doctor can't have two sessions at the same time."""

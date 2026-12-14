@@ -1,6 +1,3 @@
-from django.shortcuts import render
-
-# Create your views here.
 """Scheduling API. Views only translate HTTP to and from services.py;
 all booking rules live in services.py."""
 
@@ -9,6 +6,7 @@ from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
 from apps.identity.permissions import require_module, require_permission
 
 from . import services
@@ -25,6 +23,10 @@ from .serializers import (
 # for the facility (X-Facility-Code header), and the user's role must allow it.
 CAN_READ = [require_module("appointments"), require_permission("appointments.read")]
 CAN_WRITE = [require_module("appointments"), require_permission("appointments.write")]
+# Starting and finishing a consultation is clinical work: doctors (emr.write), not front office.
+CAN_TREAT = [require_module("appointments"), require_permission("emr.write")]
+
+
 def refused(error):
     """A booking rule said no: 409 Conflict with the reason."""
     return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
@@ -46,9 +48,16 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
     """List, view and book appointments, and move them through their statuses."""
 
     serializer_class = AppointmentSerializer
+
     def get_permissions(self):
-        """Looking needs 'read'; booking and status changes need 'write'."""
-        rules = CAN_READ if self.action in ("list", "retrieve") else CAN_WRITE
+        """Looking needs 'read'; booking and desk actions need 'write';
+        starting and finishing a consultation needs the doctor's 'emr.write'."""
+        if self.action in ("list", "retrieve"):
+            rules = CAN_READ
+        elif self.action in ("start_consultation", "complete"):
+            rules = CAN_TREAT
+        else:
+            rules = CAN_WRITE
         return [rule() for rule in rules]
 
     def get_queryset(self):
@@ -60,12 +69,6 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         if date:
             qs = qs.filter(appointment_date=date)
         return qs
-    
-    @extend_schema(request=None, responses=AppointmentSerializer)
-    @action(detail=True, methods=["post"], url_path="no-show")
-    def no_show(self, request, pk=None):
-        """Patient booked but didn't come. Only 30 minutes or more after the slot starts."""
-        return self._run(services.mark_no_show)
 
     @extend_schema(request=BookSerializer, responses={201: AppointmentSerializer})
     def create(self, request):
@@ -86,6 +89,8 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
             return refused(error)
         return Response(AppointmentSerializer(appt).data)
 
+    # --- desk actions (front office: appointments.write) ---
+
     @extend_schema(request=None, responses=AppointmentSerializer)
     @action(detail=True, methods=["post"])
     def confirm(self, request, pk=None):
@@ -95,6 +100,7 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
     @extend_schema(request=CancelSerializer, responses=AppointmentSerializer)
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
+        """Cancel a held or booked appointment; the slot becomes free again."""
         data = CancelSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         return self._run(services.cancel, data.validated_data["reason"])
@@ -102,9 +108,25 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
     @extend_schema(request=None, responses=AppointmentSerializer)
     @action(detail=True, methods=["post"], url_path="check-in")
     def check_in(self, request, pk=None):
+        """Patient has arrived at the desk (booked -> checked in)."""
         return self._run(services.check_in)
+
+    @extend_schema(request=None, responses=AppointmentSerializer)
+    @action(detail=True, methods=["post"], url_path="no-show")
+    def no_show(self, request, pk=None):
+        """Patient booked but didn't come. Only 30 minutes or more after the slot starts."""
+        return self._run(services.mark_no_show)
+
+    # --- consultation (doctor: emr.write) ---
+
+    @extend_schema(request=None, responses=AppointmentSerializer)
+    @action(detail=True, methods=["post"], url_path="start-consultation")
+    def start_consultation(self, request, pk=None):
+        """Doctor calls the patient in (checked in -> in consultation)."""
+        return self._run(services.start_consultation)
 
     @extend_schema(request=None, responses=AppointmentSerializer)
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
+        """Doctor finishes the consultation (in consultation -> completed)."""
         return self._run(services.complete)

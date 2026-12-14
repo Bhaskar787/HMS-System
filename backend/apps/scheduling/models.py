@@ -118,6 +118,7 @@ class Appointment(models.Model):
         HELD = "held", "Held (online, awaiting payment)"
         BOOKED = "booked", "Booked"
         CHECKED_IN = "checked_in", "Checked in"
+        IN_CONSULTATION = "in_consultation", "In consultation"
         COMPLETED = "completed", "Completed"
         CANCELLED = "cancelled", "Cancelled"
         NO_SHOW = "no_show", "No-show"
@@ -130,15 +131,15 @@ class Appointment(models.Model):
         WALK_IN = "walk_in", "Walk-in"
 
     # These statuses occupy a seat.
-    ACTIVE = ["held", "booked", "checked_in"]
-
+    ACTIVE = ["held", "booked", "checked_in", "in_consultation"]
+    
     patient_id = models.BigIntegerField(db_index=True)
     slot = models.ForeignKey(Slot, on_delete=models.PROTECT, related_name="appointments")
 
     practitioner_id = models.BigIntegerField()
     appointment_date = models.DateField()
 
-    status = models.CharField(max_length=12, choices=Status.choices, default=Status.BOOKED)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.BOOKED)
     channel = models.CharField(max_length=10, choices=Channel.choices, default=Channel.COUNTER)
     hold_expires_at = models.DateTimeField(null=True, blank=True)     # used in 4B
     checked_in_at = models.DateTimeField(null=True, blank=True)
@@ -153,13 +154,13 @@ class Appointment(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["slot"],
-                condition=Q(status__in=["held", "booked", "checked_in"]),
+                condition=Q(status__in=["held", "booked", "checked_in", "in_consultation"]),
                 name="one_active_appointment_per_slot",
                 violation_error_message="This slot is already booked.",
             ),
             models.UniqueConstraint(
                 fields=["patient_id", "practitioner_id", "appointment_date"],
-                condition=Q(status__in=["held", "booked", "checked_in"]),
+                condition=Q(status__in=["held", "booked", "checked_in", "in_consultation"]),                
                 name="one_active_appointment_per_patient_doctor_day",
                 violation_error_message="Patient already has an appointment with this doctor on this day.",
             ),
