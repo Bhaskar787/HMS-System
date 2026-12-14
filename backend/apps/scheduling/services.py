@@ -207,3 +207,30 @@ def mark_no_shows():
     return Appointment.objects.filter(
         status=Appointment.Status.BOOKED, slot__start_at__lte=_no_show_cutoff()
     ).update(status=Appointment.Status.NO_SHOW)    
+    
+
+@transaction.atomic
+def reschedule(appointment_id, new_slot_id):
+    """Move a booked appointment to another slot in one step.
+
+    The old appointment becomes 'rescheduled' (kept as history, its slot is
+    free again) and a new 'booked' appointment is made for the new slot.
+    Everything runs in one transaction: if the new slot can't be booked,
+    nothing changes and the patient keeps the old slot.
+    """
+    old = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if old.status != "booked":
+        raise BookingError(f"Cannot reschedule an appointment that is '{old.status}'.")
+    if old.slot_id == new_slot_id:
+        raise BookingError("The appointment is already in this slot.")
+
+    old.status = Appointment.Status.RESCHEDULED
+    old.save()                                   # frees the old slot and the 'one per day' rule
+
+    new = book(old.patient_id, new_slot_id, channel=old.channel)   # same checks as a normal booking
+    if new.status == "held":                     # online booking already paid: no new hold
+        new.status = Appointment.Status.BOOKED
+        new.hold_expires_at = None
+    new.rescheduled_from = old
+    new.save()
+    return new

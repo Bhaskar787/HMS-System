@@ -166,6 +166,7 @@ class AppointmentApiTests(TestCase):
         self.assertEqual(Appointment.objects.get(pk=future["id"]).status, "booked")
      
      # --- in consultation ---
+     
     def checked_in(self):
         appt = self.book(101, self.slots[0]).json()
         self.client.post(f"/api/v1/scheduling/appointments/{appt['id']}/check-in/")
@@ -194,6 +195,53 @@ class AppointmentApiTests(TestCase):
         self.assertEqual(self.book(202, self.slots[0]).status_code, 409)
         self.assertEqual(len(self.free().json()), 17)
 
+    
+    # --- reschedule ---
+
+    def reschedule(self, appt_id, slot):
+        return self.client.post(
+            f"/api/v1/scheduling/appointments/{appt_id}/reschedule/", {"slot_id": slot.id}, format="json",
+        )
+
+    def test_reschedule_moves_to_new_slot(self):
+        old = self.book(101, self.slots[0]).json()
+        response = self.reschedule(old["id"], self.slots[5])
+        self.assertEqual(response.status_code, 200)
+        new = response.json()
+        self.assertEqual(new["slot"], self.slots[5].id)
+        self.assertEqual(new["status"], "booked")
+        self.assertEqual(new["rescheduled_from"], old["id"])
+        self.assertEqual(Appointment.objects.get(pk=old["id"]).status, "rescheduled")
+        free_ids = [s["id"] for s in self.free().json()]
+        self.assertIn(self.slots[0].id, free_ids)                    # old slot is free again
+        self.assertNotIn(self.slots[5].id, free_ids)                 # new slot is taken
+
+    def test_reschedule_same_doctor_same_day_is_allowed(self):
+        old = self.book(101, self.slots[0]).json()                   # one-per-day rule must not block it
+        self.assertEqual(self.reschedule(old["id"], self.slots[1]).status_code, 200)
+
+    def test_reschedule_to_taken_slot_changes_nothing(self):
+        mine = self.book(101, self.slots[0]).json()
+        self.book(202, self.slots[1])                                # someone else has slot 1
+        self.assertEqual(self.reschedule(mine["id"], self.slots[1]).status_code, 409)
+        self.assertEqual(Appointment.objects.get(pk=mine["id"]).status, "booked")   # rolled back
+
+    def test_cannot_reschedule_after_check_in(self):
+        appt = self.book(101, self.slots[0]).json()
+        self.client.post(f"/api/v1/scheduling/appointments/{appt['id']}/check-in/")
+        self.assertEqual(self.reschedule(appt["id"], self.slots[1]).status_code, 409)
+
+    def test_paid_online_booking_stays_booked_after_reschedule(self):
+        held = self.book(301, self.slots[0], channel="online").json()
+        self.client.post(f"/api/v1/scheduling/appointments/{held['id']}/confirm/")
+        new = self.reschedule(held["id"], self.slots[2]).json()
+        self.assertEqual(new["status"], "booked")
+        self.assertIsNone(new["hold_expires_at"])
+
+    def test_doctor_cannot_reschedule(self):
+        appt = self.book(101, self.slots[0]).json()
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.reschedule(appt["id"], self.slots[1]).status_code, 403)
 class ScheduleOverlapTests(TestCase):
     """One doctor can't have two sessions at the same time."""
 

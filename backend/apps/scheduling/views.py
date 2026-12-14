@@ -16,6 +16,7 @@ from .serializers import (
     BookSerializer,
     CancelSerializer,
     FreeSlotQuerySerializer,
+    RescheduleSerializer,
     SlotSerializer,
 )
 
@@ -104,6 +105,15 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         data = CancelSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         return self._run(services.cancel, data.validated_data["reason"])
+    
+    @extend_schema(request=RescheduleSerializer, responses=AppointmentSerializer)
+    @action(detail=True, methods=["post"])
+    def reschedule(self, request, pk=None):
+        """Move a booked appointment to another slot. Returns the NEW appointment;
+        the old one becomes 'rescheduled'. 409 if the new slot can't be booked."""
+        data = RescheduleSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        return self._run(services.reschedule, data.validated_data["slot_id"])
 
     @extend_schema(request=None, responses=AppointmentSerializer)
     @action(detail=True, methods=["post"], url_path="check-in")

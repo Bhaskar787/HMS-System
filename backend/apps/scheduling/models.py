@@ -4,7 +4,6 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 
-
 class Weekday(models.IntegerChoices):
     SUNDAY = 0, "Sunday"
     MONDAY = 1, "Monday"
@@ -123,6 +122,7 @@ class Appointment(models.Model):
         CANCELLED = "cancelled", "Cancelled"
         NO_SHOW = "no_show", "No-show"
         EXPIRED = "expired", "Hold expired"
+        RESCHEDULED = "rescheduled", "Rescheduled (moved to another slot)"
 
     class Channel(models.TextChoices):
         COUNTER = "counter", "Counter"
@@ -145,7 +145,11 @@ class Appointment(models.Model):
     checked_in_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.CharField(max_length=200, blank=True)
-
+    rescheduled_from = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="rescheduled_to",
+        help_text="The earlier appointment this one replaced",
+    )
+    
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
