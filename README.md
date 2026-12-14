@@ -112,6 +112,7 @@ python manage.py expire_holds               # expire unpaid online holds; run ev
 | POST | `/api/v1/scheduling/appointments/{id}/check-in/` | Patient arrived |
 | POST | `/api/v1/scheduling/appointments/{id}/complete/` | Consultation finished |
 
+
 Responses: 400 bad input, 403 no permission, 404 not found, 409 refused by a booking rule (with the reason in `detail`). Login required.
 
 ### Tests
@@ -150,3 +151,4 @@ python manage.py mark_no_shows              # mark booked-but-absent appointment
 |--------|-----|---------|
 | POST | `/api/v1/scheduling/appointments/{id}/start-consultation/` | Doctor calls the patient in |
 | POST | `/api/v1/scheduling/appointments/{id}/no-show/` | Patient didn't come (30 min after the slot starts) |
+| POST | `/api/v1/scheduling/appointments/{id}/reschedule/` | Move to another slot: `{"slot_id": 5}`; returns the new appointment, old one becomes `rescheduled` |
