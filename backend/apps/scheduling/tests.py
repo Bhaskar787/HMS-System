@@ -85,7 +85,7 @@ class SchedulingRelationshipTests(TestCase):
         self.assertEqual(appointment.slot, slot)
         self.assertEqual(SlotSerializer(slot).data["practitioner_id"], self.practitioner.pk)
         appointment_data = AppointmentSerializer(appointment).data
-        self.assertEqual(appointment_data["patient_id"], self.patient.pk)
+        self.assertEqual(appointment_data["patient_id"], str(self.patient.pk))
         self.assertEqual(appointment_data["practitioner_id"], self.practitioner.pk)
 
     def test_department_from_another_facility_is_rejected_by_model_and_service(self):

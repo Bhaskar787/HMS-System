@@ -17,7 +17,7 @@ class SlotSerializer(serializers.ModelSerializer):
 class AppointmentSerializer(serializers.ModelSerializer):
     """An appointment as the API returns it."""
 
-    patient_id = serializers.IntegerField(read_only=True)
+    patient_id = serializers.UUIDField(read_only=True)
     practitioner_id = serializers.IntegerField(read_only=True)
     start_at = serializers.DateTimeField(source="slot.start_at", read_only=True)
     end_at = serializers.DateTimeField(source="slot.end_at", read_only=True)
@@ -35,7 +35,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
 class BookSerializer(serializers.Serializer):
     """What the client sends to book."""
 
-    patient_id = serializers.IntegerField(min_value=1)
+    patient_id = serializers.UUIDField()
     slot_id = serializers.IntegerField(min_value=1)
     channel = serializers.ChoiceField(choices=Appointment.Channel.choices, default=Appointment.Channel.COUNTER)
 
