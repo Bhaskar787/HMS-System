@@ -70,7 +70,7 @@ Rules, enforced by the database:
 - One active appointment per patient, per doctor, per day.
 - A held (online) appointment must have an expiry time.
 
-Active means `held`, `booked` or `checked_in`. Cancelled, expired and finished appointments are kept as history and free the slot.
+Active means `held`, `booked`, `checked_in` or `in_consultation`. Cancelled, expired, no-show and finished appointments are kept as history and free the slot.
 
 ### Flow
 
@@ -84,8 +84,10 @@ flowchart LR
     F -->|confirm in time| E
     F -->|10 min pass| G[expired, slot free]
     E -->|check_in| H[checked_in]
-    H -->|complete| I[completed]
+    H -->|start_consultation| K[in_consultation]
+    K -->|complete| I[completed]
     E -->|cancel| J[cancelled, slot free]
+    E -->|no_show, 30 min after start| L[no_show]
 ```
 
 Booking locks the slot row (`SELECT ... FOR UPDATE`), so two people booking the same slot at once cannot both succeed.
@@ -106,11 +108,11 @@ python manage.py expire_holds               # expire unpaid online holds; run ev
 | POST | `/api/v1/scheduling/appointments/` | Book: `{"patient_id": 101, "slot_id": 37, "channel": "counter"}` |
 | GET | `/api/v1/scheduling/appointments/{id}/` | One appointment |
 | POST | `/api/v1/scheduling/appointments/{id}/confirm/` | Held to booked (after online payment) |
-| POST | `/api/v1/scheduling/appointments/{id}/cancel/` | Cancel: `{"reason": "Patient called"}` |
+| POST | `/api/v1/scheduling/appointments/{id}/complete/` | Consultation finished (needs `in_consultation`; doctor) |
 | POST | `/api/v1/scheduling/appointments/{id}/check-in/` | Patient arrived |
 | POST | `/api/v1/scheduling/appointments/{id}/complete/` | Consultation finished |
 
-Responses: 400 bad input, 404 not found, 409 refused by a booking rule (with the reason in `detail`). Login required.
+Responses: 400 bad input, 403 no permission, 404 not found, 409 refused by a booking rule (with the reason in `detail`). Login required.
 
 ### Tests
 
