@@ -7,9 +7,9 @@ all booking rules live in services.py."""
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from apps.identity.permissions import require_module, require_permission
 
 from . import services
 from .models import Appointment
@@ -21,14 +21,17 @@ from .serializers import (
     SlotSerializer,
 )
 
-
+# Same pattern as the patients API: the "appointments" module must be switched on
+# for the facility (X-Facility-Code header), and the user's role must allow it.
+CAN_READ = [require_module("appointments"), require_permission("appointments.read")]
+CAN_WRITE = [require_module("appointments"), require_permission("appointments.write")]
 def refused(error):
     """A booking rule said no: 409 Conflict with the reason."""
     return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
 
 
 class FreeSlotsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = CAN_READ
 
     @extend_schema(parameters=[FreeSlotQuerySerializer], responses=SlotSerializer(many=True))
     def get(self, request):
@@ -43,7 +46,10 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
     """List, view and book appointments, and move them through their statuses."""
 
     serializer_class = AppointmentSerializer
-    permission_classes = [IsAuthenticated]
+    def get_permissions(self):
+        """Looking needs 'read'; booking and status changes need 'write'."""
+        rules = CAN_READ if self.action in ("list", "retrieve") else CAN_WRITE
+        return [rule() for rule in rules]
 
     def get_queryset(self):
         qs = Appointment.objects.select_related("slot")

@@ -3,6 +3,9 @@ from django.test import TestCase
 # Create your tests here.
 import datetime as dt
 
+from django.apps import apps
+from django.contrib.auth.models import Group
+from apps.identity.rbac import sync_rbac
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
@@ -11,7 +14,16 @@ from rest_framework.test import APIClient
 from .models import Appointment, DoctorSchedule, Slot
 from .services import generate_slots, weekday_of
 
-
+def make_staff(username, role, facility):
+    """A user with one role at the facility (same set-up as the patients tests)."""
+    StaffProfile = apps.get_model("identity", "StaffProfile")
+    RoleAssignment = apps.get_model("identity", "RoleAssignment")
+    user = get_user_model().objects.create_user(username=username, password="x")
+    StaffProfile.objects.create(staff_code=username.upper(), full_name=username, user=user, facility=facility)
+    RoleAssignment.objects.create(
+        user=user, group=Group.objects.get(name=role), facility=facility, valid_from=timezone.localdate(),
+    )
+    return user
 class AppointmentApiTests(TestCase):
     def setUp(self):
         self.day = timezone.localdate() + dt.timedelta(days=7)          # a date safely in the future
@@ -22,9 +34,16 @@ class AppointmentApiTests(TestCase):
         )
         generate_slots(self.day, self.day)                               # 18 slots
         self.slots = list(Slot.objects.order_by("start_at"))
+        sync_rbac()                                                      # roles and permissions
+        self.facility = apps.get_model("core", "Facility").objects.create(
+            code="A01", name="Main Hospital", group_code="A01",
+        )
+        self.front_office = make_staff("front", "Front office", self.facility)   # may book
+        self.doctor = make_staff("doctor", "Doctor", self.facility)               # may only look
+        self.pharmacist = make_staff("pharma", "Pharmacist", self.facility)       # no access
         self.client = APIClient()
-        user = get_user_model().objects.create_user(username="reception", password="x")
-        self.client.force_authenticate(user)                             # skip the login step in tests
+        self.client.credentials(HTTP_X_FACILITY_CODE="A01")
+        self.client.force_authenticate(self.front_office)                # skip the login step in tests                        # skip the login step in tests
 
     def free(self):
         return self.client.get("/api/v1/scheduling/slots/free/", {"practitioner_id": 1, "date": self.day})
@@ -92,3 +111,12 @@ class AppointmentApiTests(TestCase):
         self.book(202, self.slots[1])
         response = self.client.get("/api/v1/scheduling/appointments/", {"patient_id": 101})
         self.assertEqual(len(response.json()), 1)
+        
+    def test_doctor_can_view_free_slots_but_not_book(self):
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.free().status_code, 200)
+        self.assertEqual(self.book(101, self.slots[0]).status_code, 403)
+
+    def test_pharmacist_cannot_see_appointments(self):
+        self.client.force_authenticate(self.pharmacist)
+        self.assertEqual(self.free().status_code, 403)
