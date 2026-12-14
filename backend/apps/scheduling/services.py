@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from .models import Appointment, DoctorSchedule, Slot
 
+NO_SHOW_GRACE_MINUTES = 30   # how long after the slot starts before "didn't come" can be recorded
 HOLD_MINUTES = 10   #  online pre-payment holds the slot for 10 minutes
 
 def _expire_stale_holds(**filters):
@@ -167,3 +168,29 @@ def free_slots(practitioner_id, day):
         .exclude(pk__in=live_holds)
         .order_by("start_at")
     )
+    
+def _no_show_cutoff():
+    """Slots that started before this moment are late enough to be marked no-show."""
+    return timezone.now() - dt.timedelta(minutes=NO_SHOW_GRACE_MINUTES)
+
+
+@transaction.atomic
+def mark_no_show(appointment_id):
+    """Booked, but the patient never came. Allowed only 30 minutes after the slot starts."""
+    appt = Appointment.objects.select_for_update().select_related("slot").get(pk=appointment_id)
+    if appt.status != "booked":
+        raise BookingError(f"Cannot mark no-show for an appointment that is '{appt.status}'.")
+    if appt.slot.start_at > _no_show_cutoff():
+        raise BookingError(
+            f"Too early: a no-show can be marked {NO_SHOW_GRACE_MINUTES} minutes after the slot starts."
+        )
+    appt.status = Appointment.Status.NO_SHOW
+    appt.save()
+    return appt
+
+
+def mark_no_shows():
+    """Mark every booked appointment whose slot started more than 30 minutes ago. Run nightly."""
+    return Appointment.objects.filter(
+        status=Appointment.Status.BOOKED, slot__start_at__lte=_no_show_cutoff()
+    ).update(status=Appointment.Status.NO_SHOW)    

@@ -7,6 +7,7 @@ from django.apps import apps
 from django.contrib.auth.models import Group
 from apps.identity.rbac import sync_rbac
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -120,3 +121,48 @@ class AppointmentApiTests(TestCase):
     def test_pharmacist_cannot_see_appointments(self):
         self.client.force_authenticate(self.pharmacist)
         self.assertEqual(self.free().status_code, 403)
+        
+        
+    # --- no-show ---
+
+    def move_slot_to_past(self, slot, minutes_ago):
+        """We can't book a past slot, so book first, then pretend time has passed."""
+        start = timezone.now() - dt.timedelta(minutes=minutes_ago)
+        Slot.objects.filter(pk=slot.pk).update(start_at=start, end_at=start + dt.timedelta(minutes=10))
+
+    def no_show(self, appt_id):
+        return self.client.post(f"/api/v1/scheduling/appointments/{appt_id}/no-show/")
+
+    def test_no_show_after_grace_period(self):
+        appt = self.book(101, self.slots[0]).json()
+        self.move_slot_to_past(self.slots[0], minutes_ago=45)
+        response = self.no_show(appt["id"])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "no_show")
+
+    def test_no_show_too_early_is_refused(self):
+        appt = self.book(101, self.slots[0]).json()
+        self.move_slot_to_past(self.slots[0], minutes_ago=10)          # only 10 minutes late
+        self.assertEqual(self.no_show(appt["id"]).status_code, 409)
+
+    def test_checked_in_patient_cannot_be_no_show(self):
+        appt = self.book(101, self.slots[0]).json()
+        self.client.post(f"/api/v1/scheduling/appointments/{appt['id']}/check-in/")
+        self.move_slot_to_past(self.slots[0], minutes_ago=45)
+        self.assertEqual(self.no_show(appt["id"]).status_code, 409)
+
+    def test_doctor_cannot_mark_no_show(self):
+        appt = self.book(101, self.slots[0]).json()
+        self.move_slot_to_past(self.slots[0], minutes_ago=45)
+        self.client.force_authenticate(self.doctor)                      # read-only role
+        self.assertEqual(self.no_show(appt["id"]).status_code, 403)
+
+    def test_nightly_job_marks_only_late_bookings(self):
+        late = self.book(101, self.slots[0]).json()
+        future = self.book(202, self.slots[1]).json()
+        self.move_slot_to_past(self.slots[0], minutes_ago=45)
+        call_command("mark_no_shows", verbosity=0)
+        self.assertEqual(Appointment.objects.get(pk=late["id"]).status, "no_show")
+        self.assertEqual(Appointment.objects.get(pk=future["id"]).status, "booked")
+        
+    

@@ -60,6 +60,12 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         if date:
             qs = qs.filter(appointment_date=date)
         return qs
+    
+    @extend_schema(request=None, responses=AppointmentSerializer)
+    @action(detail=True, methods=["post"], url_path="no-show")
+    def no_show(self, request, pk=None):
+        """Patient booked but didn't come. Only 30 minutes or more after the slot starts."""
+        return self._run(services.mark_no_show)
 
     @extend_schema(request=BookSerializer, responses={201: AppointmentSerializer})
     def create(self, request):
