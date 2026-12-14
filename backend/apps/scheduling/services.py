@@ -1,0 +1,201 @@
+import datetime as dt
+
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from apps.patients.models import Patient
+
+from .models import Appointment, DoctorSchedule, Slot
+
+HOLD_MINUTES = 10   #  online pre-payment holds the slot for 10 minutes
+
+def _expire_stale_holds(**filters):
+    """Turn holds whose 10 minutes are over into 'expired'. Returns how many."""
+    return Appointment.objects.filter(
+        status=Appointment.Status.HELD, hold_expires_at__lte=timezone.now(), **filters
+    ).update(status=Appointment.Status.EXPIRED)
+
+def weekday_of(day):
+    """Return the weekday of a date as an integer, where Sunday is 0 and Saturday is 6."""
+    return (day.weekday() + 1) % 7
+
+
+def generate_slots(from_date, to_date):
+    """Create slots from active schedules for each day from from_date to to_date.
+    slots that already exist are skipped."""
+    tz = timezone.get_current_timezone()          # Asia/Kathmandu from settings
+    created = 0
+
+    schedules = DoctorSchedule.objects.filter(is_active=True).select_related(
+        "facility", "department", "practitioner"
+    )
+    for schedule in schedules:
+        validate_schedule_scope(schedule)
+        day = max(from_date, schedule.valid_from)
+        last = min(to_date, schedule.valid_to or to_date)
+
+        while day <= last:
+            if weekday_of(day) == schedule.weekday:
+                start = dt.datetime.combine(day, schedule.start_time, tzinfo=tz)
+                session_end = dt.datetime.combine(day, schedule.end_time, tzinfo=tz)
+                step = dt.timedelta(minutes=schedule.slot_minutes)
+
+                while start + step <= session_end:
+                    _, was_created = Slot.objects.get_or_create(
+                        practitioner=schedule.practitioner,
+                        start_at=start,
+                        defaults={
+                            "schedule": schedule,
+                            "facility": schedule.facility,
+                            "department": schedule.department,
+                            "practitioner": schedule.practitioner,
+                            "end_at": start + step,
+                        },
+                    )
+                    created += was_created
+                    start += step
+            day += dt.timedelta(days=1)
+
+    return created
+
+def validate_schedule_scope(schedule):
+    """Validate cross-model scope outside model.clean(), including bulk/import paths."""
+    if schedule.department.facility_id != schedule.facility_id:
+        raise ValidationError("Department must belong to the schedule facility.")
+
+
+def validate_slot_scope(slot):
+    """Reject stale or inconsistent copied scope before generating/bookings use it."""
+    validate_schedule_scope(slot.schedule)
+    if slot.department.facility_id != slot.facility_id:
+        raise ValidationError("Department must belong to the slot facility.")
+    if (slot.facility_id, slot.department_id, slot.practitioner_id) != (
+        slot.schedule.facility_id, slot.schedule.department_id, slot.schedule.practitioner_id
+    ):
+        raise ValidationError("Slot facility, department, and practitioner must match its schedule.")
+
+
+class BookingError(Exception):
+    """The booking was refused. The message is safe to show staff."""
+
+
+@transaction.atomic
+def book(patient_id, slot_id, channel="counter"):
+    # 1. Time lock: lock this slot row. A second person booking it at the same moment waits here.
+    slot = Slot.objects.select_for_update().filter(pk=slot_id).first()
+    if slot is None:
+        raise BookingError("Slot not found.")
+    if slot.is_blocked:
+        raise BookingError("This slot is blocked (doctor unavailable).")
+    if slot.start_at <= timezone.now():
+        raise BookingError("This slot has already started.")
+    try:
+        validate_slot_scope(slot)
+    except ValidationError as error:
+        raise BookingError("This slot has inconsistent facility, department, or practitioner data.") from error
+    try:
+        patient = Patient.objects.get(pk=patient_id)
+    except Patient.DoesNotExist as error:
+        raise BookingError("Patient not found.") from error
+
+    day = timezone.localtime(slot.start_at).date()
+
+    # An old hold whose 10 minutes are over shouldn't block anyone
+    _expire_stale_holds(slot=slot)
+    _expire_stale_holds(patient_id=patient_id, practitioner_id=slot.practitioner_id, appointment_date=day)
+
+    # 2. Clear messages for staff
+    if Appointment.objects.filter(slot=slot, status__in=Appointment.ACTIVE).exists():
+        raise BookingError("This slot is already booked.")
+    if Appointment.objects.filter(
+        patient_id=patient_id, practitioner_id=slot.practitioner_id,
+        appointment_date=day, status__in=Appointment.ACTIVE,
+    ).exists():
+        raise BookingError("Patient already has an appointment with this doctor on this day.")
+
+        # 3. Save. The database rules are the final guard.
+    try:
+        with transaction.atomic():
+            online = channel == "online"
+            return Appointment.objects.create(
+                patient=patient, slot=slot, practitioner=slot.practitioner,
+                appointment_date=day, channel=channel,
+                status=Appointment.Status.HELD if online else Appointment.Status.BOOKED,
+                hold_expires_at=timezone.now() + dt.timedelta(minutes=HOLD_MINUTES) if online else None,
+            )
+    except IntegrityError:
+        raise BookingError("This slot was just booked by someone else.")
+
+def confirm(appointment_id):
+    """Held → booked (after online payment). Fails if the 10 minutes are over."""
+    with transaction.atomic():
+        appt = Appointment.objects.select_for_update().get(pk=appointment_id)
+        if appt.status != "held":
+            raise BookingError(f"Cannot confirm an appointment that is '{appt.status}'.")
+        expired = appt.hold_expires_at <= timezone.now()
+        appt.status = Appointment.Status.EXPIRED if expired else Appointment.Status.BOOKED
+        appt.save()
+    # Raised after saving, so the 'expired' status is kept
+    if expired:
+        raise BookingError("The 10-minute hold has expired. Please book again.")
+    return appt
+
+
+def expire_holds():
+    """Expire every hold older than 10 minutes. Run every minute (cron job later)."""
+    return _expire_stale_holds()
+
+
+@transaction.atomic
+def cancel(appointment_id, reason):
+    appt = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if appt.status not in ("held", "booked"):
+        raise BookingError(f"Cannot cancel an appointment that is '{appt.status}'.")
+    appt.status = Appointment.Status.CANCELLED
+    appt.cancelled_at = timezone.now()
+    appt.cancel_reason = reason
+    appt.save()
+    return appt
+
+
+@transaction.atomic
+def check_in(appointment_id):
+    appt = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if appt.status != "booked":
+        raise BookingError(f"Cannot check in an appointment that is '{appt.status}'.")
+    appt.status = Appointment.Status.CHECKED_IN
+    appt.checked_in_at = timezone.now()
+    appt.save()
+    return appt
+
+
+@transaction.atomic
+def complete(appointment_id):
+    appt = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if appt.status != "checked_in":
+        raise BookingError(f"Cannot complete an appointment that is '{appt.status}'.")
+    appt.status = Appointment.Status.COMPLETED
+    appt.save()
+    return appt
+
+def free_slots(practitioner_id, day):
+    """Slots that can still be booked for one doctor on one day (Nepal date):
+    not blocked, not already started, and not taken by a booked, checked-in
+    or still-running held appointment. An expired hold counts as free."""
+    tz = timezone.get_current_timezone()
+    day_start = dt.datetime.combine(day, dt.time.min, tzinfo=tz)
+    now = timezone.now()
+    taken = Appointment.objects.filter(status__in=["booked", "checked_in"]).values("slot_id")
+    live_holds = Appointment.objects.filter(status="held", hold_expires_at__gt=now).values("slot_id")
+    return (
+        Slot.objects.filter(
+            practitioner_id=practitioner_id,
+            start_at__gte=max(day_start, now),
+            start_at__lt=day_start + dt.timedelta(days=1),
+            is_blocked=False,
+        )
+        .exclude(pk__in=taken)
+        .exclude(pk__in=live_holds)
+        .order_by("start_at")
+    )

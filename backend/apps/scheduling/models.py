@@ -1,0 +1,203 @@
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.db.models import F, Q
+from django.utils import timezone
+
+
+class Weekday(models.IntegerChoices):
+    SUNDAY = 0, "Sunday"
+    MONDAY = 1, "Monday"
+    TUESDAY = 2, "Tuesday"
+    WEDNESDAY = 3, "Wednesday"
+    THURSDAY = 4, "Thursday"
+    FRIDAY = 5, "Friday"
+    SATURDAY = 6, "Saturday"
+
+
+class DoctorSchedule(models.Model):
+    facility = models.ForeignKey(
+        "core.Facility", on_delete=models.PROTECT, related_name="doctor_schedules"
+    )
+    department = models.ForeignKey(
+        "core.Department", on_delete=models.PROTECT, related_name="doctor_schedules"
+    )
+    practitioner = models.ForeignKey(
+        "identity.PractitionerProfile", on_delete=models.PROTECT, related_name="doctor_schedules"
+    )
+
+    weekday = models.PositiveSmallIntegerField(choices=Weekday.choices)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    slot_minutes = models.PositiveSmallIntegerField(default=10)
+    valid_from = models.DateField()
+    valid_to = models.DateField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["practitioner_id", "weekday", "start_time"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_time__gt=F("start_time")),
+                name="schedule_end_after_start",
+                violation_error_message="End time must be after start time.",
+            ),
+            models.CheckConstraint(
+                condition=Q(slot_minutes__gt=0),
+                name="schedule_slot_minutes_positive",
+                violation_error_message="Slot length must be more than 0 minutes.",
+            ),
+            models.CheckConstraint(
+                condition=Q(valid_to__isnull=True) | Q(valid_to__gte=F("valid_from")),
+                name="schedule_valid_to_after_from",
+                violation_error_message="'Valid to' date must be on or after 'Valid from'.",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.department_id and self.facility_id:
+            if self.department.facility_id != self.facility_id:
+                raise ValidationError({"department": "Department must belong to the schedule facility."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"Doctor #{self.practitioner_id} {self.get_weekday_display()} {self.start_time:%H:%M}-{self.end_time:%H:%M}"
+
+
+class Slot(models.Model):
+    schedule = models.ForeignKey(DoctorSchedule, on_delete=models.PROTECT, related_name="slots")
+    facility = models.ForeignKey(
+        "core.Facility", on_delete=models.PROTECT, related_name="schedule_slots"
+    )
+    department = models.ForeignKey(
+        "core.Department", on_delete=models.PROTECT, related_name="schedule_slots"
+    )
+    practitioner = models.ForeignKey(
+        "identity.PractitionerProfile", on_delete=models.PROTECT, related_name="schedule_slots"
+    )
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField()
+    is_blocked = models.BooleanField(default=False, help_text="Doctor on leave or session cancelled")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["start_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["practitioner", "start_at"],
+                name="one_slot_per_doctor_per_time",
+                violation_error_message="This doctor already has a slot at this time.",
+            ),
+            models.CheckConstraint(
+                condition=Q(end_at__gt=F("start_at")),
+                name="slot_end_after_start",
+                violation_error_message="Slot must end after it starts.",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.department_id and self.facility_id:
+            if self.department.facility_id != self.facility_id:
+                raise ValidationError({"department": "Department must belong to the slot facility."})
+        if self.schedule_id:
+            expected = {
+                "facility_id": self.schedule.facility_id,
+                "department_id": self.schedule.department_id,
+                "practitioner_id": self.schedule.practitioner_id,
+            }
+            mismatches = {
+                field.removesuffix("_id"): "Must match the associated doctor schedule."
+                for field, value in expected.items()
+                if getattr(self, field) != value
+            }
+            if mismatches:
+                raise ValidationError(mismatches)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"Doctor #{self.practitioner_id} {timezone.localtime(self.start_at):%Y-%m-%d %H:%M}"
+
+
+class Appointment(models.Model):
+    class Status(models.TextChoices):
+        HELD = "held", "Held (online, awaiting payment)"
+        BOOKED = "booked", "Booked"
+        CHECKED_IN = "checked_in", "Checked in"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+        NO_SHOW = "no_show", "No-show"
+        EXPIRED = "expired", "Hold expired"
+
+    class Channel(models.TextChoices):
+        COUNTER = "counter", "Counter"
+        PHONE = "phone", "Phone"
+        ONLINE = "online", "Online"
+        WALK_IN = "walk_in", "Walk-in"
+
+    ACTIVE = ["held", "booked", "checked_in"]
+
+    patient = models.ForeignKey(
+        "patients.Patient", on_delete=models.PROTECT, related_name="appointments"
+    )
+    slot = models.ForeignKey(Slot, on_delete=models.PROTECT, related_name="appointments")
+    practitioner = models.ForeignKey(
+        "identity.PractitionerProfile", on_delete=models.PROTECT, related_name="appointments"
+    )
+    appointment_date = models.DateField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.BOOKED)
+    channel = models.CharField(max_length=10, choices=Channel.choices, default=Channel.COUNTER)
+    hold_expires_at = models.DateTimeField(null=True, blank=True)
+    checked_in_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancel_reason = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["slot__start_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["slot"],
+                condition=Q(status__in=["held", "booked", "checked_in"]),
+                name="one_active_appointment_per_slot",
+                violation_error_message="This slot is already booked.",
+            ),
+            models.UniqueConstraint(
+                fields=["patient", "practitioner", "appointment_date"],
+                condition=Q(status__in=["held", "booked", "checked_in"]),
+                name="one_active_appointment_per_patient_doctor_day",
+                violation_error_message="Patient already has an appointment with this doctor on this day.",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status="held") | Q(hold_expires_at__isnull=False),
+                name="held_needs_expiry",
+                violation_error_message="A held appointment must have an expiry time.",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.slot_id and self.practitioner_id:
+            if self.slot.practitioner_id != self.practitioner_id:
+                raise ValidationError({"practitioner": "Practitioner must match the slot."})
+        if self.slot_id and self.appointment_date:
+            slot_date = timezone.localtime(self.slot.start_at).date()
+            if self.appointment_date != slot_date:
+                raise ValidationError({"appointment_date": "Date must match the slot start date."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"Patient #{self.patient_id} → {self.slot} ({self.status})"
