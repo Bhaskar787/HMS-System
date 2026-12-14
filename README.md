@@ -117,3 +117,34 @@ Responses: 400 bad input, 404 not found, 409 refused by a booking rule (with the
 ```
 python manage.py test apps.scheduling
 ```
+
+**Permissions.** Every scheduling endpoint needs the "appointments" module switched on for the facility (`X-Facility-Code` header) and the right role permission:
+
+| Who | Permission | Can do |
+|-----|------------|--------|
+| Front office | `appointments.write` | book, confirm, cancel, check-in, no-show |
+| Doctor | `emr.write` | start-consultation, complete |
+| Any role with `appointments.read` | `appointments.read` | free slots, list and view appointments |
+
+**New status: `in_consultation`.** Between checked-in and completed (report Figure 4). It is active, so the slot stays occupied. `complete` now needs `in_consultation`.
+
+```
+checked_in --(start-consultation)--> in_consultation --(complete)--> completed
+```
+
+**No-show.** A `booked` appointment can be marked `no_show` once its slot started more than 30 minutes ago.
+
+**Overlapping schedules.** One doctor cannot have two active sessions on the same weekday whose times and valid dates overlap. Back-to-back sessions (09:00 to 12:00, then 12:00 to 14:00) are allowed. Checked in the admin form and by `full_clean()`.
+
+**New command**
+
+```
+python manage.py mark_no_shows              # mark booked-but-absent appointments; run nightly
+```
+
+**New endpoints**
+
+| Method | URL | Purpose |
+|--------|-----|---------|
+| POST | `/api/v1/scheduling/appointments/{id}/start-consultation/` | Doctor calls the patient in |
+| POST | `/api/v1/scheduling/appointments/{id}/no-show/` | Patient didn't come (30 min after the slot starts) |
