@@ -34,9 +34,21 @@ Modular monolith: Django + DRF backend, React frontend, PostgreSQL.
 ## Layout
 
 - backend/         Django project (config/ and apps/)
-- frontend/        React app (not created yet)
+- frontend/        React + TypeScript + Vite app
 - infrastructure/  Docker and deployment files
 - docs/            Architecture, database and API notes
+
+## Notes
+
+- The database password in `backend/.env` must match `POSTGRES_PASSWORD` in `infrastructure/docker-compose.yml`.
+- Auth endpoints: `/api/v1/auth/login/`, `/refresh/`, `/logout/`, `/me/`.
+- RBAC: `/api/v1/modules/` (list), `PATCH /api/v1/modules/<code>/` (enable/disable), `/api/v1/rbac/matrix/`, `/api/v1/rbac/check/?permission=`.
+- Admin RBAC: `/api/v1/staff/`, `/api/v1/role-assignments/`, `POST /api/v1/role-assignments/create/`, `DELETE /api/v1/role-assignments/<id>/`, and `PUT /api/v1/roles/<role>/permissions/`.
+- Role permission audit history: `/api/v1/role-permission-changes/` (admin read access). Role permission grants are intentionally global across facilities; edits affect current and future role holders and are not reset by `seed_initial`.
+- Patient registration: `POST /api/v1/patients/`; requires `registration.write` and the registration module enabled at the selected facility.
+- Send `X-Facility-Code` when a user works at more than one facility.
+- Optional demo accounts are created by `python manage.py seed_initial` only when `HMS_DEMO_PASSWORD` is set in the environment.
+- Frontend (port 5173): administrators with `admin.write` can manage modules, role assignments, and role grants; staff with `registration.write` can use the patient registration form while the module is on.
 
 ## Scheduling (appointments)
 
