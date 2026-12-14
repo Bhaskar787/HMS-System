@@ -116,6 +116,166 @@ class SchedulingRelationshipTests(TestCase):
         with self.assertRaises(ValidationError):
             generate_slots(self.day, self.day)
 
+    def _schedule(self, **overrides):
+        values = {
+            "facility": self.facility,
+            "department": self.department,
+            "practitioner": self.practitioner,
+            "weekday": weekday_of(self.day),
+            "start_time": dt.time(9),
+            "end_time": dt.time(10),
+            "valid_from": self.day,
+            "valid_to": self.day,
+        }
+        values.update(overrides)
+        return DoctorSchedule.objects.create(**values)
+
+    def test_schedule_rejects_practitioner_from_another_facility(self):
+        other_facility = Facility.objects.create(code="B02", name="Other", group_code="B02")
+        other_department = Department.objects.create(
+            facility=other_facility, code="MED", name="Medicine"
+        )
+        invalid = DoctorSchedule(
+            facility=other_facility,
+            department=other_department,
+            practitioner=self.practitioner,
+            weekday=weekday_of(self.day),
+            start_time=dt.time(9),
+            end_time=dt.time(10),
+            valid_from=self.day,
+        )
+        with self.assertRaisesMessage(ValidationError, "staff facility"):
+            invalid.full_clean()
+        with self.assertRaisesMessage(ValidationError, "staff facility"):
+            validate_schedule_scope(invalid)
+
+    def test_schedule_rejects_practitioner_from_another_department(self):
+        other_department = Department.objects.create(
+            facility=self.facility, code="SURG", name="Surgery"
+        )
+        invalid = DoctorSchedule(
+            facility=self.facility,
+            department=other_department,
+            practitioner=self.practitioner,
+            weekday=weekday_of(self.day),
+            start_time=dt.time(9),
+            end_time=dt.time(10),
+            valid_from=self.day,
+        )
+        with self.assertRaisesMessage(ValidationError, "staff department"):
+            invalid.full_clean()
+        with self.assertRaisesMessage(ValidationError, "staff department"):
+            validate_schedule_scope(invalid)
+
+    def test_null_staff_department_allows_facility_wide_schedule(self):
+        StaffProfile.objects.filter(pk=self.staff.pk).update(department=None)
+        self.staff.refresh_from_db()
+        self.practitioner.refresh_from_db()
+        self.assertIsNone(self.staff.department_id)
+        second_department = Department.objects.create(
+            facility=self.facility, code="SURG", name="Surgery"
+        )
+        schedule = self._schedule(department=second_department)
+        validate_schedule_scope(schedule)
+
+    def test_slot_validation_rejects_practitioner_department_mismatch(self):
+        other_department = Department.objects.create(
+            facility=self.facility, code="SURG", name="Surgery"
+        )
+        DoctorSchedule.objects.filter(pk=self.schedule.pk).update(department=other_department)
+        corrupted_schedule = DoctorSchedule.objects.get(pk=self.schedule.pk)
+        slot = Slot(
+            schedule=corrupted_schedule,
+            facility=self.facility,
+            department=other_department,
+            practitioner=self.practitioner,
+            start_at=timezone.now() + dt.timedelta(days=8),
+            end_at=timezone.now() + dt.timedelta(days=8, minutes=10),
+        )
+        with self.assertRaisesMessage(ValidationError, "staff department"):
+            slot.full_clean()
+        with self.assertRaisesMessage(ValidationError, "staff department"):
+            validate_slot_scope(slot)
+
+    def test_same_facility_overlapping_schedules_are_rejected(self):
+        self._schedule(start_time=dt.time(9, 30), end_time=dt.time(10, 30))
+        with self.assertRaisesMessage(ValidationError, "overlap"):
+            generate_slots(self.day, self.day)
+        self.assertEqual(Slot.objects.count(), 0)
+
+    def test_overlapping_schedules_across_departments_are_rejected(self):
+        StaffProfile.objects.filter(pk=self.staff.pk).update(department=None)
+        self.staff.refresh_from_db()
+        self.practitioner.refresh_from_db()
+        other_department = Department.objects.create(
+            facility=self.facility, code="SURG", name="Surgery"
+        )
+        self._schedule(department=other_department, start_time=dt.time(9, 30), end_time=dt.time(10, 30))
+        with self.assertRaisesMessage(ValidationError, "overlap"):
+            generate_slots(self.day, self.day)
+        self.assertEqual(Slot.objects.count(), 0)
+
+    def test_different_slot_length_existing_slot_is_a_conflict(self):
+        start = dt.datetime.combine(self.day, dt.time(9), tzinfo=timezone.get_current_timezone())
+        Slot.objects.create(
+            schedule=self.schedule,
+            facility=self.facility,
+            department=self.department,
+            practitioner=self.practitioner,
+            start_at=start,
+            end_at=start + dt.timedelta(minutes=15),
+        )
+        with self.assertRaisesMessage(ValidationError, "Slot generation conflict"):
+            generate_slots(self.day, self.day)
+        self.assertEqual(Slot.objects.count(), 1)
+
+    def test_existing_slot_attached_to_another_schedule_is_a_conflict(self):
+        other_schedule = self._schedule(start_time=dt.time(14), end_time=dt.time(15))
+        start = dt.datetime.combine(self.day, dt.time(9), tzinfo=timezone.get_current_timezone())
+        Slot.objects.create(
+            schedule=other_schedule,
+            facility=self.facility,
+            department=self.department,
+            practitioner=self.practitioner,
+            start_at=start,
+            end_at=start + dt.timedelta(minutes=10),
+        )
+        with self.assertRaisesMessage(ValidationError, "Slot generation conflict"):
+            generate_slots(self.day, self.day)
+        self.assertEqual(Slot.objects.count(), 1)
+
+    def test_conflict_partway_through_generation_rolls_back_new_slots(self):
+        other_schedule = self._schedule(start_time=dt.time(14), end_time=dt.time(15))
+        conflict_start = dt.datetime.combine(
+            self.day, dt.time(9, 20), tzinfo=timezone.get_current_timezone()
+        )
+        Slot.objects.create(
+            schedule=other_schedule,
+            facility=self.facility,
+            department=self.department,
+            practitioner=self.practitioner,
+            start_at=conflict_start,
+            end_at=conflict_start + dt.timedelta(minutes=10),
+        )
+        with self.assertRaisesMessage(ValidationError, "Slot generation conflict"):
+            generate_slots(self.day, self.day)
+        self.assertEqual(Slot.objects.count(), 1)
+        self.assertTrue(Slot.objects.filter(schedule=other_schedule).exists())
+
+    def test_adjacent_schedules_are_allowed(self):
+        self._schedule(start_time=dt.time(12), end_time=dt.time(13))
+        self.assertEqual(generate_slots(self.day, self.day), 24)
+        self.assertEqual(Slot.objects.count(), 24)
+
+    def test_generation_only_rejects_overlap_during_shared_effective_weekday(self):
+        self._schedule(
+            start_time=dt.time(9, 30),
+            end_time=dt.time(10, 30),
+            valid_from=self.day + dt.timedelta(days=7),
+            valid_to=self.day + dt.timedelta(days=7),
+        )
+        self.assertEqual(generate_slots(self.day, self.day), 18)
+
     def test_slot_scope_is_checked_by_model_and_booking_service(self):
         slot = self.generate()[0]
         other_facility = Facility.objects.create(code="B02", name="Other", group_code="B02")

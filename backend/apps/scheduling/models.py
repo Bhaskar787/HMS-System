@@ -60,6 +60,12 @@ class DoctorSchedule(models.Model):
         if self.department_id and self.facility_id:
             if self.department.facility_id != self.facility_id:
                 raise ValidationError({"department": "Department must belong to the schedule facility."})
+        if self.practitioner_id and self.facility_id:
+            staff = self.practitioner.staff
+            if staff.facility_id != self.facility_id:
+                raise ValidationError({"practitioner": "Practitioner's staff facility must match the schedule facility."})
+            if staff.department_id and staff.department_id != self.department_id:
+                raise ValidationError({"practitioner": "Practitioner's staff department must match the schedule department."})
 
     def save(self, *args, **kwargs):
         self.full_clean()
@@ -119,6 +125,12 @@ class Slot(models.Model):
             }
             if mismatches:
                 raise ValidationError(mismatches)
+        if self.practitioner_id and self.facility_id:
+            staff = self.practitioner.staff
+            if staff.facility_id != self.facility_id:
+                raise ValidationError({"practitioner": "Practitioner's staff facility must match the slot facility."})
+            if staff.department_id and staff.department_id != self.department_id:
+                raise ValidationError({"practitioner": "Practitioner's staff department must match the slot department."})
 
     def save(self, *args, **kwargs):
         self.full_clean()

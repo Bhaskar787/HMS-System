@@ -2,6 +2,7 @@ import datetime as dt
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.patients.models import Patient
@@ -21,17 +22,24 @@ def weekday_of(day):
     return (day.weekday() + 1) % 7
 
 
+@transaction.atomic
 def generate_slots(from_date, to_date):
     """Create slots from active schedules for each day from from_date to to_date.
-    slots that already exist are skipped."""
+    Exact existing slots are reused; conflicting slots abort the whole generation."""
+    if from_date > to_date:
+        raise ValidationError("Slot generation start date must be on or before its end date.")
+
     tz = timezone.get_current_timezone()          # Asia/Kathmandu from settings
     created = 0
 
     schedules = DoctorSchedule.objects.filter(is_active=True).select_related(
-        "facility", "department", "practitioner"
-    )
+        "facility", "department", "practitioner__staff"
+    ).filter(valid_from__lte=to_date).filter(
+        Q(valid_to__isnull=True) | Q(valid_to__gte=from_date)
+    ).order_by("practitioner_id", "weekday", "start_time", "pk")
     for schedule in schedules:
         validate_schedule_scope(schedule)
+        validate_no_overlapping_schedules(schedule, from_date, to_date)
         day = max(from_date, schedule.valid_from)
         last = min(to_date, schedule.valid_to or to_date)
 
@@ -42,7 +50,8 @@ def generate_slots(from_date, to_date):
                 step = dt.timedelta(minutes=schedule.slot_minutes)
 
                 while start + step <= session_end:
-                    _, was_created = Slot.objects.get_or_create(
+                    expected_end = start + step
+                    slot, was_created = Slot.objects.get_or_create(
                         practitioner=schedule.practitioner,
                         start_at=start,
                         defaults={
@@ -50,9 +59,30 @@ def generate_slots(from_date, to_date):
                             "facility": schedule.facility,
                             "department": schedule.department,
                             "practitioner": schedule.practitioner,
-                            "end_at": start + step,
+                            "end_at": expected_end,
                         },
                     )
+                    expected_values = (
+                        schedule.pk,
+                        schedule.facility_id,
+                        schedule.department_id,
+                        schedule.practitioner_id,
+                        start,
+                        expected_end,
+                    )
+                    actual_values = (
+                        slot.schedule_id,
+                        slot.facility_id,
+                        slot.department_id,
+                        slot.practitioner_id,
+                        slot.start_at,
+                        slot.end_at,
+                    )
+                    if not was_created and actual_values != expected_values:
+                        raise ValidationError(
+                            f"Slot generation conflict at {start.isoformat()}: an existing slot "
+                            "belongs to a different schedule or has different scope or times."
+                        )
                     created += was_created
                     start += step
             day += dt.timedelta(days=1)
@@ -63,6 +93,49 @@ def validate_schedule_scope(schedule):
     """Validate cross-model scope outside model.clean(), including bulk/import paths."""
     if schedule.department.facility_id != schedule.facility_id:
         raise ValidationError("Department must belong to the schedule facility.")
+    staff = schedule.practitioner.staff
+    if staff.facility_id != schedule.facility_id:
+        raise ValidationError("Practitioner's staff facility must match the schedule facility.")
+    if staff.department_id and staff.department_id != schedule.department_id:
+        raise ValidationError("Practitioner's staff department must match the schedule department.")
+
+
+def _weekday_occurs_between(start, end, weekday):
+    """Return whether weekday (Sunday=0) occurs in the inclusive date range."""
+    offset = (weekday - weekday_of(start)) % 7
+    return start + dt.timedelta(days=offset) <= end
+
+
+def validate_no_overlapping_schedules(schedule, from_date, to_date):
+    """Reject intersecting active schedule windows for a practitioner.
+
+    Date ranges are inclusive; clock intervals are half-open, so schedules
+    where one ends exactly when another starts are adjacent and allowed.
+    """
+    effective_start = max(from_date, schedule.valid_from)
+    effective_end = min(to_date, schedule.valid_to or to_date)
+    if effective_start > effective_end:
+        return
+
+    others = DoctorSchedule.objects.filter(
+        is_active=True,
+        practitioner_id=schedule.practitioner_id,
+        weekday=schedule.weekday,
+        valid_from__lte=effective_end,
+    ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=effective_start)).exclude(pk=schedule.pk)
+    for other in others:
+        common_start = max(effective_start, other.valid_from)
+        common_end = min(effective_end, other.valid_to or effective_end)
+        if (
+            common_start <= common_end
+            and _weekday_occurs_between(common_start, common_end, schedule.weekday)
+            and schedule.start_time < other.end_time
+            and other.start_time < schedule.end_time
+        ):
+            raise ValidationError(
+                f"Active schedules {schedule.pk} and {other.pk} overlap for this practitioner "
+                f"on {schedule.get_weekday_display()} between {common_start} and {common_end}."
+            )
 
 
 def validate_slot_scope(slot):
@@ -74,6 +147,11 @@ def validate_slot_scope(slot):
         slot.schedule.facility_id, slot.schedule.department_id, slot.schedule.practitioner_id
     ):
         raise ValidationError("Slot facility, department, and practitioner must match its schedule.")
+    staff = slot.practitioner.staff
+    if staff.facility_id != slot.facility_id:
+        raise ValidationError("Practitioner's staff facility must match the slot facility.")
+    if staff.department_id and staff.department_id != slot.department_id:
+        raise ValidationError("Practitioner's staff department must match the slot department.")
 
 
 class BookingError(Exception):
