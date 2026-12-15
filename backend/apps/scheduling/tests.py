@@ -3,12 +3,17 @@ from datetime import date
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.core.management import call_command
 from django.test import TestCase
-from django.urls import Resolver404, resolve
+from django.urls import resolve
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from apps.core.models import Department, Facility
-from apps.identity.models import PractitionerProfile, StaffProfile
+from apps.identity.models import PractitionerProfile, RoleAssignment, StaffProfile
+from apps.identity.rbac import sync_rbac
 from apps.patients.models import Patient
 from apps.patients.services import register_patient
 from apps.scheduling.models import Appointment, DoctorSchedule, Slot
@@ -22,6 +27,7 @@ from apps.scheduling.services import (
     confirm,
     free_slots,
     generate_slots,
+    start_consultation,
     validate_schedule_scope,
     validate_slot_scope,
     weekday_of,
@@ -361,6 +367,7 @@ class SchedulingRelationshipTests(TestCase):
         checked_in = check_in(appointment.pk)
         self.assertEqual(checked_in.status, Appointment.Status.CHECKED_IN)
         self.assertIsNotNone(checked_in.checked_in_at)
+        self.assertEqual(start_consultation(appointment.pk).status, Appointment.Status.IN_CONSULTATION)
         self.assertEqual(complete(appointment.pk).status, Appointment.Status.COMPLETED)
 
     def test_nonexistent_patient_is_rejected(self):
@@ -368,8 +375,273 @@ class SchedulingRelationshipTests(TestCase):
         with self.assertRaisesRegex(BookingError, "Patient not found"):
             book(999999, slot.pk)
 
-    def test_production_scheduling_routes_remain_unregistered(self):
-        with self.assertRaises(Resolver404):
-            resolve("/api/v1/scheduling/appointments/")
-        with self.assertRaises(Resolver404):
-            resolve("/api/v1/scheduling/slots/free/")
+    def test_scheduling_routes_are_registered(self):
+        # Routes are switched on now that the views use UUID patients and ForeignKeys
+        # and are covered by AppointmentApiTests below.
+        resolve("/api/v1/scheduling/appointments/")
+        resolve("/api/v1/scheduling/slots/free/")
+
+
+# ---------------------------------------------------------------------------
+# API tests (AJ): permissions, in-consultation, no-show, reschedule
+# ---------------------------------------------------------------------------
+
+def make_staff(username, role, facility):
+    """A user with one role at the facility (same set-up as the patients tests)."""
+    user = get_user_model().objects.create_user(username=username, password="x")
+    StaffProfile.objects.create(staff_code=username.upper(), full_name=username, user=user, facility=facility)
+    RoleAssignment.objects.create(
+        user=user, group=Group.objects.get(name=role), facility=facility, valid_from=timezone.localdate(),
+    )
+    return user
+
+
+class AppointmentApiTests(TestCase):
+    def setUp(self):
+        sync_rbac()                                                      # roles and permissions
+        self.facility = Facility.objects.create(code="A01", name="Main Hospital", group_code="A01")
+        department = Department.objects.create(facility=self.facility, code="MED", name="Medicine")
+        doctor_staff = StaffProfile.objects.create(
+            staff_code="DOC-1", full_name="Dr Example", facility=self.facility,
+            department=department, designation="Doctor",
+        )
+        self.practitioner = PractitionerProfile.objects.create(
+            staff=doctor_staff, council=PractitionerProfile.Council.NMC, registration_no="NMC-API-1",
+        )
+        self.day = timezone.localdate() + dt.timedelta(days=7)          # a date safely in the future
+        DoctorSchedule.objects.create(
+            facility=self.facility, department=department, practitioner=self.practitioner,
+            weekday=weekday_of(self.day), start_time=dt.time(9), end_time=dt.time(12),
+            slot_minutes=10, valid_from=timezone.localdate(),
+        )
+        generate_slots(self.day, self.day)                               # 18 slots
+        self.slots = list(Slot.objects.order_by("start_at"))
+        self.p1 = self.make_patient("Sita Example Rai", date(1990, 2, 3))
+        self.p2 = self.make_patient("Ram Example Rai", date(1988, 4, 5))
+        self.front_office = make_staff("front", "Front office", self.facility)   # may book
+        self.doctor = make_staff("doctor", "Doctor", self.facility)               # may look and treat
+        self.pharmacist = make_staff("pharma", "Pharmacist", self.facility)       # no access
+        self.client = APIClient()
+        self.client.credentials(HTTP_X_FACILITY_CODE="A01")
+        self.client.force_authenticate(self.front_office)                # skip the login step in tests
+
+    def make_patient(self, name, dob):
+        patient = register_patient(
+            facility=self.facility, data={"name": name, "sex": Patient.Sex.FEMALE, "dob": dob}, registered_by=None,
+        )
+        return str(patient.pk)                                           # the API sends UUIDs as text
+
+    def url(self, appt_id, action=""):
+        base = f"/api/v1/scheduling/appointments/{appt_id}/"
+        return f"{base}{action}/" if action else base
+
+    def free(self):
+        return self.client.get(
+            "/api/v1/scheduling/slots/free/", {"practitioner_id": self.practitioner.pk, "date": self.day},
+        )
+
+    def book(self, patient_id, slot, channel="counter"):
+        return self.client.post(
+            "/api/v1/scheduling/appointments/",
+            {"patient_id": patient_id, "slot_id": slot.id, "channel": channel}, format="json",
+        )
+
+    # --- basics ---
+
+    def test_login_required(self):
+        self.assertIn(APIClient().get("/api/v1/scheduling/appointments/").status_code, (401, 403))
+
+    def test_free_slots_lists_18(self):
+        response = self.free()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 18)
+
+    def test_book_then_slot_disappears_from_free_list(self):
+        response = self.book(self.p1, self.slots[0])
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["status"], "booked")
+        self.assertEqual(response.json()["patient_id"], self.p1)
+        self.assertEqual(len(self.free().json()), 17)
+
+    def test_double_booking_returns_409(self):
+        self.book(self.p1, self.slots[0])
+        response = self.book(self.p2, self.slots[0])
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"], "This slot is already booked.")
+
+    def test_unknown_patient_returns_409(self):
+        response = self.book("00000000-0000-0000-0000-000000000000", self.slots[0])
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"], "Patient not found.")
+
+    def test_bad_input_returns_400(self):
+        response = self.client.post(
+            "/api/v1/scheduling/appointments/", {"patient_id": "not-a-uuid", "slot_id": "abc"}, format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_cancel_check_in_consult_complete(self):
+        appt = self.book(self.p1, self.slots[0]).json()
+        cancel = self.client.post(self.url(appt["id"], "cancel"), {"reason": "Patient called"}, format="json")
+        self.assertEqual(cancel.json()["status"], "cancelled")
+        appt2 = self.book(self.p2, self.slots[0]).json()                 # slot is free again
+        self.assertEqual(self.client.post(self.url(appt2["id"], "check-in")).json()["status"], "checked_in")
+        self.client.force_authenticate(self.doctor)                      # the doctor takes over
+        self.assertEqual(
+            self.client.post(self.url(appt2["id"], "start-consultation")).json()["status"], "in_consultation",
+        )
+        self.assertEqual(self.client.post(self.url(appt2["id"], "complete")).json()["status"], "completed")
+
+    def test_online_hold_and_confirm(self):
+        held = self.book(self.p1, self.slots[0], channel="online").json()
+        self.assertEqual(held["status"], "held")
+        self.assertEqual(len(self.free().json()), 17)                    # a live hold occupies the slot
+        self.assertEqual(self.client.post(self.url(held["id"], "confirm")).json()["status"], "booked")
+
+    def test_expired_hold_frees_slot_and_confirm_fails(self):
+        held = self.book(self.p1, self.slots[0], channel="online").json()
+        Appointment.objects.filter(pk=held["id"]).update(hold_expires_at=timezone.now() - dt.timedelta(seconds=1))
+        self.assertEqual(len(self.free().json()), 18)                    # expired hold counts as free
+        self.assertEqual(self.client.post(self.url(held["id"], "confirm")).status_code, 409)
+        self.assertEqual(Appointment.objects.get(pk=held["id"]).status, "expired")
+
+    def test_unknown_appointment_returns_404(self):
+        self.assertEqual(self.client.post(self.url(99999, "check-in")).status_code, 404)
+
+    def test_list_filtered_by_patient(self):
+        self.book(self.p1, self.slots[0])
+        self.book(self.p2, self.slots[1])
+        response = self.client.get("/api/v1/scheduling/appointments/", {"patient_id": self.p1})
+        self.assertEqual(len(response.json()), 1)
+
+    def test_list_with_bad_patient_id_is_empty_not_error(self):
+        self.book(self.p1, self.slots[0])
+        response = self.client.get("/api/v1/scheduling/appointments/", {"patient_id": "123"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+
+    # --- permissions ---
+
+    def test_doctor_can_view_free_slots_but_not_book(self):
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.free().status_code, 200)
+        self.assertEqual(self.book(self.p1, self.slots[0]).status_code, 403)
+
+    def test_pharmacist_cannot_see_appointments(self):
+        self.client.force_authenticate(self.pharmacist)
+        self.assertEqual(self.free().status_code, 403)
+
+    # --- no-show ---
+
+    def move_slot_to_past(self, slot, minutes_ago):
+        """We can't book a past slot, so book first, then pretend time has passed."""
+        start = timezone.now() - dt.timedelta(minutes=minutes_ago)
+        Slot.objects.filter(pk=slot.pk).update(start_at=start, end_at=start + dt.timedelta(minutes=10))
+        # The model checks that an appointment's date matches its slot's date, so move both.
+        Appointment.objects.filter(slot=slot).update(appointment_date=timezone.localtime(start).date())
+
+    def test_no_show_after_grace_period(self):
+        appt = self.book(self.p1, self.slots[0]).json()
+        self.move_slot_to_past(self.slots[0], minutes_ago=45)
+        response = self.client.post(self.url(appt["id"], "no-show"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "no_show")
+
+    def test_no_show_too_early_is_refused(self):
+        appt = self.book(self.p1, self.slots[0]).json()
+        self.move_slot_to_past(self.slots[0], minutes_ago=10)           # only 10 minutes late
+        self.assertEqual(self.client.post(self.url(appt["id"], "no-show")).status_code, 409)
+
+    def test_checked_in_patient_cannot_be_no_show(self):
+        appt = self.book(self.p1, self.slots[0]).json()
+        self.client.post(self.url(appt["id"], "check-in"))
+        self.move_slot_to_past(self.slots[0], minutes_ago=45)
+        self.assertEqual(self.client.post(self.url(appt["id"], "no-show")).status_code, 409)
+
+    def test_doctor_cannot_mark_no_show(self):
+        appt = self.book(self.p1, self.slots[0]).json()
+        self.move_slot_to_past(self.slots[0], minutes_ago=45)
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.client.post(self.url(appt["id"], "no-show")).status_code, 403)
+
+    def test_nightly_job_marks_only_late_bookings(self):
+        late = self.book(self.p1, self.slots[0]).json()
+        future = self.book(self.p2, self.slots[1]).json()
+        self.move_slot_to_past(self.slots[0], minutes_ago=45)
+        call_command("mark_no_shows", verbosity=0)
+        self.assertEqual(Appointment.objects.get(pk=late["id"]).status, "no_show")
+        self.assertEqual(Appointment.objects.get(pk=future["id"]).status, "booked")
+
+    # --- in consultation ---
+
+    def checked_in(self):
+        appt = self.book(self.p1, self.slots[0]).json()
+        self.client.post(self.url(appt["id"], "check-in"))
+        return appt["id"]
+
+    def test_front_office_cannot_start_consultation(self):
+        appt_id = self.checked_in()                                      # still front office
+        self.assertEqual(self.client.post(self.url(appt_id, "start-consultation")).status_code, 403)
+
+    def test_must_check_in_before_consultation(self):
+        appt = self.book(self.p1, self.slots[0]).json()
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.client.post(self.url(appt["id"], "start-consultation")).status_code, 409)
+
+    def test_cannot_complete_without_consultation(self):
+        appt_id = self.checked_in()
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.client.post(self.url(appt_id, "complete")).status_code, 409)
+
+    def test_in_consultation_still_occupies_the_slot(self):
+        appt_id = self.checked_in()
+        self.client.force_authenticate(self.doctor)
+        self.client.post(self.url(appt_id, "start-consultation"))
+        self.client.force_authenticate(self.front_office)
+        self.assertEqual(self.book(self.p2, self.slots[0]).status_code, 409)
+        self.assertEqual(len(self.free().json()), 17)
+
+    # --- reschedule ---
+
+    def reschedule(self, appt_id, slot):
+        return self.client.post(self.url(appt_id, "reschedule"), {"slot_id": slot.id}, format="json")
+
+    def test_reschedule_moves_to_new_slot(self):
+        old = self.book(self.p1, self.slots[0]).json()
+        response = self.reschedule(old["id"], self.slots[5])
+        self.assertEqual(response.status_code, 200)
+        new = response.json()
+        self.assertEqual(new["slot"], self.slots[5].id)
+        self.assertEqual(new["status"], "booked")
+        self.assertEqual(new["rescheduled_from"], old["id"])
+        self.assertEqual(Appointment.objects.get(pk=old["id"]).status, "rescheduled")
+        free_ids = [s["id"] for s in self.free().json()]
+        self.assertIn(self.slots[0].id, free_ids)                        # old slot is free again
+        self.assertNotIn(self.slots[5].id, free_ids)                     # new slot is taken
+
+    def test_reschedule_same_doctor_same_day_is_allowed(self):
+        old = self.book(self.p1, self.slots[0]).json()                   # one-per-day rule must not block it
+        self.assertEqual(self.reschedule(old["id"], self.slots[1]).status_code, 200)
+
+    def test_reschedule_to_taken_slot_changes_nothing(self):
+        mine = self.book(self.p1, self.slots[0]).json()
+        self.book(self.p2, self.slots[1])                                # someone else has slot 1
+        self.assertEqual(self.reschedule(mine["id"], self.slots[1]).status_code, 409)
+        self.assertEqual(Appointment.objects.get(pk=mine["id"]).status, "booked")   # rolled back
+
+    def test_cannot_reschedule_after_check_in(self):
+        appt = self.book(self.p1, self.slots[0]).json()
+        self.client.post(self.url(appt["id"], "check-in"))
+        self.assertEqual(self.reschedule(appt["id"], self.slots[1]).status_code, 409)
+
+    def test_paid_online_booking_stays_booked_after_reschedule(self):
+        held = self.book(self.p1, self.slots[0], channel="online").json()
+        self.client.post(self.url(held["id"], "confirm"))
+        new = self.reschedule(held["id"], self.slots[2]).json()
+        self.assertEqual(new["status"], "booked")
+        self.assertIsNone(new["hold_expires_at"])
+
+    def test_doctor_cannot_reschedule(self):
+        appt = self.book(self.p1, self.slots[0]).json()
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.reschedule(appt["id"], self.slots[1]).status_code, 403)

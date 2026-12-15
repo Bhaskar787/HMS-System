@@ -27,7 +27,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
         fields = [
             "id", "patient_id", "slot", "practitioner_id", "appointment_date",
             "start_at", "end_at", "status", "channel", "hold_expires_at",
-            "checked_in_at", "cancelled_at", "cancel_reason", "created_at",
+            "checked_in_at", "cancelled_at", "cancel_reason", "rescheduled_from", "created_at",
         ]
         read_only_fields = fields
 
@@ -38,6 +38,12 @@ class BookSerializer(serializers.Serializer):
     patient_id = serializers.UUIDField()
     slot_id = serializers.IntegerField(min_value=1)
     channel = serializers.ChoiceField(choices=Appointment.Channel.choices, default=Appointment.Channel.COUNTER)
+
+
+class RescheduleSerializer(serializers.Serializer):
+    """The new slot to move the appointment to."""
+
+    slot_id = serializers.IntegerField(min_value=1)
 
 
 class CancelSerializer(serializers.Serializer):
