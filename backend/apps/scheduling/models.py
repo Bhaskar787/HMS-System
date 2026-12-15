@@ -15,23 +15,23 @@ class Weekday(models.IntegerChoices):
 
 
 class DoctorSchedule(models.Model):
-    # Who, where (stored as IDs:
-    facility_id = models.BigIntegerField(db_index=True)
-    department_id = models.BigIntegerField(db_index=True)
-    practitioner_id = models.BigIntegerField(db_index=True)
+    facility = models.ForeignKey(
+        "core.Facility", on_delete=models.PROTECT, related_name="doctor_schedules"
+    )
+    department = models.ForeignKey(
+        "core.Department", on_delete=models.PROTECT, related_name="doctor_schedules"
+    )
+    practitioner = models.ForeignKey(
+        "identity.PractitionerProfile", on_delete=models.PROTECT, related_name="doctor_schedules"
+    )
 
-    # When
     weekday = models.PositiveSmallIntegerField(choices=Weekday.choices)
     start_time = models.TimeField()
     end_time = models.TimeField()
     slot_minutes = models.PositiveSmallIntegerField(default=10)
-
-    # From which date this timetable applies
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
-
-    # Housekeeping
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -54,43 +54,41 @@ class DoctorSchedule(models.Model):
                 violation_error_message="'Valid to' date must be on or after 'Valid from'.",
             ),
         ]
-        
-        
+
     def clean(self):
-        """One doctor can't be in two sessions at once: same weekday, times
-        that overlap, and valid dates that overlap. Runs in the admin form and
-        whenever code calls full_clean()."""
-        if not (self.start_time and self.end_time and self.valid_from) or self.weekday is None:
-            return  # the field checks will report what's missing
-        if not self.is_active:
-            return  # a switched-off schedule can't clash
-        clashes = DoctorSchedule.objects.filter(
-            practitioner_id=self.practitioner_id,
-            weekday=self.weekday,
-            is_active=True,
-            start_time__lt=self.end_time,      # starts before this one ends
-            end_time__gt=self.start_time,      # ends after this one starts
-        ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=self.valid_from))
-        if self.valid_to:
-            clashes = clashes.filter(valid_from__lte=self.valid_to)
-        clash = clashes.exclude(pk=self.pk).first()
-        if clash:
-            raise ValidationError(
-                f"This doctor already has an overlapping session: {clash}."
-            )
+        super().clean()
+        if self.department_id and self.facility_id:
+            if self.department.facility_id != self.facility_id:
+                raise ValidationError({"department": "Department must belong to the schedule facility."})
+        if self.practitioner_id and self.facility_id:
+            staff = self.practitioner.staff
+            if staff.facility_id != self.facility_id:
+                raise ValidationError({"practitioner": "Practitioner's staff facility must match the schedule facility."})
+            if staff.department_id and staff.department_id != self.department_id:
+                raise ValidationError({"practitioner": "Practitioner's staff department must match the schedule department."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Doctor #{self.practitioner_id} {self.get_weekday_display()} {self.start_time:%H:%M}-{self.end_time:%H:%M}"
 
+
 class Slot(models.Model):
     schedule = models.ForeignKey(DoctorSchedule, on_delete=models.PROTECT, related_name="slots")
-    facility_id = models.BigIntegerField(db_index=True)
-    department_id = models.BigIntegerField(db_index=True)
-    practitioner_id = models.BigIntegerField(db_index=True)
-
+    facility = models.ForeignKey(
+        "core.Facility", on_delete=models.PROTECT, related_name="schedule_slots"
+    )
+    department = models.ForeignKey(
+        "core.Department", on_delete=models.PROTECT, related_name="schedule_slots"
+    )
+    practitioner = models.ForeignKey(
+        "identity.PractitionerProfile", on_delete=models.PROTECT, related_name="schedule_slots"
+    )
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
     is_blocked = models.BooleanField(default=False, help_text="Doctor on leave or session cancelled")
-
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -98,7 +96,7 @@ class Slot(models.Model):
         ordering = ["start_at"]
         constraints = [
             models.UniqueConstraint(
-                fields=["practitioner_id", "start_at"],
+                fields=["practitioner", "start_at"],
                 name="one_slot_per_doctor_per_time",
                 violation_error_message="This doctor already has a slot at this time.",
             ),
@@ -109,20 +107,48 @@ class Slot(models.Model):
             ),
         ]
 
+    def clean(self):
+        super().clean()
+        if self.department_id and self.facility_id:
+            if self.department.facility_id != self.facility_id:
+                raise ValidationError({"department": "Department must belong to the slot facility."})
+        if self.schedule_id:
+            expected = {
+                "facility_id": self.schedule.facility_id,
+                "department_id": self.schedule.department_id,
+                "practitioner_id": self.schedule.practitioner_id,
+            }
+            mismatches = {
+                field.removesuffix("_id"): "Must match the associated doctor schedule."
+                for field, value in expected.items()
+                if getattr(self, field) != value
+            }
+            if mismatches:
+                raise ValidationError(mismatches)
+        if self.practitioner_id and self.facility_id:
+            staff = self.practitioner.staff
+            if staff.facility_id != self.facility_id:
+                raise ValidationError({"practitioner": "Practitioner's staff facility must match the slot facility."})
+            if staff.department_id and staff.department_id != self.department_id:
+                raise ValidationError({"practitioner": "Practitioner's staff department must match the slot department."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Doctor #{self.practitioner_id} {timezone.localtime(self.start_at):%Y-%m-%d %H:%M}"
+
 
 class Appointment(models.Model):
     class Status(models.TextChoices):
         HELD = "held", "Held (online, awaiting payment)"
         BOOKED = "booked", "Booked"
         CHECKED_IN = "checked_in", "Checked in"
-        IN_CONSULTATION = "in_consultation", "In consultation"
         COMPLETED = "completed", "Completed"
         CANCELLED = "cancelled", "Cancelled"
         NO_SHOW = "no_show", "No-show"
         EXPIRED = "expired", "Hold expired"
-        RESCHEDULED = "rescheduled", "Rescheduled (moved to another slot)"
 
     class Channel(models.TextChoices):
         COUNTER = "counter", "Counter"
@@ -130,26 +156,22 @@ class Appointment(models.Model):
         ONLINE = "online", "Online"
         WALK_IN = "walk_in", "Walk-in"
 
-    # These statuses occupy a seat.
-    ACTIVE = ["held", "booked", "checked_in", "in_consultation"]
-    
-    patient_id = models.BigIntegerField(db_index=True)
+    ACTIVE = ["held", "booked", "checked_in"]
+
+    patient = models.ForeignKey(
+        "patients.Patient", on_delete=models.PROTECT, related_name="appointments"
+    )
     slot = models.ForeignKey(Slot, on_delete=models.PROTECT, related_name="appointments")
-
-    practitioner_id = models.BigIntegerField()
+    practitioner = models.ForeignKey(
+        "identity.PractitionerProfile", on_delete=models.PROTECT, related_name="appointments"
+    )
     appointment_date = models.DateField()
-
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.BOOKED)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.BOOKED)
     channel = models.CharField(max_length=10, choices=Channel.choices, default=Channel.COUNTER)
-    hold_expires_at = models.DateTimeField(null=True, blank=True)     # used in 4B
+    hold_expires_at = models.DateTimeField(null=True, blank=True)
     checked_in_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.CharField(max_length=200, blank=True)
-    rescheduled_from = models.ForeignKey(
-        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="rescheduled_to",
-        help_text="The earlier appointment this one replaced",
-    )
-    
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -158,13 +180,13 @@ class Appointment(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["slot"],
-                condition=Q(status__in=["held", "booked", "checked_in", "in_consultation"]),
+                condition=Q(status__in=["held", "booked", "checked_in"]),
                 name="one_active_appointment_per_slot",
                 violation_error_message="This slot is already booked.",
             ),
             models.UniqueConstraint(
-                fields=["patient_id", "practitioner_id", "appointment_date"],
-                condition=Q(status__in=["held", "booked", "checked_in", "in_consultation"]),                
+                fields=["patient", "practitioner", "appointment_date"],
+                condition=Q(status__in=["held", "booked", "checked_in"]),
                 name="one_active_appointment_per_patient_doctor_day",
                 violation_error_message="Patient already has an appointment with this doctor on this day.",
             ),
@@ -173,8 +195,21 @@ class Appointment(models.Model):
                 name="held_needs_expiry",
                 violation_error_message="A held appointment must have an expiry time.",
             ),
-
         ]
+
+    def clean(self):
+        super().clean()
+        if self.slot_id and self.practitioner_id:
+            if self.slot.practitioner_id != self.practitioner_id:
+                raise ValidationError({"practitioner": "Practitioner must match the slot."})
+        if self.slot_id and self.appointment_date:
+            slot_date = timezone.localtime(self.slot.start_at).date()
+            if self.appointment_date != slot_date:
+                raise ValidationError({"appointment_date": "Date must match the slot start date."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Patient #{self.patient_id} → {self.slot} ({self.status})"

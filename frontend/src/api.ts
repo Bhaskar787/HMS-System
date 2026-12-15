@@ -192,7 +192,7 @@ export type PatientRegistrationPayload = {
 };
 
 export const registerPatient = (data: PatientRegistrationPayload) =>
-  api<{ id: number; uhid: string; registered_facility: string }>("/api/v1/patients/", {
+  api<{ id: string; uhid: string; registered_facility: string }>("/api/v1/patients/", {
     method: "POST",
     body: JSON.stringify(data),
   });

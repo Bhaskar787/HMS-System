@@ -1,6 +1,8 @@
 from contextvars import ContextVar
+import uuid
 
 from django.conf import settings
+from django.contrib.postgres.functions import RandomUUID
 from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator
 from django.db import models
@@ -43,10 +45,15 @@ class PatientQuerySet(models.QuerySet):
         objs = list(objs)
         for obj in objs:
             obj.name_normalized = normalize_name(obj.name)
-        return super().bulk_create(objs, *args, **kwargs)
+        created = super().bulk_create(objs, *args, **kwargs)
+        for obj in created:
+            obj._loaded_pk = obj.pk
+        return created
 
     def bulk_update(self, objs, fields, *args, **kwargs):
         objs = list(objs)
+        if "id" in fields or "pk" in fields:
+            raise ValueError("A patient's UUID primary key is immutable.")
         if "name" in fields:
             for obj in objs:
                 obj.name_normalized = normalize_name(obj.name)
@@ -58,6 +65,8 @@ class PatientQuerySet(models.QuerySet):
             _internal_name_write.reset(token)
 
     def update(self, **kwargs):
+        if "id" in kwargs or "pk" in kwargs:
+            raise ValueError("A patient's UUID primary key is immutable.")
         if ("name" in kwargs or "name_normalized" in kwargs) and not _internal_name_write.get():
             raise ValueError("Change a patient's name with save() so name_normalized stays in step.")
         return super().update(**kwargs)
@@ -79,6 +88,8 @@ class Patient(AuditedModel):
         MERGED = "merged", "Merged into another record"
         DECEASED = "deceased", "Deceased"
 
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, db_default=RandomUUID(), editable=False)
+
     uhid = models.CharField(max_length=20, unique=True, editable=False, validators=[validate_uhid])
     registered_facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="+")
     name = models.CharField(max_length=200)
@@ -93,6 +104,16 @@ class Patient(AuditedModel):
     is_restricted = models.BooleanField(default=False, help_text="VIP, staff, HIV, psychiatry, MLC: visible to named roles only")
 
     objects = PatientQuerySet.as_manager()
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        instance._loaded_pk = instance.pk
+        return instance
+
+    def refresh_from_db(self, *args, **kwargs):
+        super().refresh_from_db(*args, **kwargs)
+        self._loaded_pk = self.pk
 
     class Meta:
         ordering = ["-created_at"]
@@ -151,15 +172,36 @@ class Patient(AuditedModel):
         self._check_merge_target()
 
     def save(self, *args, **kwargs):
-        self.name_normalized = normalize_name(self.name)
+        loaded_pk = getattr(self, "_loaded_pk", None)
+        if loaded_pk is not None and self.pk != loaded_pk:
+            raise ValidationError({"id": "A patient's UUID primary key is immutable."})
         update_fields = kwargs.get("update_fields")
+        if update_fields is not None and {"id", "pk"}.intersection(update_fields):
+            raise ValidationError({"id": "A patient's UUID primary key is immutable."})
+        self.name_normalized = normalize_name(self.name)
         if update_fields is not None and "name" in update_fields:
             kwargs["update_fields"] = {*update_fields, "name_normalized"}
         self._check_merge_target()
         super().save(*args, **kwargs)
+        self._loaded_pk = self.pk
 
     def __str__(self):
         return f"{self.uhid} {self.name}"
+
+
+class PatientLegacyIdMap(models.Model):
+    """Durable integer-to-UUID crosswalk used to verify and reverse the PK cutover.
+
+    This is deliberately separate from Patient: the legacy integer is not kept
+    as a Patient field. Rows are retained while UUID-era writes may need to be
+    mapped back during a controlled rollback.
+    """
+
+    legacy_id = models.BigIntegerField(primary_key=True)
+    patient = models.OneToOneField(Patient, on_delete=models.PROTECT, related_name="legacy_id_map")
+
+    class Meta:
+        db_table = "patients_patient_legacy_id_map"
 
 
 class PatientIdentifier(AuditedModel):
