@@ -10,6 +10,7 @@ from apps.patients.models import Patient
 from .models import Appointment, DoctorSchedule, Slot
 
 HOLD_MINUTES = 10   #  online pre-payment holds the slot for 10 minutes
+NO_SHOW_GRACE_MINUTES = 30   # a booked patient is a no-show 30 minutes after the slot starts
 
 def _expire_stale_holds(**filters):
     """Turn holds whose 10 minutes are over into 'expired'. Returns how many."""
@@ -249,9 +250,21 @@ def check_in(appointment_id):
 
 
 @transaction.atomic
-def complete(appointment_id):
+def start_consultation(appointment_id):
+    """Doctor calls the patient in: checked in -> in consultation."""
     appt = Appointment.objects.select_for_update().get(pk=appointment_id)
     if appt.status != "checked_in":
+        raise BookingError(f"Cannot start a consultation for an appointment that is '{appt.status}'.")
+    appt.status = Appointment.Status.IN_CONSULTATION
+    appt.save()
+    return appt
+
+
+@transaction.atomic
+def complete(appointment_id):
+    """Doctor has finished: in consultation -> completed."""
+    appt = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if appt.status != "in_consultation":
         raise BookingError(f"Cannot complete an appointment that is '{appt.status}'.")
     appt.status = Appointment.Status.COMPLETED
     appt.save()
@@ -264,7 +277,9 @@ def free_slots(practitioner_id, day):
     tz = timezone.get_current_timezone()
     day_start = dt.datetime.combine(day, dt.time.min, tzinfo=tz)
     now = timezone.now()
-    taken = Appointment.objects.filter(status__in=["booked", "checked_in"]).values("slot_id")
+    taken = Appointment.objects.filter(
+        status__in=["booked", "checked_in", "in_consultation"]
+    ).values("slot_id")
     live_holds = Appointment.objects.filter(status="held", hold_expires_at__gt=now).values("slot_id")
     return (
         Slot.objects.filter(
@@ -277,3 +292,57 @@ def free_slots(practitioner_id, day):
         .exclude(pk__in=live_holds)
         .order_by("start_at")
     )
+
+
+def _no_show_cutoff():
+    """Slots that started before this moment are late enough to be marked no-show."""
+    return timezone.now() - dt.timedelta(minutes=NO_SHOW_GRACE_MINUTES)
+
+
+@transaction.atomic
+def mark_no_show(appointment_id):
+    """Booked, but the patient never came. Allowed only 30 minutes after the slot starts."""
+    appt = Appointment.objects.select_for_update().select_related("slot").get(pk=appointment_id)
+    if appt.status != "booked":
+        raise BookingError(f"Cannot mark no-show for an appointment that is '{appt.status}'.")
+    if appt.slot.start_at > _no_show_cutoff():
+        raise BookingError(
+            f"Too early: a no-show can be marked {NO_SHOW_GRACE_MINUTES} minutes after the slot starts."
+        )
+    appt.status = Appointment.Status.NO_SHOW
+    appt.save()
+    return appt
+
+
+def mark_no_shows():
+    """Mark every booked appointment whose slot started more than 30 minutes ago. Run nightly."""
+    return Appointment.objects.filter(
+        status=Appointment.Status.BOOKED, slot__start_at__lte=_no_show_cutoff()
+    ).update(status=Appointment.Status.NO_SHOW)
+
+
+@transaction.atomic
+def reschedule(appointment_id, new_slot_id):
+    """Move a booked appointment to another slot in one step.
+
+    The old appointment becomes 'rescheduled' (kept as history, its slot is
+    free again) and a new 'booked' appointment is made for the new slot.
+    Everything runs in one transaction: if the new slot can't be booked,
+    nothing changes and the patient keeps the old slot.
+    """
+    old = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if old.status != "booked":
+        raise BookingError(f"Cannot reschedule an appointment that is '{old.status}'.")
+    if old.slot_id == new_slot_id:
+        raise BookingError("The appointment is already in this slot.")
+
+    old.status = Appointment.Status.RESCHEDULED
+    old.save()                                   # frees the old slot and the 'one per day' rule
+
+    new = book(old.patient_id, new_slot_id, channel=old.channel)   # same checks as a normal booking
+    if new.status == "held":                     # online booking already paid: no new hold
+        new.status = Appointment.Status.BOOKED
+        new.hold_expires_at = None
+    new.rescheduled_from = old
+    new.save()
+    return new

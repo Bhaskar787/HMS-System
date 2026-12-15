@@ -49,3 +49,142 @@ Modular monolith: Django + DRF backend, React frontend, PostgreSQL.
 - Send `X-Facility-Code` when a user works at more than one facility.
 - Optional demo accounts are created by `python manage.py seed_initial` only when `HMS_DEMO_PASSWORD` is set in the environment.
 - Frontend (port 5173): administrators with `admin.write` can manage modules, role assignments, and role grants; staff with `registration.write` can use the patient registration form while the module is on.
+
+## Scheduling (appointments)
+
+App: `backend/apps/scheduling/`. Booking uses timed slots.
+
+### Logic
+
+| Part | What it is | Example |
+|------|------------|---------|
+| DoctorSchedule | Weekly timetable for one doctor, entered by staff in the admin | Doctor 1, Monday, 09:00 to 12:00, 10-minute slots, valid from 13 Dec |
+| Slot | One bookable time, made from a schedule by `generate_slots` | 14 Dec, 09:30 to 09:40 |
+| Appointment | One patient booked into one slot | Patient 101, 14 Dec 09:30, booked |
+
+Patient, doctor, facility and department are real links (ForeignKeys) to `patients.Patient`, `identity.PractitionerProfile`, `core.Facility` and `core.Department` (team decision, 15 Dec 2026). Patient IDs are UUIDs, e.g. `"3f2c9a1e-..."`; the receptionist gets one from patient search.
+
+Rules, enforced by the database:
+
+- One active appointment per slot (no double booking).
+- One active appointment per patient, per doctor, per day.
+- A held (online) appointment must have an expiry time.
+
+Active means `held`, `booked`, `checked_in` or `in_consultation`. Cancelled, expired, no-show, rescheduled and finished appointments are kept as history and free the slot.
+
+### Flow
+
+```mermaid
+flowchart LR
+    A[DoctorSchedule] -->|generate_slots| B[Slots]
+    B -->|free_slots| C[Free list]
+    C -->|book| D{Channel}
+    D -->|counter / phone / walk-in| E[booked]
+    D -->|online| F[held, 10 min]
+    F -->|confirm in time| E
+    F -->|10 min pass| G[expired, slot free]
+    E -->|check_in| H[checked_in]
+    H -->|start_consultation| K[in_consultation]
+    K -->|complete| I[completed]
+    E -->|cancel| J[cancelled, slot free]
+    E -->|no_show, 30 min after start| L[no_show]
+    E -->|reschedule| M[rescheduled, new booking made]
+```
+
+Booking locks the slot row (`SELECT ... FOR UPDATE`), so two people booking the same slot at once cannot both succeed.
+
+### Commands
+
+```
+python manage.py generate_slots --days 30   # create slots ahead; run nightly
+python manage.py expire_holds               # expire unpaid online holds; run every minute
+```
+
+### API
+
+| Method | URL | Purpose |
+|--------|-----|---------|
+| GET | `/api/v1/scheduling/slots/free/?practitioner_id=1&date=2026-12-14` | Free slots for a doctor on a day |
+| GET | `/api/v1/scheduling/appointments/?patient_id=3f2c9a1e-...&date=2026-12-14` | List appointments (filters optional) |
+| POST | `/api/v1/scheduling/appointments/` | Book: `{"patient_id": "3f2c9a1e-...", "slot_id": 37, "channel": "counter"}` |
+| GET | `/api/v1/scheduling/appointments/{id}/` | One appointment |
+| POST | `/api/v1/scheduling/appointments/{id}/confirm/` | Held to booked (after online payment) |
+| POST | `/api/v1/scheduling/appointments/{id}/complete/` | Consultation finished (needs `in_consultation`; doctor) |
+| POST | `/api/v1/scheduling/appointments/{id}/check-in/` | Patient arrived |
+
+
+Responses: 400 bad input, 403 no permission, 404 not found, 409 refused by a booking rule (with the reason in `detail`). Login required.
+
+### Tests
+
+```
+python manage.py test apps.scheduling
+```
+
+**Permissions.** Every scheduling endpoint needs the "appointments" module switched on for the facility (`X-Facility-Code` header) and the right role permission:
+
+| Who | Permission | Can do |
+|-----|------------|--------|
+| Front office | `appointments.write` | book, confirm, cancel, check-in, no-show |
+| Doctor | `emr.write` | start-consultation, complete |
+| Any role with `appointments.read` | `appointments.read` | free slots, list and view appointments |
+
+**New status: `in_consultation`.** Between checked-in and completed (report Figure 4). It is active, so the slot stays occupied. `complete` now needs `in_consultation`.
+
+```
+checked_in --(start-consultation)--> in_consultation --(complete)--> completed
+```
+
+**No-show.** A `booked` appointment can be marked `no_show` once its slot started more than 30 minutes ago.
+
+**Overlapping schedules.** One doctor cannot have two active sessions on the same weekday whose times and valid dates overlap. Back-to-back sessions (09:00 to 12:00, then 12:00 to 14:00) are allowed. Checked when slots are generated (`generate_slots` stops with an error).
+
+**New command**
+
+```
+python manage.py mark_no_shows              # mark booked-but-absent appointments; run nightly
+```
+
+**New endpoints**
+
+| Method | URL | Purpose |
+|--------|-----|---------|
+| POST | `/api/v1/scheduling/appointments/{id}/start-consultation/` | Doctor calls the patient in |
+| POST | `/api/v1/scheduling/appointments/{id}/no-show/` | Patient didn't come (30 min after the slot starts) |
+| POST | `/api/v1/scheduling/appointments/{id}/reschedule/` | Move to another slot: `{"slot_id": 5}`; returns the new appointment, old one becomes `rescheduled` |
+
+**Merged with main (UUID patients, ForeignKeys).** Scheduling now links to real records, and `patient_id` is a UUID. Booking checks that the patient exists ("Patient not found." → 409). In-consultation, no-show, permissions and reschedule were re-applied on top (migration `0008`). The scheduling routes are switched on.
+
+**Reschedule.** Moves a `booked` appointment to another slot in one all-or-nothing step. The old appointment becomes `rescheduled` (its slot is free again); the new one links back with `rescheduled_from`. On 409 nothing changes and the patient keeps the old slot. A paid online booking stays `booked` (no new 10-minute hold). Front office only.
+
+**Patient search.** One search box at the desk; the result's `id` is the `patient_id` for booking.
+
+| Typed | Searched as | Rule |
+|-------|-------------|------|
+| `A01-0012345-6` | UHID | Exact match (any case) |
+| `9800000001`, `+977 980-0000001`, Nepali digits | Phone | At least 7 digits |
+| `sita rai` | Name | At least 3 letters, part of the name |
+
+- Merged records are never returned; deceased are returned with their status.
+- Restricted patients (VIP, staff, HIV and so on) are found only by exact UHID.
+- At most 20 results: `id`, `uhid`, `name`, `name_local`, `sex`, `dob`, `status`.
+- Needs `registration.read`. Each search is audited (who, search type, result count), never the search text.
+
+| Method | URL | Purpose |
+|--------|-----|---------|
+| GET | `/api/v1/patients/search/?q=sita` | Find a patient by UHID, phone or name |
+
+**Desk flow**
+
+```mermaid
+flowchart LR
+    S[Search patient] -->|id| B[Book slot]
+    R[Register new patient] -->|id| B
+    S -->|not found| R
+```
+
+**Tests**
+
+```
+python manage.py test apps.scheduling apps.patients.tests_search
+```
