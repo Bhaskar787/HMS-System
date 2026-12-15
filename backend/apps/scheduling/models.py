@@ -145,10 +145,12 @@ class Appointment(models.Model):
         HELD = "held", "Held (online, awaiting payment)"
         BOOKED = "booked", "Booked"
         CHECKED_IN = "checked_in", "Checked in"
+        IN_CONSULTATION = "in_consultation", "In consultation"
         COMPLETED = "completed", "Completed"
         CANCELLED = "cancelled", "Cancelled"
         NO_SHOW = "no_show", "No-show"
         EXPIRED = "expired", "Hold expired"
+        RESCHEDULED = "rescheduled", "Rescheduled (moved to another slot)"
 
     class Channel(models.TextChoices):
         COUNTER = "counter", "Counter"
@@ -156,7 +158,8 @@ class Appointment(models.Model):
         ONLINE = "online", "Online"
         WALK_IN = "walk_in", "Walk-in"
 
-    ACTIVE = ["held", "booked", "checked_in"]
+    # These statuses occupy a seat (the slot, and the patient's one visit per doctor per day).
+    ACTIVE = ["held", "booked", "checked_in", "in_consultation"]
 
     patient = models.ForeignKey(
         "patients.Patient", on_delete=models.PROTECT, related_name="appointments"
@@ -166,12 +169,16 @@ class Appointment(models.Model):
         "identity.PractitionerProfile", on_delete=models.PROTECT, related_name="appointments"
     )
     appointment_date = models.DateField()
-    status = models.CharField(max_length=12, choices=Status.choices, default=Status.BOOKED)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.BOOKED)
     channel = models.CharField(max_length=10, choices=Channel.choices, default=Channel.COUNTER)
     hold_expires_at = models.DateTimeField(null=True, blank=True)
     checked_in_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.CharField(max_length=200, blank=True)
+    rescheduled_from = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="rescheduled_to",
+        help_text="The earlier appointment this one replaced",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -180,13 +187,13 @@ class Appointment(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["slot"],
-                condition=Q(status__in=["held", "booked", "checked_in"]),
+                condition=Q(status__in=["held", "booked", "checked_in", "in_consultation"]),
                 name="one_active_appointment_per_slot",
                 violation_error_message="This slot is already booked.",
             ),
             models.UniqueConstraint(
                 fields=["patient", "practitioner", "appointment_date"],
-                condition=Q(status__in=["held", "booked", "checked_in"]),
+                condition=Q(status__in=["held", "booked", "checked_in", "in_consultation"]),
                 name="one_active_appointment_per_patient_doctor_day",
                 violation_error_message="Patient already has an appointment with this doctor on this day.",
             ),

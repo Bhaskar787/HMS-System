@@ -149,3 +149,17 @@ class PatientOutputSerializer(serializers.ModelSerializer):
             "id", "uhid", "registered_facility", "name", "name_local", "sex", "dob",
             "dob_is_estimated", "category", "status", "contacts", "identifiers", "created_at",
         )
+
+    
+class PatientSearchQuerySerializer(serializers.Serializer):
+    """?q=A01-0012345-6, ?q=9800000001 or ?q=ram bahadur"""
+
+    q = serializers.CharField(max_length=100)
+
+
+class PatientSearchResultSerializer(serializers.ModelSerializer):
+    """Just enough to pick the right person; the id (a UUID) is what booking needs."""
+
+    class Meta:
+        model = Patient
+        fields = ("id", "uhid", "name", "name_local", "sex", "dob", "status")
