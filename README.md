@@ -153,8 +153,6 @@ python manage.py mark_no_shows              # mark booked-but-absent appointment
 | POST | `/api/v1/scheduling/appointments/{id}/no-show/` | Patient didn't come (30 min after the slot starts) |
 | POST | `/api/v1/scheduling/appointments/{id}/reschedule/` | Move to another slot: `{"slot_id": 5}`; returns the new appointment, old one becomes `rescheduled` |
 
-### Added on 15 Dec 2026
-
 **Merged with main (UUID patients, ForeignKeys).** Scheduling now links to real records, and `patient_id` is a UUID. Booking checks that the patient exists ("Patient not found." → 409). In-consultation, no-show, permissions and reschedule were re-applied on top (migration `0008`). The scheduling routes are switched on.
 
 **Reschedule.** Moves a `booked` appointment to another slot in one all-or-nothing step. The old appointment becomes `rescheduled` (its slot is free again); the new one links back with `rescheduled_from`. On 409 nothing changes and the patient keeps the old slot. A paid online booking stays `booked` (no new 10-minute hold). Front office only.
@@ -170,7 +168,7 @@ python manage.py mark_no_shows              # mark booked-but-absent appointment
 - Merged records are never returned; deceased are returned with their status.
 - Restricted patients (VIP, staff, HIV and so on) are found only by exact UHID.
 - At most 20 results: `id`, `uhid`, `name`, `name_local`, `sex`, `dob`, `status`.
-- Needs `registration.read`. Each search is audited (who, search type, result count), never the search text (report p. 37).
+- Needs `registration.read`. Each search is audited (who, search type, result count), never the search text.
 
 | Method | URL | Purpose |
 |--------|-----|---------|
