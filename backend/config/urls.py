@@ -17,7 +17,7 @@ from apps.identity.role_admin_views import (
     revoke_role_assignment,
     set_role_permissions,
 )
-from apps.patients.views import register_patient
+from apps.patients.views import register_patient, search_patients
 from apps.identity.views import LoginView, me
 
 urlpatterns = [
@@ -42,6 +42,7 @@ urlpatterns = [
     path("api/v1/security-events/", list_security_events, name="security-event-list"),
     path("api/v1/roles/<str:role_name>/permissions/", set_role_permissions, name="role-permissions-set"),
     path("api/v1/patients/", register_patient, name="patient-register"),
+    path("api/v1/patients/search/", search_patients, name="patient-search"),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema")),
     path("api/v1/scheduling/", include("apps.scheduling.urls")),

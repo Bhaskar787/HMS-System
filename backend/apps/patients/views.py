@@ -12,8 +12,15 @@ from django.db import transaction
 from apps.identity.access import facility_for_request
 from apps.identity.permissions import require_module, require_permission
 
+from . import selectors
 from .models import Patient
-from .serializers import PatientOutputSerializer, PatientRegistrationSerializer
+from .serializers import (
+    PatientOutputSerializer,
+    PatientRegistrationSerializer,
+    PatientSearchQuerySerializer,
+    PatientSearchResultSerializer,
+)
+
 from .services import DuplicateIdentifierError, DuplicatePatientError, register_patient as register_patient_service
 
 
@@ -58,3 +65,27 @@ def register_patient(request):
         "contacts", "identifiers"
     ).get(pk=patient.pk)
     return Response(PatientOutputSerializer(patient).data, status=status.HTTP_201_CREATED)
+
+
+
+@extend_schema(parameters=[PatientSearchQuerySerializer], responses=PatientSearchResultSerializer(many=True))
+@api_view(["GET"])
+@permission_classes([require_module("registration"), require_permission("registration.read")])
+def search_patients(request):
+    """Find patients by UHID (exact), phone or name (at least 3 letters). Max 20 results."""
+    query = PatientSearchQuerySerializer(data=request.query_params)
+    query.is_valid(raise_exception=True)
+    patients, kind = selectors.search_patients(query.validated_data["q"])
+    results = list(patients)
+    # Audit who searched and how, but never the search text (report p.37: no patient data in logs).
+    record_security_event(
+        request=request,
+        actor=request.user,
+        facility=facility_for_request(request),
+        action="patient.searched",
+        result="success",
+        resource_type="patient",
+        resource_id="search",
+        metadata={"by": kind, "results": len(results)},
+    )
+    return Response(PatientSearchResultSerializer(results, many=True).data)

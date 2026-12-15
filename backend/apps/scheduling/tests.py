@@ -519,6 +519,14 @@ class AppointmentApiTests(TestCase):
         response = self.client.get("/api/v1/scheduling/appointments/", {"patient_id": "123"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), [])
+        
+    def test_search_patient_then_book_with_returned_id(self):
+        # search the patient first, then book with the id the search gives.
+        found = self.client.get("/api/v1/patients/search/", {"q": "sita"})
+        self.assertEqual(found.status_code, 200)
+        patient_id = found.json()[0]["id"]
+        self.assertEqual(patient_id, self.p1)
+        self.assertEqual(self.book(patient_id, self.slots[0]).status_code, 201)
 
     # --- permissions ---
 
