@@ -1,13 +1,14 @@
 from datetime import date, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from uuid import UUID, uuid4
 
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
-from django.db import IntegrityError, connections, transaction
+from django.db import DatabaseError, IntegrityError, connections, transaction
 from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -26,6 +27,7 @@ from .models import (
     PatientCategory,
     PatientContact,
     PatientIdentifier,
+    PatientLegacyIdMap,
     PatientMerge,
     PatientRelationship,
 )
@@ -191,6 +193,52 @@ class PatientBase(TestCase):
 
 
 class PatientModelTests(PatientBase):
+    def test_patient_foreign_keys_remain_initially_deferred(self):
+        with connections["default"].cursor() as cursor:
+            cursor.execute(
+                "SELECT c.condeferrable, c.condeferred "
+                "FROM pg_constraint c "
+                "WHERE c.contype = 'f' "
+                "AND c.confrelid = 'patients_patient'::regclass"
+            )
+            foreign_key_settings = cursor.fetchall()
+
+        # Ten existing Patient relationships plus the legacy crosswalk FK.
+        self.assertEqual(len(foreign_key_settings), 11)
+        self.assertTrue(all(is_deferrable and initially_deferred for is_deferrable, initially_deferred in foreign_key_settings))
+
+    def test_primary_key_is_generated_uuid_and_has_rollback_crosswalk(self):
+        patient = self.make()
+        self.assertIsInstance(patient.pk, UUID)
+        mapping = PatientLegacyIdMap.objects.get(patient=patient)
+        self.assertGreater(mapping.legacy_id, 0)
+
+    def test_new_patients_receive_distinct_uuid_primary_keys(self):
+        first = self.make()
+        second = self.make()
+        self.assertNotEqual(first.pk, second.pk)
+        self.assertIsInstance(second.pk, UUID)
+
+    def test_primary_key_cannot_be_changed_through_model_or_queryset_updates(self):
+        patient = self.make()
+        original_id = patient.pk
+        patient.pk = uuid4()
+        with self.assertRaises(ValidationError):
+            patient.save()
+        self.assertTrue(Patient.objects.filter(pk=original_id).exists())
+        with self.assertRaises(ValueError):
+            Patient.objects.filter(pk=original_id).update(id=uuid4())
+        loaded = Patient.objects.get(pk=original_id)
+        loaded.pk = uuid4()
+        with self.assertRaises(ValueError):
+            Patient.objects.bulk_update([loaded], ["id"])
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            with connections["default"].cursor() as cursor:
+                cursor.execute(
+                    "UPDATE patients_patient SET id = %s WHERE id = %s",
+                    [uuid4(), original_id],
+                )
+
     def test_save_normalizes_name(self):
         self.assertEqual(self.make(name="Mr. RAM  Thapa").name_normalized, "ram thapa")
 
@@ -645,7 +693,7 @@ class PatientRegistrationApiTests(APITestCase):
         self.assertEqual(existing.status_code, 201, existing.data)
         self.assertEqual(linked.status_code, 201, linked.data)
         relationship = Patient.objects.get(pk=linked.data["id"]).relationships.get()
-        self.assertEqual(relationship.related_patient_id, existing.data["id"])
+        self.assertEqual(str(relationship.related_patient_id), existing.data["id"])
 
     def test_invalid_consent_kind_is_rejected(self):
         self.client.force_authenticate(self.front_office)
