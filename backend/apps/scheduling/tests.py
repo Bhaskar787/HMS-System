@@ -653,3 +653,19 @@ class AppointmentApiTests(TestCase):
         appt = self.book(self.p1, self.slots[0]).json()
         self.client.force_authenticate(self.doctor)
         self.assertEqual(self.reschedule(appt["id"], self.slots[1]).status_code, 403)
+    
+    
+    # --- patient status ---
+
+    def test_deceased_patient_cannot_be_booked(self):
+        Patient.objects.filter(pk=self.p1).update(status=Patient.Status.DECEASED)
+        response = self.book(self.p1, self.slots[0])
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("deceased", response.json()["detail"])
+
+    def test_merged_record_cannot_be_booked(self):
+        Patient.objects.filter(pk=self.p1).update(status=Patient.Status.MERGED, merged_into_id=self.p2)
+        response = self.book(self.p1, self.slots[0])
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("merged", response.json()["detail"])
+        
