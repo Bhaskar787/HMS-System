@@ -109,6 +109,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "login": "10/min",
         "login_ip": "60/min",
+        "portal_auth": "20/min",       # patient register / link / login, per IP
     },
 }
 
@@ -130,3 +131,8 @@ CORS_ALLOW_HEADERS = (
     "x-facility-code",
     "x-department-code",
 )
+
+
+# Patient portal (apps.portal)
+PORTAL_FACILITY_CODE = env("PORTAL_FACILITY_CODE", default="A01")   # where online sign-ups are registered
+PORTAL_PRIVACY_NOTICE_VERSION = "2026-12"                               # version of the notice patients accept
