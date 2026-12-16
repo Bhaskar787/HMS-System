@@ -59,6 +59,16 @@ class PortalAuthTests(TestCase):
 
     def test_register_with_email_only(self):
         self.assertEqual(self.register(phone="").status_code, 201)
+        
+    def test_register_without_email_field_at_all(self):
+        body = {"name": "Hari Prasad Rai", "sex": "M", "dob": "1980-01-01",
+                "phone": "9833333333", "password": PASSWORD, "consent": True}       # no "email" key
+        self.assertEqual(self.client.post("/api/v1/portal/register/", body, format="json").status_code, 201)
+
+    def test_register_without_phone_field_at_all(self):
+        body = {"name": "Gita Devi Rai", "sex": "F", "dob": "1982-01-01",
+                "email": "gita@example.com", "password": PASSWORD, "consent": True}  # no "phone" key
+        self.assertEqual(self.client.post("/api/v1/portal/register/", body, format="json").status_code, 201)
 
     def test_register_needs_phone_or_email(self):
         self.assertEqual(self.register(phone="", email="").status_code, 400)

@@ -53,7 +53,7 @@ def _login_taken(phone=None, email=None):
 
 
 @transaction.atomic
-def register_account(*, name, sex, dob, phone, email, password):
+def register_account(*, name, sex, dob, phone=None, email=None, password):
     """A new patient registers online: creates the patient record (UHID) and the login."""
     phone = normalize_contact("mobile", phone) if phone else None
     email = normalize_contact("email", email) if email else None
