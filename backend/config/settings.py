@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "apps.identity",
     "apps.patients",
     "apps.scheduling",
+    "apps.portal",
 ]
 
 MIDDLEWARE = [
