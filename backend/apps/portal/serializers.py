@@ -2,7 +2,9 @@ from django.contrib.auth.password_validation import validate_password
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.identity.models import PractitionerProfile
 from apps.patients.models import Patient
+from apps.scheduling.models import Appointment
 
 from .models import PatientAccount
 
@@ -70,3 +72,43 @@ class PatientTokensSerializer(serializers.Serializer):
     access = serializers.CharField()
     refresh = serializers.CharField()
     account = PatientMeSerializer()
+
+
+# --- choose doctor and book ---
+
+class PortalDoctorSerializer(serializers.ModelSerializer):
+    """What a patient sees about a doctor (no registration numbers or staff codes)."""
+
+    name = serializers.CharField(source="staff.full_name")
+    department = serializers.CharField(source="staff.department.name", default="")
+
+    class Meta:
+        model = PractitionerProfile
+        fields = ("id", "name", "specialty", "department")
+
+
+class PortalBookSerializer(serializers.Serializer):
+    """Only the slot. The patient comes from the login, never from the request."""
+
+    slot_id = serializers.IntegerField(min_value=1)
+
+
+class PortalCancelSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=200, required=False, allow_blank=True)
+
+
+class PortalAppointmentSerializer(serializers.ModelSerializer):
+    """One of my appointments, with names the patient understands."""
+
+    start_at = serializers.DateTimeField(source="slot.start_at")
+    end_at = serializers.DateTimeField(source="slot.end_at")
+    doctor = serializers.CharField(source="practitioner.staff.full_name")
+    department = serializers.CharField(source="slot.department.name")
+
+    class Meta:
+        model = Appointment
+        fields = (
+            "id", "status", "appointment_date", "start_at", "end_at", "doctor", "department",
+            "channel", "hold_expires_at", "cancel_reason", "created_at",
+        )
+        read_only_fields = fields
