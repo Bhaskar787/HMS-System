@@ -1,6 +1,6 @@
-"""Patient portal API: register, link, log in, me. Views translate HTTP only;
-the rules live in services.py."""
+"""Patient portal API"""
 
+from django.conf import settings
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
@@ -20,6 +20,7 @@ from .serializers import (
     PortalBookSerializer,
     PortalCancelSerializer,
     PortalDoctorSerializer,
+    PortalPaidSerializer,
     PatientLoginSerializer,
     PatientMeSerializer,
     PatientRegisterSerializer,
@@ -193,3 +194,33 @@ def cancel_my_appointment(request, appointment_id):
         return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
     appt = scheduling_selectors.appointment_for_patient(account_for(request).patient_id, appt.pk)
     return Response(PortalAppointmentSerializer(appt).data)
+
+
+# ---------------------------------------------------------------------------
+# Pay (demo for now): held -> booked. A real gateway replaces only this view.
+# ---------------------------------------------------------------------------
+
+@extend_schema(request=None, responses=PortalPaidSerializer)
+@api_view(["POST"])
+@permission_classes([IsPatientAccount])
+def pay_my_appointment(request, appointment_id):
+    """Pay for my held appointment. Demo mode: no money moves, the booking is confirmed.
+    409 if it is not held or the 10 minutes are over; 503 if demo pay is switched off."""
+    appt, not_found = _my_appointment_or_404(request, appointment_id)
+    if not_found:
+        return not_found
+    if settings.PAYMENT_MODE != "demo":
+        return Response({"detail": "Online payment is not available yet."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    if appt.status != "held":
+        return Response(
+            {"detail": f"Only a held appointment can be paid; this one is '{appt.status}'."},
+            status=status.HTTP_409_CONFLICT,
+        )
+    try:
+        scheduling.confirm(appt.pk)          # same rule as the desk: refused once the hold has expired
+    except scheduling.BookingError as error:
+        _audit(request, "portal.paid", "denied", account_for(request))
+        return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
+    _audit(request, "portal.paid", "success", account_for(request))
+    appt = scheduling_selectors.appointment_for_patient(account_for(request).patient_id, appt.pk)
+    return Response(PortalPaidSerializer(appt).data)

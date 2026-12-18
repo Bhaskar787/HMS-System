@@ -12,4 +12,5 @@ urlpatterns = [
     path("appointments/", views.my_appointments, name="portal-appointments"),
     path("appointments/<int:appointment_id>/", views.my_appointment, name="portal-appointment"),
     path("appointments/<int:appointment_id>/cancel/", views.cancel_my_appointment, name="portal-appointment-cancel"),
+    path("appointments/<int:appointment_id>/pay/", views.pay_my_appointment, name="portal-appointment-pay"),
 ]

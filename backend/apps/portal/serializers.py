@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.utils import timezone
 from rest_framework import serializers
@@ -104,11 +105,34 @@ class PortalAppointmentSerializer(serializers.ModelSerializer):
     end_at = serializers.DateTimeField(source="slot.end_at")
     doctor = serializers.CharField(source="practitioner.staff.full_name")
     department = serializers.CharField(source="slot.department.name")
+    fee_npr = serializers.SerializerMethodField(help_text="Consultation fee in NPR (placeholder for now)")
 
     class Meta:
         model = Appointment
         fields = (
             "id", "status", "appointment_date", "start_at", "end_at", "doctor", "department",
-            "channel", "hold_expires_at", "cancel_reason", "created_at",
+            "channel", "hold_expires_at", "fee_npr", "cancel_reason", "created_at",
         )
         read_only_fields = fields
+
+    def get_fee_npr(self, obj) -> str:
+        """The fee is always the same for now, until we have real payment gateways."""
+        return settings.DEMO_CONSULTATION_FEE_NPR
+
+
+class PortalPaymentSerializer(serializers.Serializer):
+    mode = serializers.CharField()
+    amount_npr = serializers.CharField()
+
+
+class PortalPaidSerializer(PortalAppointmentSerializer):
+    """The appointment after paying, plus what was paid."""
+
+    payment = serializers.SerializerMethodField()
+
+    class Meta(PortalAppointmentSerializer.Meta):
+        fields = PortalAppointmentSerializer.Meta.fields + ("payment",)
+        read_only_fields = fields
+
+    def get_payment(self, obj) -> dict:
+        return {"mode": settings.PAYMENT_MODE, "amount_npr": settings.DEMO_CONSULTATION_FEE_NPR}

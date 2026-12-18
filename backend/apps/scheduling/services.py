@@ -219,6 +219,8 @@ def confirm(appointment_id):
             raise BookingError(f"Cannot confirm an appointment that is '{appt.status}'.")
         expired = appt.hold_expires_at <= timezone.now()
         appt.status = Appointment.Status.EXPIRED if expired else Appointment.Status.BOOKED
+        if not expired:
+            appt.hold_expires_at = None      # paid: there is no deadline any more
         appt.save()
     # Raised after saving, so the 'expired' status is kept
     if expired:

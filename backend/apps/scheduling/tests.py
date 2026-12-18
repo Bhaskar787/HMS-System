@@ -496,8 +496,10 @@ class AppointmentApiTests(TestCase):
         held = self.book(self.p1, self.slots[0], channel="online").json()
         self.assertEqual(held["status"], "held")
         self.assertEqual(len(self.free().json()), 17)                    # a live hold occupies the slot
-        self.assertEqual(self.client.post(self.url(held["id"], "confirm")).json()["status"], "booked")
-
+        confirmed = self.client.post(self.url(held["id"], "confirm")).json()
+        self.assertEqual(confirmed["status"], "booked")
+        self.assertIsNone(confirmed["hold_expires_at"])                  # paid: no deadline any more
+        
     def test_expired_hold_frees_slot_and_confirm_fails(self):
         held = self.book(self.p1, self.slots[0], channel="online").json()
         Appointment.objects.filter(pk=held["id"]).update(hold_expires_at=timezone.now() - dt.timedelta(seconds=1))

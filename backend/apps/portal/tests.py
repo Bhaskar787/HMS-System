@@ -5,7 +5,7 @@ from datetime import date
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -285,3 +285,68 @@ class PortalBookingTests(TestCase):
         staff_user.save()
         self.client.force_authenticate(user)
         self.assertEqual(self.client.get("/api/v1/portal/appointments/").status_code, 403)
+
+    # --- Step 4: pay (demo) ---
+
+    def pay(self, appt_id):
+        return self.client.post(f"/api/v1/portal/appointments/{appt_id}/pay/")
+
+    def test_book_shows_the_fee(self):
+        self.assertEqual(self.book(self.slots[0]).json()["fee_npr"], "500.00")
+
+    @override_settings(PAYMENT_MODE="demo")
+    def test_demo_pay_turns_held_into_booked(self):
+        held = self.book(self.slots[0]).json()
+        response = self.pay(held["id"])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "booked")
+        self.assertEqual(response.json()["payment"], {"mode": "demo", "amount_npr": "500.00"})
+        self.assertIsNone(response.json()["hold_expires_at"])
+
+    @override_settings(PAYMENT_MODE="demo")
+    def test_pay_after_ten_minutes_is_refused(self):
+        held = self.book(self.slots[0]).json()
+        Appointment.objects.filter(pk=held["id"]).update(hold_expires_at=timezone.now() - dt.timedelta(seconds=1))
+        response = self.pay(held["id"])
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(Appointment.objects.get(pk=held["id"]).status, "expired")
+        self.assertEqual(len(self.free().json()), 18)                      # slot is free again
+
+    @override_settings(PAYMENT_MODE="demo")
+    def test_cannot_pay_twice(self):
+        held = self.book(self.slots[0]).json()
+        self.pay(held["id"])
+        self.assertEqual(self.pay(held["id"]).status_code, 409)
+
+    @override_settings(PAYMENT_MODE="demo")
+    def test_cannot_pay_someone_elses(self):
+        sitas = self.book(self.slots[0]).json()
+        self.as_patient(self.ram)
+        self.assertEqual(self.pay(sitas["id"]).status_code, 404)
+        self.assertEqual(Appointment.objects.get(pk=sitas["id"]).status, "held")
+
+    @override_settings(PAYMENT_MODE="off")
+    def test_demo_pay_switched_off_changes_nothing(self):
+        held = self.book(self.slots[0]).json()
+        self.assertEqual(self.pay(held["id"]).status_code, 503)
+        self.assertEqual(Appointment.objects.get(pk=held["id"]).status, "held")
+
+    @override_settings(PAYMENT_MODE="demo")
+    def test_full_online_flow(self):
+        """Register -> login -> doctor -> slot -> book -> pay -> booked, as the frontend will do it."""
+        cache.clear()
+        client = APIClient()
+        client.post("/api/v1/portal/register/", {
+            "name": "Hari Prasad Rai", "sex": "M", "dob": "1980-01-01",
+            "email": "hari@example.com", "password": PASSWORD, "consent": True,
+        }, format="json")
+        token = client.post("/api/v1/portal/login/", {"login": "hari@example.com", "password": PASSWORD},
+                            format="json").json()["access"]
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        doctor_id = client.get("/api/v1/portal/doctors/").json()[0]["id"]
+        slot_id = client.get("/api/v1/portal/slots/free/", {"practitioner_id": doctor_id, "date": self.day}).json()[3]["id"]
+        held = client.post("/api/v1/portal/appointments/", {"slot_id": slot_id}, format="json").json()
+        self.assertEqual(held["status"], "held")
+        paid = client.post(f"/api/v1/portal/appointments/{held['id']}/pay/").json()
+        self.assertEqual(paid["status"], "booked")
+        self.assertEqual(client.get("/api/v1/portal/appointments/").json()[0]["status"], "booked")
