@@ -188,3 +188,66 @@ flowchart LR
 ```
 python manage.py test apps.scheduling apps.patients.tests_search
 ```
+
+## Patient portal (online booking)
+
+App: `backend/apps/portal/`. What patients do themselves, separate from staff screens. A patient login can never use staff endpoints (403), and a patient only ever sees their own record and appointments.
+
+### Flow
+
+```mermaid
+flowchart LR
+    A{Registered before?} -->|No| R[register]
+    A -->|At the desk, no login| K[link: UHID + phone/email]
+    A -->|Yes, online| L[login]
+    R --> D[doctors]
+    K --> D
+    L --> D
+    D --> S[free slots]
+    S --> B[book: held 10 min]
+    B --> P[pay]
+    P -->|within 10 min| OK[booked]
+    P -->|too late| X[expired, slot free]
+```
+
+### API
+
+All under `/api/v1/portal/`. Register, link and login need no token (limited to 20 tries a minute per IP); everything else needs the patient's access token (`Authorization: Bearer ...`). Refresh tokens with `/api/v1/auth/refresh/`.
+
+| Method | URL | Body / query | Result |
+|--------|-----|--------------|--------|
+| POST | `register/` | `{"name", "sex", "dob", "phone"?, "email"?, "password", "consent": true}` (phone or email required) | 201: tokens + account (new UHID) |
+| POST | `link/` | `{"uhid", "login", "password", "consent": true}` (login = phone or email already on the record) | 201: tokens + account |
+| POST | `login/` | `{"login", "password"}` (login = phone or email) | 200: tokens + account |
+| GET | `me/` | | My UHID, name, sex, dob, phone, email |
+| GET | `doctors/` | | Doctors with a current schedule: id, name, specialty, department |
+| GET | `slots/free/` | `?practitioner_id=1&date=2026-12-25` | Free slots |
+| GET | `appointments/` | | My appointments |
+| POST | `appointments/` | `{"slot_id": 37}` | 201: held for 10 minutes, with `fee_npr` |
+| GET | `appointments/{id}/` | | One of mine (404 if not mine) |
+| POST | `appointments/{id}/cancel/` | `{"reason"?}` | Cancelled, slot free |
+| POST | `appointments/{id}/pay/` | none | Held → booked |
+
+Errors: 400 bad input, 401 wrong login, 403 not a patient login, 404 not found or not mine, 409 refused by a rule (`detail` says why), 429 too many tries, 503 payment switched off.
+
+### Rules
+
+- **Register** creates the patient through the patients module (`register_patient`), so the UHID, duplicate check and consent record match the desk. Same name, sex and date of birth as an existing patient → 409 "Use 'Link my record' with your UHID" (one person, one UHID).
+- **Link** needs the UHID plus a phone or email already on that record. Every failure gives the same message, so nobody can test which UHIDs exist.
+- **Login** accepts phone (any format, e.g. `+977 980-0000001`) or email (any case).
+- **Booking** takes only `slot_id`; the patient comes from the login. All scheduling rules apply (no double booking, one per doctor per day, deceased refused).
+- **Pay is a demo for now**: no money moves. It works only when `PAYMENT_MODE=demo` (the default when `DJANGO_DEBUG=True`); otherwise 503. A real gateway (eSewa/Khalti) will replace only the pay endpoint. `fee_npr` is a placeholder (`DEMO_CONSULTATION_FEE_NPR`).
+
+### Settings
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `PORTAL_FACILITY_CODE` | `A01` | Facility where online sign-ups are registered |
+| `PAYMENT_MODE` | `demo` if DEBUG, else `off` | `demo` turns on demo pay |
+| `DEMO_CONSULTATION_FEE_NPR` | `"500.00"` | Fee shown on screen until the fee rule is decided |
+
+### Tests
+
+```
+python manage.py test apps.portal
+```
