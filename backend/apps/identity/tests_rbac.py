@@ -1,9 +1,10 @@
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.core.catalog import MODULES
@@ -206,6 +207,9 @@ class RbacApiTests(APITestCase):
         no = self.client.get("/api/v1/rbac/check/", {"permission": "admin.write"})
         self.assertTrue(yes.data["allowed"])
         self.assertFalse(no.data["allowed"])
+        set_module_enabled(self.facility, "laboratory", False)
+        disabled = self.client.get("/api/v1/rbac/check/", {"permission": "laboratory.read"})
+        self.assertFalse(disabled.data["allowed"])
 
     def test_inactive_staff_is_denied_with_existing_jwt_and_direct_permission_check(self):
         login = self.client.post("/api/v1/auth/login/", {
@@ -294,6 +298,13 @@ class RbacApiTests(APITestCase):
         self.assertTrue(SecurityAuditEvent.objects.filter(
             action="rbac.assignment.created", actor=admin_staff_user, resource_id=str(response.data["id"])
         ).exists())
+        created_event = SecurityAuditEvent.objects.get(
+            action="rbac.assignment.created", actor=admin_staff_user, resource_id=str(response.data["id"])
+        )
+        self.assertEqual(created_event.facility, self.facility)
+        self.assertLessEqual(created_event.created_at, timezone.now())
+        self.assertEqual(created_event.metadata["role"], "Doctor")
+        self.assertNotIn("password", created_event.metadata)
         self.client.force_authenticate(target)
         self.assertTrue(self.client.get("/api/v1/rbac/check/", {"permission": "emr.write"}).data["allowed"])
         self.client.force_authenticate(admin_staff_user)
@@ -312,7 +323,161 @@ class RbacApiTests(APITestCase):
         self.assertEqual(replacement.status_code, 201, replacement.data)
         self.assertNotEqual(replacement.data["id"], response.data["id"])
         self.assertIsNotNone(RoleAssignment.objects.get(pk=response.data["id"]).revoked_at)
+        self.assertEqual(RoleAssignment.objects.get(pk=response.data["id"]).revoked_by, admin_staff_user)
         self.assertIsNone(RoleAssignment.objects.get(pk=replacement.data["id"]).revoked_at)
+
+    def test_assignment_api_rejects_unknown_roles_missing_staff_and_inactive_staff(self):
+        from apps.identity.models import StaffProfile
+
+        target = self._user("validation-target", "Doctor")
+        payload = {"staff_code": target.staff_profile.staff_code, "role": "Not a role"}
+        self.client.force_authenticate(self.it)
+        self.client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+        invalid_role = self.client.post("/api/v1/role-assignments/create/", payload, format="json")
+        self.assertEqual(invalid_role.status_code, 400)
+        missing_staff = self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": "NO-SUCH-STAFF", "role": "Doctor",
+        }, format="json")
+        self.assertEqual(missing_staff.status_code, 404)
+
+        target.staff_profile.status = StaffProfile.Status.LEFT
+        target.staff_profile.save(update_fields=["status"])
+        inactive_staff = self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": target.staff_profile.staff_code, "role": "Nurse",
+        }, format="json")
+        self.assertEqual(inactive_staff.status_code, 404)
+
+        target.staff_profile.status = StaffProfile.Status.ACTIVE
+        target.staff_profile.save(update_fields=["status"])
+        target.is_active = False
+        target.save(update_fields=["is_active"])
+        inactive_login = self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": target.staff_profile.staff_code, "role": "Nurse",
+        }, format="json")
+        self.assertEqual(inactive_login.status_code, 400)
+        self.assertFalse(SecurityAuditEvent.objects.filter(action="rbac.assignment.created").exists())
+
+    def test_assignment_api_rejects_invalid_dates_and_cross_facility_departments(self):
+        target = self._user("date-target", "Doctor")
+        self.client.force_authenticate(self.it)
+        self.client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+        start = timezone.localdate()
+        invalid_dates = self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": target.staff_profile.staff_code,
+            "role": "Nurse",
+            "valid_from": start.isoformat(),
+            "valid_to": (start - timedelta(days=1)).isoformat(),
+        }, format="json")
+        self.assertEqual(invalid_dates.status_code, 400)
+
+        other_facility = Facility.objects.create(code="D04", name="Other", group_code="D04")
+        other_department = Department.objects.create(facility=other_facility, code="MED", name="Medicine")
+        cross_facility_department = self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": target.staff_profile.staff_code,
+            "role": "Nurse",
+            "department": other_department.code,
+        }, format="json")
+        self.assertEqual(cross_facility_department.status_code, 404)
+
+    def test_department_assignment_must_match_staff_department(self):
+        target = self._user("dept-mismatch", "Doctor")
+        medicine = Department.objects.create(facility=self.facility, code="MED", name="Medicine")
+        surgery = Department.objects.create(facility=self.facility, code="SURG", name="Surgery")
+        target.staff_profile.department = medicine
+        target.staff_profile.save(update_fields=["department"])
+        self.client.force_authenticate(self.it)
+        self.client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+        denied = self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": target.staff_profile.staff_code,
+            "role": "Nurse",
+            "department": surgery.code,
+        }, format="json")
+        self.assertEqual(denied.status_code, 400)
+        allowed = self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": target.staff_profile.staff_code,
+            "role": "Nurse",
+            "department": medicine.code,
+        }, format="json")
+        self.assertEqual(allowed.status_code, 201, allowed.data)
+
+    def test_assignment_api_authorization_and_facility_data_are_scoped(self):
+        target = self._user("scope-target", "Doctor")
+        other_facility = Facility.objects.create(code="D04", name="Other", group_code="D04")
+        other_user = User.objects.create_user(username="other-facility-staff", password="x")
+        from apps.identity.models import StaffProfile
+
+        StaffProfile.objects.create(staff_code="OTHER-1", full_name="Other", user=other_user, facility=other_facility)
+        other_assignment = RoleAssignment.objects.create(
+            user=other_user,
+            group=Group.objects.get(name="Doctor"),
+            facility=other_facility,
+            valid_from=timezone.localdate(),
+        )
+        self.client.force_authenticate(self.doctor)
+        self.client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+        self.assertEqual(self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": target.staff_profile.staff_code, "role": "Nurse",
+        }, format="json").status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/v1/role-assignments/{other_assignment.pk}/").status_code, 403)
+
+        self.client.force_authenticate(self.it)
+        self.client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+        wrong_create_method = self.client.patch("/api/v1/role-assignments/create/", {}, format="json")
+        self.assertEqual(wrong_create_method.status_code, 405)
+        cross_staff = self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": "OTHER-1", "role": "Nurse",
+        }, format="json")
+        self.assertEqual(cross_staff.status_code, 404)
+        listed = self.client.get("/api/v1/role-assignments/")
+        self.assertEqual(listed.status_code, 200)
+        self.assertNotIn(other_assignment.pk, [item["id"] for item in listed.data])
+        self.client.credentials(HTTP_X_FACILITY_CODE=other_facility.code)
+        self.assertEqual(self.client.get("/api/v1/role-assignments/").status_code, 403)
+
+    def test_multiple_distinct_roles_combine_without_duplicate_role_overlap(self):
+        target = self._user("multi-role", "Doctor")
+        self.client.force_authenticate(self.it)
+        self.client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+        nurse_assignment = self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": target.staff_profile.staff_code, "role": "Nurse",
+        }, format="json")
+        self.assertEqual(nurse_assignment.status_code, 201, nurse_assignment.data)
+        set_module_enabled(self.facility, "nursing", True)
+        self.assertTrue(user_has_permission(target, "emr.write", facility=self.facility))
+        self.assertTrue(user_has_permission(target, "nursing.write", facility=self.facility))
+
+        duplicate = self.client.post("/api/v1/role-assignments/create/", {
+            "staff_code": target.staff_profile.staff_code, "role": "Doctor",
+        }, format="json")
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertEqual(RoleAssignment.objects.filter(user=target, revoked_at__isnull=True).count(), 2)
+
+    def test_assignment_revoke_is_facility_limited_repeat_safe_and_method_limited(self):
+        target = self._user("revoke-target", "Nurse")
+        assignment = target.role_assignments.get(group__name="Nurse")
+        self.client.force_authenticate(self.it)
+        self.client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+        wrong_method = self.client.patch(f"/api/v1/role-assignments/{assignment.pk}/", {}, format="json")
+        self.assertEqual(wrong_method.status_code, 405)
+
+        self.client.credentials(HTTP_X_FACILITY_CODE="D04")
+        cross_facility = self.client.delete(f"/api/v1/role-assignments/{assignment.pk}/")
+        self.assertEqual(cross_facility.status_code, 403)
+        self.client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+        revoked = self.client.delete(f"/api/v1/role-assignments/{assignment.pk}/")
+        self.assertEqual(revoked.status_code, 204)
+        assignment.refresh_from_db()
+        self.assertIsNotNone(assignment.revoked_at)
+        self.assertEqual(assignment.revoked_by, self.it)
+        event = SecurityAuditEvent.objects.get(action="rbac.assignment.revoked", resource_id=str(assignment.pk))
+        self.assertEqual(event.actor, self.it)
+        self.assertEqual(event.facility, self.facility)
+        self.assertLessEqual(event.created_at, timezone.now())
+        self.assertFalse(user_has_permission(target, "nursing.write", facility=self.facility))
+
+        repeated = self.client.delete(f"/api/v1/role-assignments/{assignment.pk}/")
+        self.assertEqual(repeated.status_code, 404)
+        self.assertEqual(SecurityAuditEvent.objects.filter(action="rbac.assignment.revoked", resource_id=str(assignment.pk)).count(), 1)
 
     def test_admin_can_edit_role_permission_grants_and_non_admin_cannot(self):
         doctor = Group.objects.get(name="Doctor")
@@ -352,6 +517,7 @@ class RbacApiTests(APITestCase):
         audit = RolePermissionChange.objects.get(group=doctor)
         self.assertEqual(audit.changed_by, self.it)
         self.assertEqual(audit.scope, "global")
+        self.assertLessEqual(audit.changed_at, timezone.now())
         self.assertTrue(SecurityAuditEvent.objects.filter(
             action="rbac.permissions.changed", actor=self.it, resource_id=str(doctor.pk)
         ).exists())
@@ -362,6 +528,8 @@ class RbacApiTests(APITestCase):
         self.assertEqual(audit_response.status_code, 200)
         self.assertEqual(audit_response.data[0]["role"], "Doctor")
         self.assertEqual(audit_response.data[0]["scope"], "global")
+        self.assertEqual(audit_response.data[0]["permissions_before"], audit.permissions_before)
+        self.assertEqual(audit_response.data[0]["permissions_after"], audit.permissions_after)
         sync_rbac()
         for assigned_user, assigned_facility in (
             (self.doctor, self.facility),
@@ -374,9 +542,72 @@ class RbacApiTests(APITestCase):
         )
         self.assertEqual(invalid.status_code, 400)
         self.assertEqual(RolePermissionChange.objects.filter(group=doctor).count(), 1)
+        self.assertEqual(SecurityAuditEvent.objects.filter(action="rbac.permissions.changed").count(), 1)
         self.client.force_authenticate(self.doctor)
         denied = self.client.put("/api/v1/roles/Doctor/permissions/", {"permissions": []}, format="json")
         self.assertEqual(denied.status_code, 403)
+
+    def test_audit_history_requires_admin_read_and_security_events_are_facility_scoped(self):
+        other_facility = Facility.objects.create(code="D04", name="Other", group_code="D04")
+        SecurityAuditEvent.objects.create(
+            actor=self.it, facility=self.facility, action="rbac.assignment.created",
+            result="success", resource_type="role_assignment", resource_id="A-1",
+            remote_addr="192.0.2.10",
+            metadata={"role": "Doctor", "department": "MED", "valid_from": "2026-01-01"},
+        )
+        SecurityAuditEvent.objects.create(
+            actor=self.it, facility=self.facility, action="staff.profile.updated",
+            result="success", resource_type="staff", resource_id="STAFF-1",
+            metadata={"email": "private@example.test", "patient_uhid": "A01-0000001-2", "token": "secret"},
+        )
+        SecurityAuditEvent.objects.create(
+            actor=self.it, facility=other_facility, action="staff.profile.updated",
+            result="success", resource_type="staff", resource_id="OTHER-1",
+            metadata={"email": "private@example.test", "patient_uhid": "A01-0000001-2", "token": "secret"},
+        )
+
+        history = self.client.get("/api/v1/role-permission-changes/")
+        self.assertEqual(history.status_code, 200)
+        events = self.client.get("/api/v1/security-events/")
+        self.assertEqual(events.status_code, 200)
+        self.assertEqual(len(events.data), 2)
+        assignment_event = next(row for row in events.data if row["resource_id"] == "A-1")
+        self.assertEqual(assignment_event["facility"], self.facility.code)
+        self.assertEqual(assignment_event["remote_addr"], None)
+        self.assertEqual(assignment_event["metadata"], {"role": "Doctor", "department": "MED"})
+        private_staff_event = next(row for row in events.data if row["resource_id"] == "STAFF-1")
+        self.assertEqual(private_staff_event["metadata"], {})
+        self.assertNotIn("private@example.test", str(events.data))
+        self.assertNotIn("A01-0000001-2", str(events.data))
+        self.assertNotIn("secret", str(events.data))
+
+        # Changing the facility selector cannot expose another facility's rows.
+        self.client.defaults.pop("HTTP_X_FACILITY_CODE", None)
+        self.client.credentials()
+        cross_facility = self.client.get("/api/v1/security-events/?facility=D04")
+        self.assertEqual(cross_facility.status_code, 403)
+
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.client.get("/api/v1/role-permission-changes/").status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/security-events/").status_code, 403)
+        denial = SecurityAuditEvent.objects.filter(
+            actor=self.doctor, action="authorization.denied", result="failure", facility=self.facility,
+        ).latest("created_at")
+        self.assertEqual(denial.metadata["requirement"], "permission:admin.read")
+        self.assertFalse(SecurityAuditEvent.objects.filter(actor=self.doctor, result="success").exists())
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get("/api/v1/role-permission-changes/").status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/security-events/").status_code, 401)
+
+    def test_security_events_reject_unresolved_facility_and_do_not_return_global_events(self):
+        SecurityAuditEvent.objects.create(
+            action="auth.login.failed", result="failure", resource_type="login",
+            metadata={"username": "sensitive-login"},
+        )
+        self.client.credentials(HTTP_X_FACILITY_CODE="D04")
+        response = self.client.get("/api/v1/security-events/")
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("sensitive-login", str(response.data))
 
     def test_assignment_future_and_expired_dates_are_enforced_through_api(self):
         from datetime import timedelta

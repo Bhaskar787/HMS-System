@@ -160,11 +160,13 @@ class BookingError(Exception):
 
 
 @transaction.atomic
-def book(patient_id, slot_id, channel="counter"):
+def book(patient_id, slot_id, channel="counter", facility_id=None):
     # 1. Time lock: lock this slot row. A second person booking it at the same moment waits here.
     slot = Slot.objects.select_for_update().filter(pk=slot_id).first()
     if slot is None:
         raise BookingError("Slot not found.")
+    if facility_id is not None and slot.facility_id != facility_id:
+        raise BookingError("Slot is outside the selected facility.")
     if slot.is_blocked:
         raise BookingError("This slot is blocked (doctor unavailable).")
     if slot.start_at <= timezone.now():
@@ -174,7 +176,13 @@ def book(patient_id, slot_id, channel="counter"):
     except ValidationError as error:
         raise BookingError("This slot has inconsistent facility, department, or practitioner data.") from error
     try:
-        patient = Patient.objects.get(pk=patient_id)
+        patient = Patient.objects.get(
+            pk=patient_id,
+            registered_facility_id=slot.facility_id,
+            is_restricted=False,
+        )
+        if patient.status == Patient.Status.MERGED:
+            raise Patient.DoesNotExist
     except Patient.DoesNotExist as error:
         raise BookingError("Patient not found.") from error
 
@@ -270,7 +278,7 @@ def complete(appointment_id):
     appt.save()
     return appt
 
-def free_slots(practitioner_id, day):
+def free_slots(practitioner_id, day, facility_id=None):
     """Slots that can still be booked for one doctor on one day (Nepal date):
     not blocked, not already started, and not taken by a booked, checked-in
     or still-running held appointment. An expired hold counts as free."""
@@ -281,13 +289,16 @@ def free_slots(practitioner_id, day):
         status__in=["booked", "checked_in", "in_consultation"]
     ).values("slot_id")
     live_holds = Appointment.objects.filter(status="held", hold_expires_at__gt=now).values("slot_id")
-    return (
-        Slot.objects.filter(
+    slots = Slot.objects.filter(
             practitioner_id=practitioner_id,
             start_at__gte=max(day_start, now),
             start_at__lt=day_start + dt.timedelta(days=1),
             is_blocked=False,
         )
+    if facility_id is not None:
+        slots = slots.filter(facility_id=facility_id)
+    return (
+        slots
         .exclude(pk__in=taken)
         .exclude(pk__in=live_holds)
         .order_by("start_at")
@@ -322,7 +333,7 @@ def mark_no_shows():
 
 
 @transaction.atomic
-def reschedule(appointment_id, new_slot_id):
+def reschedule(appointment_id, new_slot_id, facility_id=None):
     """Move a booked appointment to another slot in one step.
 
     The old appointment becomes 'rescheduled' (kept as history, its slot is
@@ -331,6 +342,10 @@ def reschedule(appointment_id, new_slot_id):
     nothing changes and the patient keeps the old slot.
     """
     old = Appointment.objects.select_for_update().get(pk=appointment_id)
+    if facility_id is not None and old.slot.facility_id != facility_id:
+        raise BookingError("Appointment is outside the selected facility.")
+    if old.patient.is_restricted or old.patient.status == Patient.Status.MERGED:
+        raise BookingError("Restricted patient access is not configured.")
     if old.status != "booked":
         raise BookingError(f"Cannot reschedule an appointment that is '{old.status}'.")
     if old.slot_id == new_slot_id:
@@ -339,7 +354,7 @@ def reschedule(appointment_id, new_slot_id):
     old.status = Appointment.Status.RESCHEDULED
     old.save()                                   # frees the old slot and the 'one per day' rule
 
-    new = book(old.patient_id, new_slot_id, channel=old.channel)   # same checks as a normal booking
+    new = book(old.patient_id, new_slot_id, channel=old.channel, facility_id=facility_id)
     if new.status == "held":                     # online booking already paid: no new hold
         new.status = Appointment.Status.BOOKED
         new.hold_expires_at = None

@@ -1,0 +1,83 @@
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { type CSSProperties, useState } from "react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { Check, ChevronDown, ChevronRight, LogOut, Minus, Plus, Type, ZoomIn, ZoomOut } from "lucide-react";
+import { useAuth } from "../features/auth/AuthProvider";
+import FeedbackMessage from "../shared/components/FeedbackMessage";
+import { Icon } from "../shared/components/ui";
+import { routes } from "./routePaths";
+import { sidebarGroups } from "./workspaceAccess";
+
+type DisplayScale = "90" | "100" | "110";
+
+function readDisplayPreference(key: string, allowed: readonly string[], fallback: string) {
+  try {
+    const value = window.localStorage.getItem(key);
+    return value && allowed.includes(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export default function AuthenticatedLayout() {
+  const { user, facility, signOut } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [error, setError] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [textScale, setTextScale] = useState(() => readDisplayPreference("hms-text-scale", ["90", "100", "110"], "100") as DisplayScale);
+  const [pageScale, setPageScale] = useState(() => readDisplayPreference("hms-page-scale", ["90", "100", "110"], "100") as DisplayScale);
+  const groups = sidebarGroups(user);
+  if (!user) return null;
+
+  const pageNames: Record<string, string> = {
+    [routes.home]: "Overview", [routes.modules]: "Feature modules", [routes.matrix]: "Roles & permissions",
+    [routes.staff]: "Staff directory", [routes.access]: "My access", [routes.patientRegister]: "Patient registration",
+    [routes.patientDirectory]: "Patients",
+    [routes.patientSearch]: "Patient search",
+    [routes.doctors]: "Doctor setup",
+    [routes.myClinicalSetup]: "My practitioner setup",
+    [routes.appointments]: "Appointments", [routes.unauthorized]: "Access restricted",
+    [routes.changePassword]: "Password update required",
+    [routes.facilities]: "Hospital facilities",
+  };
+  const currentPage = pageNames[location.pathname] ?? (location.pathname.startsWith(`${routes.doctors}/`) || location.pathname.startsWith(`${routes.myClinicalSetup}/`) ? "Doctor setup" : location.pathname.startsWith("/patients/") ? "Patient profile" : location.pathname === routes.staffCreate ? "Add staff member" : location.pathname.startsWith(`${routes.staff}/`) ? "Staff profile" : "Workspace");
+  const department = user.staff?.department;
+  const displayStyle = {
+    "--hms-text-scale": Number(textScale) / 100,
+    "--hms-page-scale": Number(pageScale) / 100,
+  } as CSSProperties;
+
+  function updateDisplayPreference(kind: "text" | "page", value: DisplayScale) {
+    if (kind === "text") setTextScale(value);
+    else setPageScale(value);
+    try { window.localStorage.setItem(kind === "text" ? "hms-text-scale" : "hms-page-scale", value); } catch { /* Keep the setting for this session if storage is unavailable. */ }
+  }
+
+  async function logout() {
+    setError(null);
+    try { await signOut(); }
+    catch (reason) { setError(reason instanceof Error ? `Signed out locally; token revocation failed: ${reason.message}` : "Signed out locally; token revocation failed."); }
+    navigate(routes.login, { replace: true });
+  }
+
+  return <div className={`app-frame ${collapsed ? "sidebar-collapsed" : ""}`} style={displayStyle}>
+    {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
+    <aside className={`app-sidebar ${mobileOpen ? "mobile-open" : ""}`} aria-label="Main navigation">
+      <div className="sidebar-brand"><span className="brand-symbol"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12"/><path d="M18 9h4v9h9v4h-9v9h-4v-9H9v-4h9z"/></svg></span><span className="brand-copy"><strong>Carepoint</strong><small>Hospital workspace</small></span><button className="collapse-control" type="button" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}><ChevronRight size={17} className={collapsed ? "" : "collapse-chevron-open"}/></button></div>
+      <div className="sidebar-facility"><span className="facility-mark">{(user.facility ?? facility).slice(0, 1)}</span><span className="facility-copy"><strong>{user.facility ?? facility}</strong><small>{department || "Hospital facility"}</small></span><span className="facility-status" title="Active facility" /></div>
+      <nav className="sidebar-nav">{groups.map((group) => { const expanded = openGroups[group.title] ?? true; return <div className={`nav-group ${expanded ? "nav-group-expanded" : ""}`} key={group.title}><button className="nav-group-label" type="button" aria-expanded={expanded} onClick={() => setOpenGroups((current) => ({ ...current, [group.title]: !expanded }))}><span>{group.title}</span>{!collapsed && (expanded ? <ChevronDown size={13}/> : <ChevronRight size={13}/>)}</button>{expanded && <div className="nav-group-items">{group.items.map((item) => <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`} title={collapsed ? item.label : undefined}><Icon name={item.icon}/><span>{item.label}</span></NavLink>)}</div>}</div>; })}</nav>
+      <div className="sidebar-bottom"><div className="sidebar-help"><Icon name="shield" size={17}/><span><strong>Secure workspace</strong><small>Access is scoped to your facility.</small></span></div><div className="sidebar-version">Hospital Management System</div></div>
+    </aside>
+    <div className="app-main">
+      <header className="topbar">
+        <div className="topbar-leading"><button className="mobile-menu" type="button" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Icon name="menu"/></button><div className="breadcrumb"><span>HMS</span><Icon name="chevron" size={14}/><strong>{currentPage}</strong></div></div>
+        <div className="topbar-actions"><label className="language-picker"><span className="sr-only">Interface language</span><select aria-label="Interface language" defaultValue="en"><option value="en">EN</option><option value="ne" disabled>नेपाली · coming soon</option></select></label><DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="display-trigger" type="button" aria-label="Display settings" title="Display settings"><Type size={17}/></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="display-dropdown" align="end" sideOffset={9}><DropdownMenu.Label className="display-dropdown-title">Display settings</DropdownMenu.Label><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Label className="display-setting-label">Text size</DropdownMenu.Label><DropdownMenu.RadioGroup value={textScale} onValueChange={(value) => updateDisplayPreference("text", value as DisplayScale)} className="display-options">{(["90", "100", "110"] as const).map((value) => <DropdownMenu.RadioItem className="display-option" key={`text-${value}`} value={value}><span>{value === "90" ? <Minus size={14}/> : value === "110" ? <Plus size={14}/> : <Type size={14}/>} {value === "90" ? "Smaller" : value === "110" ? "Larger" : "Default"}</span><small>{value}%</small><DropdownMenu.ItemIndicator><Check size={14}/></DropdownMenu.ItemIndicator></DropdownMenu.RadioItem>)}</DropdownMenu.RadioGroup><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Label className="display-setting-label">Dashboard scale</DropdownMenu.Label><DropdownMenu.RadioGroup value={pageScale} onValueChange={(value) => updateDisplayPreference("page", value as DisplayScale)} className="display-options">{(["90", "100", "110"] as const).map((value) => <DropdownMenu.RadioItem className="display-option" key={`page-${value}`} value={value}><span>{value === "90" ? <ZoomOut size={14}/> : value === "110" ? <ZoomIn size={14}/> : <Type size={14}/>} {value === "90" ? "Zoom out" : value === "110" ? "Zoom in" : "Default"}</span><small>{value}%</small><DropdownMenu.ItemIndicator><Check size={14}/></DropdownMenu.ItemIndicator></DropdownMenu.RadioItem>)}</DropdownMenu.RadioGroup></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root><DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="profile-trigger" type="button" aria-label="Open account menu"><span className="avatar">{(user.staff?.full_name ?? user.username).slice(0, 1).toUpperCase()}</span><span className="profile-copy"><strong>{user.staff?.full_name ?? user.username}</strong><small>{user.username}</small></span><ChevronDown size={15} className="profile-caret"/></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="profile-dropdown" align="end" sideOffset={10}><DropdownMenu.Label className="profile-dropdown-head"><strong>{user.staff?.full_name ?? user.username}</strong><span>{user.roles.map((role) => role.role).join(", ") || "Staff account"}</span></DropdownMenu.Label><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Group className="profile-context"><DropdownMenu.Label className="profile-context-label">CURRENT FACILITY</DropdownMenu.Label><div className="profile-context-value"><span>Facility</span><strong>{user.facility ?? facility}</strong></div>{department && <div className="profile-context-value"><span>Department</span><strong>{department}</strong></div>}</DropdownMenu.Group><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Item className="profile-logout" onSelect={() => void logout()}><LogOut size={16}/>Sign out</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root></div>
+      </header>
+      <main className="content-area">{error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}<Outlet /></main>
+      <footer className="app-footer"><span>Authorized hospital staff only</span><span>Facility context: {user.facility ?? facility}</span></footer>
+    </div>
+  </div>;
+}

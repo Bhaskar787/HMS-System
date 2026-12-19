@@ -11,13 +11,14 @@ from django.urls import resolve
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.core.models import Department, Facility
+from apps.core.models import Department, Facility, SecurityAuditEvent
 from apps.identity.models import PractitionerProfile, RoleAssignment, StaffProfile
 from apps.identity.rbac import sync_rbac
 from apps.patients.models import Patient
 from apps.patients.services import register_patient
 from apps.scheduling.models import Appointment, DoctorSchedule, Slot
 from apps.scheduling.serializers import AppointmentSerializer, SlotSerializer
+from apps.scheduling import services
 from apps.scheduling.services import (
     BookingError,
     book,
@@ -93,6 +94,28 @@ class SchedulingRelationshipTests(TestCase):
         appointment_data = AppointmentSerializer(appointment).data
         self.assertEqual(appointment_data["patient_id"], str(self.patient.pk))
         self.assertEqual(appointment_data["practitioner_id"], self.practitioner.pk)
+
+    def test_schedule_slot_and_appointment_use_shared_timestamps(self):
+        slot = self.generate()[0]
+        appointment = Appointment.objects.create(
+            patient=self.patient,
+            slot=slot,
+            practitioner=self.practitioner,
+            appointment_date=timezone.localtime(slot.start_at).date(),
+        )
+
+        for row in (self.schedule, slot, appointment):
+            with self.subTest(model=type(row).__name__):
+                self.assertIsNotNone(row.created_at)
+                self.assertIsNotNone(row.updated_at)
+                type(row).objects.filter(pk=row.pk).update(
+                    updated_at=row.updated_at - dt.timedelta(days=1)
+                )
+                row.refresh_from_db()
+                before = row.updated_at
+                row.save()
+                row.refresh_from_db()
+                self.assertGreater(row.updated_at, before)
 
     def test_department_from_another_facility_is_rejected_by_model_and_service(self):
         other_facility = Facility.objects.create(code="B02", name="Other", group_code="B02")
@@ -334,6 +357,22 @@ class SchedulingRelationshipTests(TestCase):
             book(self.patient.pk, slots[1].pk)
         self.assertEqual(free_slots(self.practitioner.pk, self.day).count(), 17)
 
+    def test_rescheduling_revalidates_patient_facility(self):
+        other_facility = Facility.objects.create(code="B02", name="Other", group_code="B02")
+        foreign_patient = register_patient(
+            facility=other_facility,
+            data={"name": "Foreign Existing", "sex": Patient.Sex.FEMALE, "dob": date(1992, 3, 4)},
+            registered_by=None,
+        )
+        slot = self.generate()[0]
+        appointment = Appointment.objects.create(
+            patient=foreign_patient, slot=slot, practitioner=self.practitioner, appointment_date=self.day,
+        )
+        with self.assertRaisesRegex(BookingError, "Patient not found"):
+            services.reschedule(appointment.pk, self.generate()[1].pk, facility_id=self.facility.pk)
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.status, Appointment.Status.BOOKED)
+
     def test_online_hold_confirm_and_expiry_behavior(self):
         slot = self.generate()[0]
         held = book(self.patient.pk, slot.pk, channel=Appointment.Channel.ONLINE)
@@ -420,6 +459,12 @@ class AppointmentApiTests(TestCase):
         self.p2 = self.make_patient("Ram Example Rai", date(1988, 4, 5))
         self.front_office = make_staff("front", "Front office", self.facility)   # may book
         self.doctor = make_staff("doctor", "Doctor", self.facility)               # may look and treat
+        doctor_profile = StaffProfile.objects.get(user=self.doctor)
+        doctor_profile.full_name = "Dr Example"
+        doctor_profile.department = department
+        doctor_profile.save(update_fields=["full_name", "department"])
+        self.practitioner.staff = doctor_profile
+        self.practitioner.save(update_fields=["staff"])
         self.pharmacist = make_staff("pharma", "Pharmacist", self.facility)       # no access
         self.client = APIClient()
         self.client.credentials(HTTP_X_FACILITY_CODE="A01")
@@ -455,13 +500,93 @@ class AppointmentApiTests(TestCase):
         response = self.free()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()), 18)
+        self.assertEqual(response.json()[0]["practitioner_name"], "Dr Example")
+        self.assertEqual(response.json()[0]["department_name"], "Medicine")
+
+    def test_practitioner_lookup_is_facility_scoped_and_searchable(self):
+        response = self.client.get("/api/v1/scheduling/practitioners/", {"q": "example"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 1)
+        self.assertEqual(response.json()[0]["name"], "Dr Example")
+        self.assertNotIn("registration_no", response.json()[0])
+
+        self.make_other_facility_schedule()
+        response = self.client.get("/api/v1/scheduling/practitioners/")
+        self.assertEqual([row["name"] for row in response.json()], ["Dr Example"])
+
+    def test_scheduling_department_lookup_only_returns_departments_with_schedules(self):
+        response = self.client.get("/api/v1/scheduling/departments/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [{"id": self.practitioner.staff.department_id, "code": "MED", "name": "Medicine", "practitioner_count": 1}])
+
+    def test_practitioner_lookup_requires_appointment_read_permission(self):
+        self.client.force_authenticate(self.pharmacist)
+        self.assertEqual(self.client.get("/api/v1/scheduling/practitioners/").status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/scheduling/departments/").status_code, 403)
+
+    def make_other_facility_schedule(self):
+        other = Facility.objects.create(code="B02", name="Other Hospital", group_code="B02")
+        department = Department.objects.create(facility=other, code="MED", name="Medicine")
+        staff = StaffProfile.objects.create(
+            staff_code="DOC-OTHER", full_name="Dr Other", facility=other, department=department,
+        )
+        practitioner = PractitionerProfile.objects.create(
+            staff=staff, council=PractitionerProfile.Council.NMC, registration_no="NMC-OTHER",
+        )
+        schedule = DoctorSchedule.objects.create(
+            facility=other, department=department, practitioner=practitioner,
+            weekday=weekday_of(self.day), start_time=dt.time(13), end_time=dt.time(14),
+            slot_minutes=10, valid_from=timezone.localdate(),
+        )
+        generate_slots(self.day, self.day)
+        return other, practitioner, list(Slot.objects.filter(schedule=schedule).order_by("start_at"))
+
+    def test_free_slots_are_scoped_to_selected_facility(self):
+        other, practitioner, _ = self.make_other_facility_schedule()
+        response = self.client.get(
+            "/api/v1/scheduling/slots/free/",
+            {"practitioner_id": practitioner.pk, "date": self.day},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+
+    def test_booking_foreign_facility_slot_is_refused(self):
+        _, _, foreign_slots = self.make_other_facility_schedule()
+        response = self.book(self.p1, foreign_slots[0])
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"], "Slot is outside the selected facility.")
+
+    def test_appointment_list_and_detail_are_scoped_to_selected_facility(self):
+        _, _, foreign_slots = self.make_other_facility_schedule()
+        foreign = Appointment.objects.create(
+            patient=Patient.objects.get(pk=self.p1), slot=foreign_slots[0],
+            practitioner=foreign_slots[0].practitioner, appointment_date=self.day,
+        )
+        listed = self.client.get("/api/v1/scheduling/appointments/")
+        detailed = self.client.get(self.url(foreign.pk))
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.json(), [])
+        self.assertEqual(detailed.status_code, 404)
+
+    def test_reschedule_cannot_move_appointment_to_another_facility(self):
+        appt = self.book(self.p1, self.slots[0]).json()
+        _, _, foreign_slots = self.make_other_facility_schedule()
+        response = self.reschedule(appt["id"], foreign_slots[0])
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(Appointment.objects.get(pk=appt["id"]).status, "booked")
 
     def test_book_then_slot_disappears_from_free_list(self):
         response = self.book(self.p1, self.slots[0])
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()["status"], "booked")
         self.assertEqual(response.json()["patient_id"], self.p1)
+        self.assertEqual(response.json()["patient_name"], "Sita Example Rai")
+        self.assertEqual(response.json()["practitioner_name"], "Dr Example")
+        self.assertEqual(response.json()["department_name"], "Medicine")
         self.assertEqual(len(self.free().json()), 17)
+        event = SecurityAuditEvent.objects.filter(action="appointment.booked").latest("id")
+        self.assertEqual(event.resource_id, str(response.json()["id"]))
+        self.assertEqual(event.metadata, {"status": "booked"})
 
     def test_double_booking_returns_409(self):
         self.book(self.p1, self.slots[0])
@@ -473,6 +598,52 @@ class AppointmentApiTests(TestCase):
         response = self.book("00000000-0000-0000-0000-000000000000", self.slots[0])
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["detail"], "Patient not found.")
+
+    def test_restricted_patient_cannot_be_booked_by_uuid(self):
+        restricted = register_patient(
+            facility=self.facility,
+            data={"name": "Restricted Example", "sex": Patient.Sex.FEMALE, "dob": date(1990, 2, 3)},
+            registered_by=None,
+        )
+        Patient.objects.filter(pk=restricted.pk).update(is_restricted=True)
+        response = self.book(str(restricted.pk), self.slots[0])
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"], "Patient not found.")
+
+    def test_foreign_facility_patient_cannot_be_booked_by_uuid(self):
+        other = Facility.objects.create(code="B02", name="Other", group_code="B02")
+        patient = register_patient(
+            facility=other,
+            data={"name": "Foreign Patient", "sex": Patient.Sex.FEMALE, "dob": date(1990, 2, 3)},
+            registered_by=None,
+        )
+        response = self.book(str(patient.pk), self.slots[0])
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"], "Patient not found.")
+
+    def test_merged_patient_cannot_be_booked_by_uuid(self):
+        patient = Patient.objects.get(pk=self.p1)
+        Patient.objects.filter(pk=patient.pk).update(status=Patient.Status.MERGED, merged_into=Patient.objects.get(pk=self.p2))
+        response = self.book(self.p1, self.slots[0])
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"], "Patient not found.")
+
+    def test_existing_restricted_patient_appointments_are_hidden(self):
+        restricted = register_patient(
+            facility=self.facility,
+            data={"name": "Restricted Example", "sex": Patient.Sex.FEMALE, "dob": date(1990, 2, 3)},
+            registered_by=None,
+        )
+        Patient.objects.filter(pk=restricted.pk).update(is_restricted=True)
+        appt = Appointment.objects.create(
+            patient=restricted,
+            slot=self.slots[0],
+            practitioner=self.practitioner,
+            appointment_date=self.day,
+            status=Appointment.Status.BOOKED,
+        )
+        self.assertEqual(self.client.get("/api/v1/scheduling/appointments/").json(), [])
+        self.assertEqual(self.client.get(self.url(appt.pk)).status_code, 404)
 
     def test_bad_input_returns_400(self):
         response = self.client.post(
@@ -491,6 +662,27 @@ class AppointmentApiTests(TestCase):
             self.client.post(self.url(appt2["id"], "start-consultation")).json()["status"], "in_consultation",
         )
         self.assertEqual(self.client.post(self.url(appt2["id"], "complete")).json()["status"], "completed")
+
+    def test_doctor_cannot_view_or_consult_another_practitioners_appointment(self):
+        other_staff = StaffProfile.objects.create(
+            staff_code="DOC-2", full_name="Dr Other", facility=self.facility,
+            department=self.practitioner.staff.department, designation="Doctor",
+        )
+        other_practitioner = PractitionerProfile.objects.create(
+            staff=other_staff, council=PractitionerProfile.Council.NMC, registration_no="NMC-API-2",
+        )
+        DoctorSchedule.objects.create(
+            facility=self.facility, department=other_staff.department, practitioner=other_practitioner,
+            weekday=weekday_of(self.day), start_time=dt.time(13), end_time=dt.time(14),
+            slot_minutes=10, valid_from=timezone.localdate(),
+        )
+        generate_slots(self.day, self.day)
+        other_slot = Slot.objects.filter(practitioner=other_practitioner).order_by("start_at").first()
+        other_appointment = services.book(self.p2, other_slot.pk, facility_id=self.facility.pk)
+        self.client.force_authenticate(self.doctor)
+        self.assertEqual(self.client.get("/api/v1/scheduling/appointments/").json(), [])
+        self.assertEqual(self.client.get(self.url(other_appointment.pk)).status_code, 404)
+        self.assertEqual(self.client.post(self.url(other_appointment.pk, "start-consultation")).status_code, 404)
 
     def test_online_hold_and_confirm(self):
         held = self.book(self.p1, self.slots[0], channel="online").json()
@@ -524,7 +716,7 @@ class AppointmentApiTests(TestCase):
         # search the patient first, then book with the id the search gives.
         found = self.client.get("/api/v1/patients/search/", {"q": "sita"})
         self.assertEqual(found.status_code, 200)
-        patient_id = found.json()[0]["id"]
+        patient_id = found.json()["results"][0]["id"]
         self.assertEqual(patient_id, self.p1)
         self.assertEqual(self.book(patient_id, self.slots[0]).status_code, 201)
 

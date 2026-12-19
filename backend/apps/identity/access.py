@@ -9,6 +9,8 @@ from .selectors import active_role_assignments, staff_profile_for
 
 def facility_for_request(request) -> Facility | None:
     """Resolve a facility only when the user is assigned to its scope."""
+    if not getattr(request.user, "is_authenticated", False):
+        return None
     code = request.headers.get("X-Facility-Code") or request.GET.get("facility")
     facilities = Facility.objects.filter(is_active=True)
     if getattr(request.user, "is_superuser", False):

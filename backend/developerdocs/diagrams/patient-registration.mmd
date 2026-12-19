@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant UI
+  participant API
+  participant Service
+  participant DB
+  UI->>API: POST /api/v1/patients/
+  API->>API: authenticate, scope, validate
+  API->>Service: validated patient data
+  Service->>DB: atomic duplicate check + UHID + related records
+  DB-->>Service: patient UUID and UHID
+  Service-->>API: patient
+  API-->>UI: 201 safe response

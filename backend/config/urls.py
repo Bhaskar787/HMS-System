@@ -17,8 +17,10 @@ from apps.identity.role_admin_views import (
     revoke_role_assignment,
     set_role_permissions,
 )
-from apps.patients.views import register_patient, search_patients
+from apps.patients.views import patient_registration_options, patient_detail, register_patient, search_patients
 from apps.identity.views import LoginView, me
+from apps.identity.onboarding_views import change_password, create_department, create_staff_password_reset_link, facilities, resend_staff_setup_link, setup_password, staff_account_status, staff_accounts, update_staff_profile
+from apps.identity.clinical_setup_views import clinical_practitioners, clinical_schedules
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -27,6 +29,17 @@ urlpatterns = [
     path("api/v1/auth/refresh/", TokenRefreshView.as_view(), name="auth-refresh"),
     path("api/v1/auth/logout/", TokenBlacklistView.as_view(), name="auth-logout"),
     path("api/v1/auth/me/", me, name="auth-me"),
+    path("api/v1/auth/password/setup/", setup_password, name="auth-password-setup"),
+    path("api/v1/auth/password/change/", change_password, name="auth-password-change"),
+    path("api/v1/facilities/", facilities, name="facility-list-create"),
+    path("api/v1/departments/create/", create_department, name="department-create"),
+    path("api/v1/staff/accounts/", staff_accounts, name="staff-account-list-create"),
+    path("api/v1/staff/accounts/<str:staff_code>/status/", staff_account_status, name="staff-account-status"),
+    path("api/v1/staff/accounts/<str:staff_code>/", update_staff_profile, name="staff-account-detail"),
+    path("api/v1/staff/accounts/<str:staff_code>/setup-link/", resend_staff_setup_link, name="staff-account-setup-link"),
+    path("api/v1/staff/accounts/<str:staff_code>/password-reset-link/", create_staff_password_reset_link, name="staff-account-password-reset-link"),
+    path("api/v1/clinical-setup/practitioners/", clinical_practitioners, name="clinical-practitioner-setup"),
+    path("api/v1/clinical-setup/schedules/", clinical_schedules, name="clinical-schedule-setup"),
     path("api/v1/modules/", list_modules, name="modules-list"),
     path("api/v1/modules/<slug:code>/", toggle_module, name="modules-toggle"),
     path("api/v1/rbac/matrix/", role_matrix, name="rbac-matrix"),
@@ -42,7 +55,9 @@ urlpatterns = [
     path("api/v1/security-events/", list_security_events, name="security-event-list"),
     path("api/v1/roles/<str:role_name>/permissions/", set_role_permissions, name="role-permissions-set"),
     path("api/v1/patients/", register_patient, name="patient-register"),
+    path("api/v1/patients/registration-options/", patient_registration_options, name="patient-registration-options"),
     path("api/v1/patients/search/", search_patients, name="patient-search"),
+    path("api/v1/patients/<uuid:patient_id>/", patient_detail, name="patient-detail"),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema")),
     path("api/v1/scheduling/", include("apps.scheduling.urls")),

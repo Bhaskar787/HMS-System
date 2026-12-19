@@ -1,5 +1,6 @@
 from django.contrib import admin
 
+from .admin_security import FacilityScopedReadOnlyAdmin
 from .models import (
     Department,
     District,
@@ -12,53 +13,103 @@ from .models import (
     SecurityAuditEvent,
 )
 
-admin.site.register(Facility)
-admin.site.register(Department)
-admin.site.register(Province)
-admin.site.register(District)
-admin.site.register(LocalLevel)
+
+@admin.register(Facility)
+class FacilityAdmin(FacilityScopedReadOnlyAdmin):
+    facility_lookup = "pk"
+    list_display = ("code", "name", "group_code", "is_active")
+    search_fields = ("code", "name", "group_code")
+    list_filter = ("is_active",)
+
+
+@admin.register(Department)
+class DepartmentAdmin(FacilityScopedReadOnlyAdmin):
+    department_lookup = "pk"
+    list_display = ("code", "name", "facility", "is_clinical", "is_active")
+    list_filter = ("is_active", "is_clinical")
+    search_fields = ("code", "name")
+    list_select_related = ("facility",)
+
+
+class GeographicReferenceAdmin(FacilityScopedReadOnlyAdmin):
+    """Geographic reference data is shared and only inspected through HMS access."""
+
+    facility_lookup = None
+    list_select_related = ()
+
+
+@admin.register(Province)
+class ProvinceAdmin(GeographicReferenceAdmin):
+    list_display = ("name", "name_local")
+    search_fields = ("name", "name_local")
+
+
+@admin.register(District)
+class DistrictAdmin(GeographicReferenceAdmin):
+    list_display = ("name", "province")
+    list_filter = ("province",)
+    search_fields = ("name", "province__name")
+    list_select_related = ("province",)
+
+
+@admin.register(LocalLevel)
+class LocalLevelAdmin(GeographicReferenceAdmin):
+    list_display = ("name", "district", "kind", "ward_count")
+    list_filter = ("kind", "district__province")
+    search_fields = ("name", "name_local", "district__name")
+    list_select_related = ("district", "district__province")
 
 
 @admin.register(Module)
-class ModuleAdmin(admin.ModelAdmin):
-    list_display = ("code", "name", "domain", "phase", "always_on")
-    list_filter = ("domain", "phase")
+class ModuleAdmin(FacilityScopedReadOnlyAdmin):
+    facility_lookup = None
+    list_display = ("code", "name", "domain", "phase", "always_on", "sort_order")
+    list_filter = ("domain", "phase", "always_on")
+    search_fields = ("code", "name")
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        scope = self.authorized_scope(request)
+        if scope is None:
+            return queryset.none()
+        facility, _department = scope
+        return queryset.filter(facility_flags__facility=facility).distinct()
 
 
 @admin.register(FacilityModule)
-class FacilityModuleAdmin(admin.ModelAdmin):
-    list_display = ("facility", "module", "is_enabled")
-    list_filter = ("is_enabled", "module__domain", "facility")
+class FacilityModuleAdmin(FacilityScopedReadOnlyAdmin):
+    list_display = ("facility", "module", "is_enabled", "updated_at")
+    list_filter = ("is_enabled", "module__domain")
+    search_fields = ("module__code", "module__name")
+    list_select_related = ("facility", "module")
 
 
 @admin.register(NumberSeries)
-class NumberSeriesAdmin(admin.ModelAdmin):
-    """Counters are managed by code. Deleting or editing one would restart or
-    skip numbering, so an existing series is read-only and cannot be deleted."""
+class NumberSeriesAdmin(FacilityScopedReadOnlyAdmin):
+    """Counter rows are service-managed; Admin must not create or edit them."""
 
-    list_display = ("scope", "series_type", "fiscal_year", "current_value")
+    required_hms_permission = "admin.read"
+    facility_lookup = None
+    list_display = ("scope", "series_type", "fiscal_year", "current_value", "updated_at")
+    list_filter = ("series_type", "fiscal_year")
+    search_fields = ("scope", "series_type")
 
-    def get_readonly_fields(self, request, obj=None):
-        if obj is not None:
-            return ("scope", "series_type", "fiscal_year", "current_value")
-        return ("current_value",)
-
-    def has_delete_permission(self, request, obj=None):
-        return False
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        scope = self.authorized_scope(request)
+        if scope is None:
+            return queryset.none()
+        facility, _department = scope
+        return queryset.filter(scope__in={facility.code, facility.group_code})
 
 
 @admin.register(SecurityAuditEvent)
-class SecurityAuditEventAdmin(admin.ModelAdmin):
-    list_display = ("created_at", "actor", "facility", "action", "resource_type", "resource_id", "result")
-    list_filter = ("action", "result", "facility")
-    readonly_fields = tuple(field.name for field in SecurityAuditEvent._meta.fields)
+class SecurityAuditEventAdmin(FacilityScopedReadOnlyAdmin):
+    """Expose facility-local audit facts without raw metadata or identifiers."""
+
+    fields = ("created_at", "actor", "facility", "action", "resource_type", "result")
+    list_display = ("created_at", "actor", "facility", "action", "resource_type", "result")
+    list_filter = ("action", "result")
+    search_fields = ("actor__username", "action", "resource_type")
     date_hierarchy = "created_at"
-
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        return False
+    list_select_related = ("actor", "facility")

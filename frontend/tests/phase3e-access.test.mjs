@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import ts from "typescript";
+
+const frontendRoot = new URL("../src/", import.meta.url);
+const accessUrl = new URL("features/auth/access.ts", frontendRoot);
+const workspaceUrl = new URL("app/workspaceAccess.ts", frontendRoot);
+const facilityContextUrl = new URL("features/auth/facilityContext.ts", frontendRoot);
+
+async function compile(source, replacements = []) {
+  let text = await readFile(source, "utf8");
+  for (const [from, to] of replacements) text = text.replace(from, to);
+  const compiled = ts.transpileModule(text, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+}
+
+async function loadAccess() {
+  return compile(accessUrl);
+}
+
+async function loadWorkspaceAccess() {
+  const access = await loadAccess();
+  globalThis.__phase3eAccess = access;
+  return compile(workspaceUrl, [
+    ['import { canAccessOwnPractitionerSetup, hasPermission, isModuleEnabled } from "../features/auth/access";', "const { canAccessOwnPractitionerSetup, hasPermission, isModuleEnabled } = globalThis.__phase3eAccess;"],
+    ['import { routes } from "./routePaths";', `const routes = ${JSON.stringify({
+      home: "/", patientRegister: "/patients/register", patientDirectory: "/patients", patientSearch: "/patients/search", appointments: "/appointments",
+      staff: "/administration/assignments", doctors: "/administration/doctors", myClinicalSetup: "/my-clinical-setup",
+      matrix: "/administration/rbac", modules: "/administration/modules", facilities: "/system/facilities", access: "/administration/access",
+    })};`],
+  ]);
+}
+
+function user({ permissions = [], modules = [], staff = null, roles = [], facility = null, is_superuser = false } = {}) {
+  return { username: "staff1", permissions, modules: modules.map((code) => ({ code, is_enabled: true })), staff, roles, facility, is_superuser };
+}
+
+test("limited registration and appointment access only shows routes users can open", async () => {
+  const { dashboardShortcuts, sidebarGroups } = await loadWorkspaceAccess();
+  const deskUser = user({ permissions: ["registration.read", "registration.write", "appointments.write"], modules: ["registration", "appointments"] });
+  const cards = dashboardShortcuts(deskUser);
+  assert.deepEqual(cards.map(({ to }) => to), ["/patients/register", "/patients"]);
+  const nav = sidebarGroups(deskUser).flatMap((group) => group.items.map(({ to }) => to));
+  assert.deepEqual(nav, ["/", "/patients/register", "/patients"]);
+
+  const readOnlyAppointments = user({ permissions: ["appointments.read"], modules: ["appointments"] });
+  assert.deepEqual(dashboardShortcuts(readOnlyAppointments).map(({ to }) => to), ["/appointments"]);
+  assert.deepEqual(sidebarGroups(readOnlyAppointments).flatMap((group) => group.items.map(({ to }) => to)), ["/", "/appointments"]);
+});
+
+test("disabled modules hide their cards and sidebar links even when grants remain", async () => {
+  const { dashboardShortcuts, sidebarGroups } = await loadWorkspaceAccess();
+  const account = user({ permissions: ["registration.read", "registration.write", "appointments.read"], modules: ["admin"] });
+  assert.deepEqual(dashboardShortcuts(account).map(({ to }) => to), []);
+  assert.deepEqual(sidebarGroups(account).flatMap((group) => group.items.map(({ to }) => to)), ["/", "/administration/access"]);
+});
+
+test("admin links distinguish read from write and do not imply permission inheritance", async () => {
+  const { dashboardShortcuts, sidebarGroups } = await loadWorkspaceAccess();
+  const writeOnly = user({ permissions: ["admin.write"], modules: ["admin"] });
+  const writeCards = dashboardShortcuts(writeOnly).map(({ to }) => to);
+  assert.deepEqual(writeCards, ["/administration/assignments", "/administration/doctors", "/administration/modules"]);
+  const writeNav = sidebarGroups(writeOnly).flatMap((group) => group.items.map(({ to }) => to));
+  assert.ok(writeNav.includes("/administration/assignments"));
+  assert.ok(writeNav.includes("/administration/modules"));
+  assert.ok(!writeNav.includes("/administration/rbac"));
+
+  const readOnly = user({ permissions: ["admin.read"], modules: ["admin"] });
+  const readLinks = dashboardShortcuts(readOnly).map(({ to }) => to);
+  assert.deepEqual(readLinks, ["/administration/rbac", "/administration/modules"]);
+  assert.ok(!sidebarGroups(readOnly).flatMap((group) => group.items).some(({ to }) => to === "/administration/assignments"));
+});
+
+test("clinical setup and system facility links use the available server context", async () => {
+  const { dashboardShortcuts, sidebarGroups } = await loadWorkspaceAccess();
+  const doctor = user({
+    staff: { staff_code: "DOC-1" }, facility: "A01", roles: [{ role: "Doctor", facility: "A01" }],
+    permissions: ["emr.write"], modules: ["appointments"],
+  });
+  assert.ok(dashboardShortcuts(doctor).some(({ to }) => to === "/my-clinical-setup"));
+  assert.ok(sidebarGroups(doctor).flatMap((group) => group.items).some(({ to }) => to === "/my-clinical-setup"));
+
+  const root = user({ is_superuser: true });
+  assert.deepEqual(dashboardShortcuts(root).map(({ to }) => to), ["/system/facilities"]);
+  assert.ok(sidebarGroups(root).flatMap((group) => group.items).some(({ to }) => to === "/system/facilities"));
+});
+
+test("facility context switch refreshes permissions and rolls back an invalid selection", async () => {
+  const { switchFacilityContext } = await compile(facilityContextUrl);
+  const root = { is_superuser: true, facility: "A01", permissions: ["admin.write"] };
+  const selected = { facility: "B02", permissions: ["appointments.read"], modules: [{ code: "appointments", is_enabled: true }] };
+  const calls = [];
+  const deps = {
+    requestedFacility: " b02 ", currentFacility: "A01", currentUser: root,
+    fetchProfile: async () => selected,
+    persistFacility: (value) => calls.push(["persist", value]),
+    setFacility: (value) => calls.push(["facility", value]),
+    setUser: (value) => calls.push(["user", value]),
+    setStatus: (value) => calls.push(["status", value]),
+  };
+  await switchFacilityContext(deps);
+  assert.ok(calls.some(([type, value]) => type === "user" && value === selected));
+  assert.ok(calls.some(([type, value]) => type === "persist" && value === "B02"));
+
+  const failedCalls = [];
+  await assert.rejects(switchFacilityContext({
+    ...deps,
+    requestedFacility: "C03",
+    fetchProfile: async () => { throw new Error("Facility access denied"); },
+    persistFacility: (value) => failedCalls.push(["persist", value]),
+    setFacility: (value) => failedCalls.push(["facility", value]),
+    setUser: (value) => failedCalls.push(["user", value]),
+    setStatus: (value) => failedCalls.push(["status", value]),
+  }), /Facility access denied/);
+  assert.ok(failedCalls.some(([type, value]) => type === "persist" && value === "A01"));
+  assert.ok(failedCalls.some(([type, value]) => type === "user" && value === root));
+
+  const mismatchedCalls = [];
+  await assert.rejects(switchFacilityContext({
+    ...deps,
+    requestedFacility: "C03",
+    fetchProfile: async () => ({ facility: "A01", permissions: ["admin.write"] }),
+    persistFacility: (value) => mismatchedCalls.push(["persist", value]),
+    setFacility: (value) => mismatchedCalls.push(["facility", value]),
+    setUser: (value) => mismatchedCalls.push(["user", value]),
+    setStatus: (value) => mismatchedCalls.push(["status", value]),
+  }), /did not authorize/);
+  assert.ok(mismatchedCalls.some(([type, value]) => type === "persist" && value === "A01"));
+});
+
+test("non-superusers cannot switch context and protected routes wait for auth", async () => {
+  const { switchFacilityContext } = await compile(facilityContextUrl);
+  await assert.rejects(switchFacilityContext({
+    requestedFacility: "B02", currentFacility: "A01", currentUser: { is_superuser: false },
+    fetchProfile: async () => { throw new Error("must not fetch"); }, persistFacility() {}, setFacility() {}, setUser() {}, setStatus() {},
+  }), /Only a system administrator/);
+
+  const guards = await readFile(new URL("app/RouteGuards.tsx", frontendRoot), "utf8");
+  const router = await readFile(new URL("app/router.tsx", frontendRoot), "utf8");
+  const authProvider = await readFile(new URL("features/auth/AuthProvider.tsx", frontendRoot), "utf8");
+  assert.match(guards, /status === "loading"/);
+  assert.match(guards, /Navigate to=\{routes\.login\}/);
+  assert.match(guards, /routes\.unauthorized/);
+  assert.match(authProvider, /profile\.facility\?\.toUpperCase\(\) !== selectedFacility\.toUpperCase\(\)/);
+  assert.match(authProvider, /facilitySwitchInFlight/);
+  assert.match(router, /path: routes\.notFound, element: <NotFoundPage \/>/);
+  assert.match(router, /PermissionRoute permission="registration\.read"/);
+  assert.match(router, /PermissionRoute permission="registration\.write"/);
+  assert.match(router, /PermissionRoute permission="admin\.read"/);
+  assert.match(router, /PermissionRoute permission="admin\.write"/);
+});
+
+test("action buttons use exact backend permissions for patient and appointment workflows", async () => {
+  const patientProfile = await readFile(new URL("features/patients/pages/PatientProfilePage.tsx", frontendRoot), "utf8");
+  const appointments = await readFile(new URL("features/scheduling/AppointmentManagementPage.tsx", frontendRoot), "utf8");
+  const administration = await readFile(new URL("features/administration/pages/AdministrationPage.tsx", frontendRoot), "utf8");
+  const adminHook = await readFile(new URL("features/administration/useAdministration.ts", frontendRoot), "utf8");
+  assert.match(patientProfile, /hasPermission\(user, "registration\.write"\)/);
+  assert.match(appointments, /hasPermission\(user, "appointments\.write"\)/);
+  assert.match(appointments, /hasPermission\(user, "emr\.write"\)/);
+  assert.match(administration, /hasPermission\(user, "admin\.write"\)/);
+  assert.match(administration, /hasPermission\(user, "admin\.read"\)/);
+  assert.match(adminHook, /await onAccessChanged\?\.\(\)/);
+});

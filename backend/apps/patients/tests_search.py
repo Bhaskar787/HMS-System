@@ -21,6 +21,7 @@ class PatientSearchApiTests(APITestCase):
     def setUp(self):
         sync_rbac()
         self.facility = Facility.objects.create(code="A01", name="Main", group_code="A01")
+        self.other_facility = Facility.objects.create(code="B02", name="Other", group_code="B02")
         self.front = self.make_user("front", "Front office")          # registration: write
         self.doctor = self.make_user("doctor", "Doctor")              # registration: read
         self.store = self.make_user("store", "Storekeeper / purchase")  # no registration access
@@ -56,14 +57,14 @@ class PatientSearchApiTests(APITestCase):
         return self.client.get(URL, {"q": q})
 
     def names(self, response):
-        return sorted(p["name"] for p in response.json())
+        return sorted(p["name"] for p in response.json()["results"])
 
     # --- finding patients ---
 
     def test_by_uhid(self):
         response = self.search(self.ram.uhid)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()[0]["id"], str(self.ram.id))     # the UUID booking needs
+        self.assertEqual(response.json()["results"][0]["id"], str(self.ram.id))     # the UUID booking needs
 
     def test_by_uhid_lower_case(self):
         self.assertEqual(self.names(self.search(self.ram.uhid.lower())), ["Ram Bahadur Thapa"])
@@ -76,29 +77,29 @@ class PatientSearchApiTests(APITestCase):
         self.assertEqual(self.names(self.search("RAM")), ["Ram Bahadur Thapa", "Ramesh Karki"])
 
     def test_name_needs_three_letters(self):
-        self.assertEqual(self.search("ra").json(), [])
+        self.assertEqual(self.search("ra").json()["results"], [])
 
     def test_result_fields(self):
-        result = self.search(self.ram.uhid).json()[0]
+        result = self.search(self.ram.uhid).json()["results"][0]
         self.assertEqual(set(result), {"id", "uhid", "name", "name_local", "sex", "dob", "status"})
 
     # --- privacy and safety rules ---
 
     def test_merged_record_never_returned(self):
         self.assertNotIn("Ram Old Record", self.names(self.search("ram")))
-        self.assertEqual(self.search(self.old.uhid).json(), [])
-        self.assertEqual(self.search("9800000044").json(), [])
+        self.assertEqual(self.search(self.old.uhid).json()["results"], [])
+        self.assertEqual(self.search("9800000044").json()["results"], [])
 
     def test_restricted_hidden_from_name_and_phone(self):
         self.assertNotIn("Ram Prasad Vip", self.names(self.search("ram")))
-        self.assertEqual(self.search("9800000033").json(), [])
+        self.assertEqual(self.search("9800000033").json()["results"], [])
 
-    def test_restricted_found_by_exact_uhid(self):
-        self.assertEqual(self.names(self.search(self.vip.uhid)), ["Ram Prasad Vip"])
+    def test_restricted_hidden_from_exact_uhid(self):
+        self.assertEqual(self.search(self.vip.uhid).json()["results"], [])
 
     def test_deceased_shown_with_status(self):
         result = self.search("sita").json()
-        self.assertEqual(result[0]["status"], "deceased")
+        self.assertEqual(result["results"][0]["status"], "deceased")
 
     # --- permissions and audit ---
 
@@ -116,5 +117,54 @@ class PatientSearchApiTests(APITestCase):
     def test_search_is_audited_without_the_search_text(self):
         self.search("ram bahadur")
         event = SecurityAuditEvent.objects.filter(action="patient.searched").latest("id")
-        self.assertEqual(event.metadata, {"by": "name", "results": 1})
+        self.assertEqual(event.metadata, {"by": "name", "results": 1, "page": 1})
         self.assertNotIn("ram", str(event.metadata).lower())
+
+    def test_exact_uhid_and_other_searches_are_facility_scoped(self):
+        foreign = Patient.objects.create(
+            uhid=format_uhid("B02", 1), registered_facility=self.other_facility,
+            name="Ram Foreign Patient", sex="M", dob=date(1990, 1, 1),
+        )
+        PatientContact.objects.create(patient=foreign, kind="mobile", value="9800000099", is_primary=True)
+        for query in (foreign.uhid, "Ram Foreign Patient", "9800000099"):
+            self.assertEqual(self.search(query).json()["results"], [], query)
+
+    def test_search_paginates_with_stable_order_and_total(self):
+        for number in range(20, 45):
+            self.make_patient(number, f"Patient Number {number:02}")
+        first = self.client.get(URL, {"q": "patient number", "page": 1, "page_size": 10}).json()
+        second = self.client.get(URL, {"q": "patient number", "page": 2, "page_size": 10}).json()
+        self.assertEqual(first["count"], 25)
+        self.assertEqual(first["page_size"], 10)
+        self.assertEqual(len(first["results"]), 10)
+        self.assertEqual(len(second["results"]), 10)
+        self.assertTrue(first["next"])
+        self.assertFalse({row["id"] for row in first["results"]} & {row["id"] for row in second["results"]})
+
+    def test_page_size_above_limit_is_rejected(self):
+        self.assertEqual(self.client.get(URL, {"q": "ram", "page_size": 101}).status_code, 400)
+
+    def test_patient_detail_update_and_immutable_uhid(self):
+        url = f"/api/v1/patients/{self.ram.pk}/"
+        detail = self.client.get(url)
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["uhid"], self.ram.uhid)
+        updated = self.client.patch(url, {"name": "Ram Updated"}, format="json")
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["name"], "Ram Updated")
+        self.assertEqual(self.client.patch(url, {"uhid": "A01-0000002-9"}, format="json").status_code, 400)
+        self.assertEqual(SecurityAuditEvent.objects.filter(action="patient.viewed").count(), 1)
+        self.assertEqual(SecurityAuditEvent.objects.filter(action="patient.updated").count(), 1)
+
+    def test_patient_detail_hides_foreign_restricted_and_merged_records(self):
+        foreign = Patient.objects.create(
+            uhid=format_uhid("B02", 2), registered_facility=self.other_facility,
+            name="Foreign Patient", sex="M", dob=date(1990, 1, 1),
+        )
+        for patient in (foreign, self.vip, self.old):
+            self.assertEqual(self.client.get(f"/api/v1/patients/{patient.pk}/").status_code, 404)
+
+    def test_patient_update_requires_write_permission(self):
+        self.client.force_authenticate(self.doctor)
+        response = self.client.patch(f"/api/v1/patients/{self.ram.pk}/", {"name": "Blocked"}, format="json")
+        self.assertEqual(response.status_code, 403)
