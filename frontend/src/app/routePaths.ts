@@ -1,5 +1,8 @@
 export const routes = {
   login: "/login",
+  portal: "/portal",
+  portalBooking: "/portal/book",
+  portalAppointments: "/portal/appointments",
   home: "/",
   modules: "/administration/modules",
   matrix: "/administration/rbac",

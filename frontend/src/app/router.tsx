@@ -15,6 +15,7 @@ import { AdminFeatureAccessRoute, AuthenticatedRoute, ModuleRoute, OwnPractition
 import { NotFoundPage, PasswordChangeRequiredPage, PasswordSetupPage, UnauthorizedPage } from "./Pages";
 import FacilityManagementPage from "../features/administration/pages/FacilityManagementPage";
 import { routes } from "./routePaths";
+import { PortalAppointmentsPage, PortalBookingPage, PortalGuard, PortalHomePage } from "../features/portal/PortalPages";
 
 const DashboardPage = lazy(() => import("./DashboardPage"));
 
@@ -22,12 +23,18 @@ function LoginRoute() {
   const { signIn, facility, updateFacility } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const location = useLocation();
+  const [audience, setAudience] = useState<"staff" | "patient">(() => (location.state as { audience?: string } | null)?.audience === "patient" ? "patient" : "staff");
   const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
   const navigate = useNavigate();
-  return <LoginPage facility={facility} externalError={error} onFacilityChange={updateFacility} onSubmit={async (username, password) => { try { await signIn(username, password, facility); navigate(from ?? routes.home, { replace: true }); } catch (reason) { setError(reason instanceof Error ? reason.message : "Login failed"); throw reason; } }} />;
+  return <LoginPage facility={facility} audience={audience} onAudienceChange={setAudience} externalError={error} onFacilityChange={updateFacility} onSubmit={async (username, password) => { try { await signIn(username, password, facility); navigate(from ?? routes.home, { replace: true }); } catch (reason) { setError(reason instanceof Error ? reason.message : "Login failed"); throw reason; } }} />;
 }
 
 export const router = createBrowserRouter([
+  { path: routes.portal, element: <PortalGuard />, children: [
+    { index: true, element: <PortalHomePage /> },
+    { path: "book", element: <PortalBookingPage /> },
+    { path: "appointments", element: <PortalAppointmentsPage /> },
+  ] },
   { path: routes.setupPassword, element: <PasswordSetupPage /> },
   { element: <PublicOnlyRoute />, children: [{ path: routes.login, element: <LoginRoute /> }] },
   { element: <AuthenticatedRoute />, children: [{ element: <AuthenticatedLayout />, children: [

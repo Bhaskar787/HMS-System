@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "apps.identity",
     "apps.patients",
     "apps.scheduling",
+    "apps.portal",
 ]
 
 MIDDLEWARE = [
@@ -108,6 +109,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "login": "10/min",
         "login_ip": "60/min",
+        "portal_auth": "20/min",       # patient register / link / login, per IP
     },
 }
 
@@ -129,3 +131,15 @@ CORS_ALLOW_HEADERS = (
     "x-facility-code",
     "x-department-code",
 )
+
+
+# Patient portal (apps.portal)
+PORTAL_FACILITY_CODE = env("PORTAL_FACILITY_CODE", default="A01")   # where online sign-ups are registered
+PORTAL_PRIVACY_NOTICE_VERSION = "2026-12"                               # version of the notice patients accept
+
+# Payment for online bookings. "demo" = a Pay button that confirms without real money
+# Anything else switches demo pay off. Real gateways
+# (eSewa, Khalti) come later. Off by default when DEBUG is off, so production never
+# gives free bookings by accident.
+PAYMENT_MODE = env("PAYMENT_MODE", default="demo" if DEBUG else "off")
+DEMO_CONSULTATION_FEE_NPR = "500.00"   

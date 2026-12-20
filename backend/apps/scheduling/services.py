@@ -185,7 +185,12 @@ def book(patient_id, slot_id, channel="counter", facility_id=None):
             raise Patient.DoesNotExist
     except Patient.DoesNotExist as error:
         raise BookingError("Patient not found.") from error
-
+    if patient.status == Patient.Status.DECEASED:
+        raise BookingError("This patient is recorded as deceased and cannot be booked.")
+    if patient.status == Patient.Status.MERGED:
+        raise BookingError("This record was merged into another patient; book the surviving record.")
+        
+        
     day = timezone.localtime(slot.start_at).date()
 
     # An old hold whose 10 minutes are over shouldn't block anyone
@@ -222,6 +227,8 @@ def confirm(appointment_id):
             raise BookingError(f"Cannot confirm an appointment that is '{appt.status}'.")
         expired = appt.hold_expires_at <= timezone.now()
         appt.status = Appointment.Status.EXPIRED if expired else Appointment.Status.BOOKED
+        if not expired:
+            appt.hold_expires_at = None      # paid: there is no deadline any more
         appt.save()
     # Raised after saving, so the 'expired' status is kept
     if expired:

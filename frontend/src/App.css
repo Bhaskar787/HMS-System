@@ -988,6 +988,40 @@ td.grant, .badge { color: #386ba9; }
 .auth-security-note > svg { color: #4473ae; stroke: #4473ae; }
 .auth-mobile-brand .auth-brand-mark { color: #315f9c; }
 
+/* Long patient account forms scroll inside the sign-in column. The left HMS panel stays in place. */
+.auth-panel-patient {
+  max-height: 100svh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+.portal-auth-embedded { width: 100%; }
+.portal-auth-embedded .auth-heading { margin-bottom: 18px; }
+.portal-auth-embedded .auth-heading p { line-height: 1.55; }
+.portal-form .auth-input-wrap select,
+.portal-form .auth-input-wrap input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: #293b53;
+  background: transparent;
+  font: inherit;
+  box-shadow: none;
+}
+.portal-form .auth-input-wrap select:focus,
+.portal-form .auth-input-wrap input[type="date"]:focus { outline: 0; box-shadow: none; }
+.portal-form .auth-input-wrap input[type="date"] { min-height: 44px; }
+.portal-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.portal-form-grid .auth-field { min-width: 0; }
+.portal-consent { display: grid !important; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 9px; color: #65758a; font-size: calc(10px * var(--hms-text-scale, 1)); font-weight: 450; line-height: 1.5; }
+.portal-consent input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: #285fa8; }
+.portal-footnote { margin: 13px 0 0; color: #7c899b; font-size: calc(10px * var(--hms-text-scale, 1)); line-height: 1.5; }
+.portal-inline-link { border: 0; padding: 0; color: #285fa8; background: transparent; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.portal-form .auth-error { margin: 0; }
+
 @media (max-width: 1100px) {
   .content-area { padding-right: 25px; padding-left: 25px; }
   .workspace-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
