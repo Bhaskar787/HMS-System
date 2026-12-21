@@ -11,11 +11,19 @@ GROUP_CODE_PATTERN = r"^[A-Z][0-9]{2}$"
 FISCAL_YEAR_PATTERN = r"^[0-9]{4}-[0-9]{2}$"
 
 
-class AuditedModel(models.Model):
-    """Abstract base: who created / changed a row, and when."""
+class TimeStampedModel(models.Model):
+    """Abstract base for records that need creation and update timestamps."""
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+
+class AuditedModel(TimeStampedModel):
+    """Abstract base: who created / changed a row, and when."""
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

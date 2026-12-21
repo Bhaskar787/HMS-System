@@ -1,0 +1,10 @@
+flowchart LR
+  Browser[React + TypeScript + Vite] -->|JSON + JWT + facility context| API[Django REST API]
+  API --> Core[core]
+  API --> Identity[identity]
+  API --> Patients[patients]
+  API --> Scheduling[scheduling]
+  Core --> DB[(PostgreSQL)]
+  Identity --> DB
+  Patients --> DB
+  Scheduling --> DB

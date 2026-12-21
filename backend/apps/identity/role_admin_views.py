@@ -81,6 +81,22 @@ ADMIN_READ = [require_module("admin"), require_permission("admin.read")]
 ADMIN_WRITE = [require_module("admin"), require_permission("admin.write")]
 
 
+def _security_event_metadata(event):
+    """Expose only the small set of non-sensitive details used by the audit UI."""
+    allowed_keys = {
+        "rbac.permissions.changed": ("role", "scope"),
+        "rbac.assignment.created": ("role", "department"),
+        "rbac.assignment.revoked": ("role", "department"),
+        "authorization.denied": ("method", "requirement"),
+    }.get(event.action, ())
+    safe = {}
+    for key in allowed_keys:
+        value = event.metadata.get(key)
+        if isinstance(value, str) and len(value) <= 120:
+            safe[key] = value
+    return safe
+
+
 @extend_schema(responses=StaffChoiceSerializer(many=True))
 @api_view(["GET"])
 @permission_classes(ADMIN_READ)
@@ -226,19 +242,27 @@ def list_role_permission_changes(request):
 @permission_classes(ADMIN_READ)
 def list_security_events(request):
     from apps.core.models import SecurityAuditEvent
+    from rest_framework.exceptions import PermissionDenied
 
     facility = facility_for_request(request)
+    # Never turn an unresolved or unauthorized facility into a query for global
+    # (facility=NULL) events.
+    if facility is None:
+        raise PermissionDenied("Select a facility you are authorized to access.")
     events = SecurityAuditEvent.objects.filter(facility=facility).select_related("actor")[:200]
     return Response([
         {
             "id": event.pk,
+            "facility": facility.code,
             "actor": event.actor.username if event.actor_id else None,
             "action": event.action,
             "resource_type": event.resource_type,
             "resource_id": event.resource_id,
             "result": event.result,
-            "remote_addr": event.remote_addr,
-            "metadata": event.metadata,
+            # Keep the legacy field nullable for response compatibility while
+            # withholding network addresses from this general admin listing.
+            "remote_addr": None,
+            "metadata": _security_event_metadata(event),
             "created_at": event.created_at,
         }
         for event in events

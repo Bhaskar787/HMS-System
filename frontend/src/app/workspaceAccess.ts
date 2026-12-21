@@ -1,0 +1,84 @@
+import { canAccessOwnPractitionerSetup, hasPermission, isModuleEnabled } from "../features/auth/access";
+import type { Me } from "../features/auth/api";
+import { routes } from "./routePaths";
+
+export type WorkspaceShortcut = {
+  title: string;
+  description: string;
+  to: string;
+  icon: "patients" | "search" | "calendar" | "settings" | "shield";
+  label: string;
+};
+
+export type NavigationItem = {
+  label: string;
+  to: string;
+  icon: "home" | "patients" | "search" | "calendar" | "shield" | "settings";
+  end?: boolean;
+};
+
+export type NavigationGroup = { title: string; items: NavigationItem[] };
+
+export function canAccessAdminFeatures(user: Me | null): boolean {
+  return isModuleEnabled(user, "admin")
+    && (hasPermission(user, "admin.read") || hasPermission(user, "admin.write"));
+}
+
+export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
+  if (!user) return [];
+  const shortcuts: WorkspaceShortcut[] = [];
+  const canReadRegistration = isModuleEnabled(user, "registration") && hasPermission(user, "registration.read");
+  const canWriteRegistration = canReadRegistration && hasPermission(user, "registration.write");
+
+  if (canWriteRegistration) shortcuts.push({ title: "Register a patient", description: "Create a patient record and receive a UHID.", to: routes.patientRegister, icon: "patients", label: "Patient access" });
+  if (canReadRegistration) shortcuts.push({ title: "Patient directory", description: "Browse and filter registered patient records.", to: routes.patientDirectory, icon: "search", label: "Patient access" });
+  if (isModuleEnabled(user, "appointments") && hasPermission(user, "appointments.read")) shortcuts.push({ title: "Appointments", description: "Review facility appointments and use the actions your access allows.", to: routes.appointments, icon: "calendar", label: "Scheduling" });
+
+  if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.write")) {
+    shortcuts.push({ title: "Open staff directory", description: "Find staff and manage their facility role assignments.", to: routes.staff, icon: "shield", label: "Administration" });
+    shortcuts.push({ title: "Doctor setup", description: "Complete practitioner registration and clinic schedules for this facility.", to: routes.doctors, icon: "calendar", label: "Clinical setup" });
+  } else if (canAccessOwnPractitionerSetup(user)) {
+    shortcuts.push({ title: "My practitioner setup", description: "Maintain your own professional registration and clinic schedule.", to: routes.myClinicalSetup, icon: "calendar", label: "Clinical setup" });
+  }
+
+  if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.read")) {
+    shortcuts.push({ title: "Roles and permissions", description: "Review role grants and the access configured for this facility.", to: routes.matrix, icon: "shield", label: "Administration" });
+  }
+  if (canAccessAdminFeatures(user)) {
+    shortcuts.push({ title: "Feature modules", description: "Review enabled modules and update them when your access allows.", to: routes.modules, icon: "settings", label: "Administration" });
+  }
+  if (user.is_superuser) shortcuts.push({ title: "Hospital facilities", description: "Manage facilities and choose the active system context.", to: routes.facilities, icon: "settings", label: "System" });
+  return shortcuts;
+}
+
+export function sidebarGroups(user: Me | null): NavigationGroup[] {
+  if (!user) return [];
+  const care: NavigationItem[] = [];
+  const canReadRegistration = isModuleEnabled(user, "registration") && hasPermission(user, "registration.read");
+  if (canReadRegistration && hasPermission(user, "registration.write")) care.push({ label: "Register patient", to: routes.patientRegister, icon: "patients" });
+  if (canReadRegistration) care.push({ label: "Patients", to: routes.patientDirectory, icon: "search" });
+  if (isModuleEnabled(user, "appointments") && hasPermission(user, "appointments.read")) care.push({ label: "Appointments", to: routes.appointments, icon: "calendar" });
+  if (canAccessOwnPractitionerSetup(user)) care.push({ label: "My practitioner setup", to: routes.myClinicalSetup, icon: "calendar" });
+
+  const administration: NavigationItem[] = [];
+  if (canAccessAdminFeatures(user)) {
+    administration.push({ label: "Feature modules", to: routes.modules, icon: "settings" });
+    administration.push({ label: "My access", to: routes.access, icon: "shield" });
+    if (hasPermission(user, "admin.read")) administration.push({ label: "Roles & permissions", to: routes.matrix, icon: "shield" });
+    if (hasPermission(user, "admin.write")) {
+      administration.push({ label: "Staff directory", to: routes.staff, icon: "patients" });
+      administration.push({ label: "Doctor setup", to: routes.doctors, icon: "calendar" });
+    }
+  } else if (isModuleEnabled(user, "admin")) {
+    // A staff member may view their own effective access, but not admin tools.
+    administration.push({ label: "My access", to: routes.access, icon: "shield" });
+  }
+
+  const groups: NavigationGroup[] = [
+    { title: "Workspace", items: [{ label: "Overview", to: routes.home, icon: "home", end: true }] },
+    ...(care.length ? [{ title: "Patient care", items: care }] : []),
+    ...(administration.length ? [{ title: "Administration", items: administration }] : []),
+    ...(user.is_superuser ? [{ title: "System", items: [{ label: "Hospital facilities", to: routes.facilities, icon: "settings" as const }] }] : []),
+  ];
+  return groups;
+}

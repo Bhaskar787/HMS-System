@@ -1,0 +1,159 @@
+from django.contrib.auth.models import Group
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from apps.core.models import Department, Facility, FacilityModule
+from apps.identity.models import PractitionerProfile, RoleAssignment, RolePermission, StaffProfile, User
+from apps.identity.rbac import sync_rbac
+from apps.scheduling.models import DoctorSchedule, Slot
+
+
+class ClinicalSetupApiTests(TestCase):
+    def setUp(self):
+        self.facility = Facility.objects.create(code="C03", name="City", group_code="A01")
+        self.department = Department.objects.create(
+            facility=self.facility, code="MED", name="Medicine", is_clinical=True,
+        )
+        sync_rbac()
+        self.admin = self._user("admin", "IT administrator", "ADM-1", None)
+        self.doctor = self._user("doctor", "Doctor", "DOC-1", self.department)
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+        self.client.defaults["HTTP_X_FACILITY_CODE"] = self.facility.code
+
+    def _user(self, username, role, staff_code, department):
+        user = User.objects.create_user(username=username, password="test")
+        StaffProfile.objects.create(
+            staff_code=staff_code, user=user, full_name=f"{username.title()} Person",
+            facility=self.facility, department=department, status=StaffProfile.Status.ACTIVE,
+        )
+        RoleAssignment.objects.create(
+            user=user, group=Group.objects.get(name=role), facility=self.facility,
+            department=department, valid_from=timezone.localdate(),
+        )
+        return user
+
+    def test_doctor_role_staff_are_listed_as_needing_clinical_setup(self):
+        response = self.client.get("/api/v1/clinical-setup/practitioners/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["staff_code"], "DOC-1")
+        self.assertEqual(response.data[0]["setup_state"], "registration_required")
+
+    def test_doctor_role_can_receive_practitioner_registration(self):
+        response = self.client.post("/api/v1/clinical-setup/practitioners/", {
+            "staff_code": "DOC-1", "council": "NMC", "registration_no": "NMC-TEST-1",
+            "specialty": "General medicine",
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["setup_state"], "schedule_required")
+        self.assertTrue(PractitionerProfile.objects.filter(staff__staff_code="DOC-1").exists())
+
+    def test_role_assignment_alone_does_not_create_a_practitioner(self):
+        self.assertFalse(PractitionerProfile.objects.filter(staff__user=self.doctor).exists())
+        self.assertEqual(self.client.get("/api/v1/clinical-setup/practitioners/").data[0]["practitioner_id"], None)
+
+    def test_schedule_setup_generates_future_slots_for_registered_doctor(self):
+        PractitionerProfile.objects.create(
+            staff=self.doctor.staff_profile, council="NMC", registration_no="NMC-TEST-2",
+            specialty="General medicine",
+        )
+        response = self.client.post("/api/v1/clinical-setup/schedules/", {
+            "staff_code": "DOC-1", "weekday": 1, "start_time": "09:00", "end_time": "10:00",
+            "slot_minutes": 30, "valid_from": timezone.localdate().isoformat(),
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertGreater(response.data["slots_created"], 0)
+        self.assertTrue(DoctorSchedule.objects.filter(practitioner__staff__staff_code="DOC-1").exists())
+        self.assertGreater(Slot.objects.filter(schedule__practitioner__staff__staff_code="DOC-1").count(), 0)
+
+    def test_schedule_requires_registration_first(self):
+        response = self.client.post("/api/v1/clinical-setup/schedules/", {
+            "staff_code": "DOC-1", "weekday": 1, "start_time": "09:00", "end_time": "10:00",
+            "slot_minutes": 30,
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("staff_code", response.data)
+
+    def test_doctor_can_view_only_their_own_setup(self):
+        self._user("other-doctor", "Doctor", "DOC-2", self.department)
+        self.client.force_authenticate(self.doctor)
+        response = self.client.get("/api/v1/clinical-setup/practitioners/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["staff_code"] for row in response.data], ["DOC-1"])
+        self.assertEqual(self.client.get("/api/v1/clinical-setup/schedules/").data, [])
+
+    def test_doctor_self_setup_requires_emr_write_grant(self):
+        RolePermission.objects.filter(
+            group__name="Doctor", permission__code="emr.write",
+        ).delete()
+        self.client.force_authenticate(self.doctor)
+        denied = self.client.get("/api/v1/clinical-setup/practitioners/?scope=self")
+        self.assertEqual(denied.status_code, 403)
+
+    def test_doctor_self_setup_requires_appointments_module_at_facility(self):
+        FacilityModule.objects.filter(facility=self.facility, module_id="appointments").update(is_enabled=False)
+        self.client.force_authenticate(self.doctor)
+        denied = self.client.get("/api/v1/clinical-setup/practitioners/?scope=self")
+        self.assertEqual(denied.status_code, 403)
+
+    def test_facility_admin_keeps_facility_wide_doctor_setup(self):
+        self._user("other-doctor", "Doctor", "DOC-2", self.department)
+        response = self.client.get("/api/v1/clinical-setup/practitioners/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({row["staff_code"] for row in response.data}, {"DOC-1", "DOC-2"})
+
+    def test_admin_with_doctor_role_can_choose_own_scope(self):
+        self.admin.staff_profile.department = self.department
+        self.admin.staff_profile.save(update_fields=["department", "updated_at"])
+        RoleAssignment.objects.create(
+            user=self.admin, group=Group.objects.get(name="Doctor"), facility=self.facility,
+            department=self.department, valid_from=timezone.localdate(),
+        )
+        self._user("other-doctor", "Doctor", "DOC-2", self.department)
+        response = self.client.get("/api/v1/clinical-setup/practitioners/?scope=self")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["staff_code"] for row in response.data], ["ADM-1"])
+
+    def test_superuser_keeps_full_administration_access(self):
+        root = User.objects.create_superuser("root", "root@example.test", "test")
+        self.client.force_authenticate(root)
+        response = self.client.get("/api/v1/clinical-setup/practitioners/")
+        self.assertEqual(response.status_code, 200)
+
+    def test_doctor_can_create_their_own_practitioner_profile_without_staff_code(self):
+        self.client.force_authenticate(self.doctor)
+        response = self.client.post("/api/v1/clinical-setup/practitioners/", {
+            "council": "NMC", "registration_no": "NMC-SELF-1", "specialty": "Medicine",
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["staff_code"], "DOC-1")
+        self.assertTrue(PractitionerProfile.objects.filter(staff=self.doctor.staff_profile).exists())
+
+    def test_doctor_cannot_set_up_another_staff_member(self):
+        other = self._user("other-doctor", "Doctor", "DOC-2", self.department)
+        self.client.force_authenticate(self.doctor)
+        response = self.client.post("/api/v1/clinical-setup/practitioners/", {
+            "staff_code": other.staff_profile.staff_code, "council": "NMC", "registration_no": "NMC-SELF-2",
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(PractitionerProfile.objects.filter(staff=other.staff_profile).exists())
+
+    def test_doctor_can_create_their_own_weekly_schedule(self):
+        PractitionerProfile.objects.create(
+            staff=self.doctor.staff_profile, council="NMC", registration_no="NMC-SELF-SCHEDULE",
+        )
+        self.client.force_authenticate(self.doctor)
+        response = self.client.post("/api/v1/clinical-setup/schedules/", {
+            "weekday": 1, "start_time": "09:00", "end_time": "10:00", "slot_minutes": 30,
+            "valid_from": timezone.localdate().isoformat(),
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["staff_code"], "DOC-1")
+        self.assertGreater(response.data["slots_created"], 0)
+
+    def test_non_doctor_without_admin_access_cannot_manage_clinical_setup(self):
+        nurse = self._user("nurse", "Nurse", "NUR-1", self.department)
+        self.client.force_authenticate(nurse)
+        self.assertEqual(self.client.get("/api/v1/clinical-setup/practitioners/").status_code, 403)

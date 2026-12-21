@@ -1,0 +1,14 @@
+flowchart LR
+  Staff[Staff + Doctor role] --> Practitioner[Practitioner registration]
+  Practitioner --> Schedule[Weekly sessions]
+  Schedule -->|generate_slots| Slots[Slot rows]
+  Slots --> Free[Facility-scoped availability]
+  Patient[Patient UUID] --> Booking[Transactional booking]
+  Free --> Booking
+  Booking --> Held[held]
+  Booking --> Booked[booked]
+  Held -->|confirm| Booked
+  Booked --> Checked[checked_in]
+  Checked --> Consult[in_consultation]
+  Consult --> Done[completed]
+  Booked --> Terminal[cancelled / no_show / rescheduled]

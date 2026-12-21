@@ -96,11 +96,11 @@ def register_patient(*, facility, data, registered_by):
         related_uhid = item.pop("related_uhid", None)
         related_patient = None
         if related_uhid:
-            related_patient = Patient.objects.filter(uhid=related_uhid).exclude(
-                status=Patient.Status.MERGED
-            ).first()
-            if related_patient is None or related_patient.registered_facility.group_code != facility.group_code:
-                raise DjangoValidationError({"relationships": "Related patient was not found in this facility group."})
+            related_patient = Patient.objects.filter(
+                uhid=related_uhid, registered_facility=facility, is_restricted=False,
+            ).exclude(status=Patient.Status.MERGED).first()
+            if related_patient is None:
+                raise DjangoValidationError({"relationships": "Related patient was not found at this facility."})
         relationship = PatientRelationship(patient=patient, related_patient=related_patient, **item)
         relationship.full_clean()
         relationship.save()

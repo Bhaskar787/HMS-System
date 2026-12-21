@@ -3,6 +3,8 @@ from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
+from apps.core.models import TimeStampedModel
+
 
 class Weekday(models.IntegerChoices):
     SUNDAY = 0, "Sunday"
@@ -14,7 +16,7 @@ class Weekday(models.IntegerChoices):
     SATURDAY = 6, "Saturday"
 
 
-class DoctorSchedule(models.Model):
+class DoctorSchedule(TimeStampedModel):
     facility = models.ForeignKey(
         "core.Facility", on_delete=models.PROTECT, related_name="doctor_schedules"
     )
@@ -32,8 +34,6 @@ class DoctorSchedule(models.Model):
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["practitioner_id", "weekday", "start_time"]
@@ -75,7 +75,7 @@ class DoctorSchedule(models.Model):
         return f"Doctor #{self.practitioner_id} {self.get_weekday_display()} {self.start_time:%H:%M}-{self.end_time:%H:%M}"
 
 
-class Slot(models.Model):
+class Slot(TimeStampedModel):
     schedule = models.ForeignKey(DoctorSchedule, on_delete=models.PROTECT, related_name="slots")
     facility = models.ForeignKey(
         "core.Facility", on_delete=models.PROTECT, related_name="schedule_slots"
@@ -89,8 +89,6 @@ class Slot(models.Model):
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
     is_blocked = models.BooleanField(default=False, help_text="Doctor on leave or session cancelled")
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["start_at"]
@@ -140,7 +138,7 @@ class Slot(models.Model):
         return f"Doctor #{self.practitioner_id} {timezone.localtime(self.start_at):%Y-%m-%d %H:%M}"
 
 
-class Appointment(models.Model):
+class Appointment(TimeStampedModel):
     class Status(models.TextChoices):
         HELD = "held", "Held (online, awaiting payment)"
         BOOKED = "booked", "Booked"
@@ -179,8 +177,6 @@ class Appointment(models.Model):
         "self", null=True, blank=True, on_delete=models.PROTECT, related_name="rescheduled_to",
         help_text="The earlier appointment this one replaced",
     )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["slot__start_at"]
