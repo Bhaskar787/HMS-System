@@ -861,5 +861,5 @@ class AppointmentApiTests(TestCase):
         Patient.objects.filter(pk=self.p1).update(status=Patient.Status.MERGED, merged_into_id=self.p2)
         response = self.book(self.p1, self.slots[0])
         self.assertEqual(response.status_code, 409)
-        self.assertIn("merged", response.json()["detail"])
+        self.assertEqual(response.json()["detail"], "Patient not found.")   # merged records are hidden
         

@@ -187,9 +187,7 @@ def book(patient_id, slot_id, channel="counter", facility_id=None):
         raise BookingError("Patient not found.") from error
     if patient.status == Patient.Status.DECEASED:
         raise BookingError("This patient is recorded as deceased and cannot be booked.")
-    if patient.status == Patient.Status.MERGED:
-        raise BookingError("This record was merged into another patient; book the surviving record.")
-        
+    
         
     day = timezone.localtime(slot.start_at).date()
 
