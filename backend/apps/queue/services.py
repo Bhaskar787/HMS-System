@@ -1,0 +1,153 @@
+import datetime as dt
+import secrets
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Max
+from django.utils import timezone
+
+from apps.patients.models import Patient
+from apps.patients.selectors import visible_patient_queryset
+from apps.scheduling import selectors as scheduling
+from apps.scheduling.services import weekday_of
+
+from .models import WalkInTicket
+
+LOOKAHEAD_DAYS = 7          # today or up to 7 days ahead
+LOCK_NAMESPACE = 7301       # first key of the Postgres lock; second key is the doctor's id
+
+
+class QueueError(Exception):
+    """A queue rule said no. The message is safe to show staff."""
+
+
+@dataclass
+class SessionOpening:
+    """One walk-in session on one date that can still take a ticket."""
+
+    schedule: object
+    day: dt.date
+    start_at: dt.datetime
+    end_at: dt.datetime
+    cutoff_at: dt.datetime
+    capacity: int
+    used: int                 # tickets that still take a place (all except cancelled)
+    next_token_number: int    # numbers are never reused, even after a cancel
+
+    @property
+    def tickets_left(self):
+        return self.capacity - self.used
+
+    def approx_time(self, now):
+        """Session start + tickets ahead x minutes per patient; never earlier than now."""
+        estimate = self.start_at + dt.timedelta(minutes=self.used * self.schedule.slot_minutes)
+        if now > estimate:
+            estimate = now.replace(second=0, microsecond=0) + dt.timedelta(minutes=1)
+        return estimate
+
+
+def _bounds(schedule, day):
+    tz = timezone.get_current_timezone()
+    start = dt.datetime.combine(day, schedule.start_time, tzinfo=tz)
+    end = dt.datetime.combine(day, schedule.end_time, tzinfo=tz)
+    return start, end
+
+
+def _runs_on(schedule, day):
+    return (
+        weekday_of(day) == schedule.weekday
+        and schedule.valid_from <= day
+        and (schedule.valid_to is None or day <= schedule.valid_to)
+    )
+
+
+def next_walk_in_session(practitioner_id, facility_id, now=None):
+    """The doctor's first walk-in session, from now up to 7 days ahead, that is
+    before its cut-off and not full. None if there is no such session."""
+    now = timezone.localtime(now or timezone.now())
+    today = now.date()
+    last_day = today + dt.timedelta(days=LOOKAHEAD_DAYS)
+    sessions = list(scheduling.walk_in_sessions(practitioner_id, facility_id, today, last_day))
+
+    for offset in range(LOOKAHEAD_DAYS + 1):
+        day = today + dt.timedelta(days=offset)
+        for schedule in sessions:                       # already in start-time order
+            if not _runs_on(schedule, day):
+                continue
+            start, end = _bounds(schedule, day)
+            cutoff_at = end - dt.timedelta(minutes=schedule.walk_in_cutoff_minutes)
+            if now >= cutoff_at:
+                continue                                # no new tickets near the end
+            tickets = WalkInTicket.objects.filter(schedule=schedule, session_date=day)
+            used = tickets.exclude(status=WalkInTicket.Status.CANCELLED).count()
+            if used >= schedule.walk_in_capacity:
+                continue                                
+            highest = tickets.aggregate(n=Max("token_number"))["n"] or 0
+            return SessionOpening(
+                schedule=schedule, day=day, start_at=start, end_at=end, cutoff_at=cutoff_at,
+                capacity=schedule.walk_in_capacity, used=used, next_token_number=highest + 1,
+            )
+    return None
+
+
+def _lock_doctor_tickets(practitioner_id):
+    """Only one desk at a time gives out this doctor's tickets (released at commit).
+    Like the slot lock in booking: a second desk waits here for a moment."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [LOCK_NAMESPACE, practitioner_id])
+
+
+def _new_public_code():
+    return secrets.token_urlsafe(9)                    # 12 characters, hard to guess
+
+
+@transaction.atomic
+def issue_ticket(patient_id, practitioner_id, facility, issued_by=None, priority_reason="",
+                 payment_reference="", now=None):
+    """Give a walk-in patient the next token in the doctor's next open walk-in session."""
+    now = timezone.localtime(now or timezone.now())
+
+    patient = visible_patient_queryset(facility).filter(pk=patient_id).first()
+    if patient is None:
+        raise QueueError("Patient not found.")
+    if patient.status == Patient.Status.DECEASED:
+        raise QueueError("This patient is recorded as deceased and cannot get a ticket.")
+    if priority_reason not in WalkInTicket.Priority.values:
+        raise QueueError("Unknown priority reason.")
+
+    _lock_doctor_tickets(practitioner_id)
+    opening = next_walk_in_session(practitioner_id, facility.pk, now=now)
+    if opening is None:
+        raise QueueError(
+            f"This doctor has no walk-in session with tickets left in the next {LOOKAHEAD_DAYS} days."
+        )
+
+    # one place per patient, per doctor, per day.
+    if WalkInTicket.objects.filter(
+        patient=patient, practitioner_id=practitioner_id, session_date=opening.day,
+        status__in=WalkInTicket.ACTIVE,
+    ).exists():
+        raise QueueError("Patient already has a walk-in ticket with this doctor on this day.")
+    if scheduling.has_active_appointment(patient.pk, practitioner_id, opening.day):
+        raise QueueError("Patient already has an appointment with this doctor on this day.")
+
+    same_day = opening.day == now.date()
+    schedule = opening.schedule
+    try:
+        with transaction.atomic():
+            return WalkInTicket.objects.create(
+                facility=schedule.facility, department=schedule.department,
+                practitioner=schedule.practitioner, schedule=schedule, patient=patient,
+                session_date=opening.day, session_start_at=opening.start_at, session_end_at=opening.end_at,
+                room=schedule.room, token_number=opening.next_token_number,
+                # Decision 11: same-day tickets are arrived at once; future-day ones check in later.
+                status=WalkInTicket.Status.WAITING if same_day else WalkInTicket.Status.ISSUED,
+                arrived_at=now if same_day else None,
+                priority_reason=priority_reason, approx_time=opening.approx_time(now),
+                fee_npr=Decimal(settings.WALK_IN_FEE_NPR), payment_reference=payment_reference,
+                public_code=_new_public_code(), created_by=issued_by,
+            )
+    except IntegrityError as error:                     # the database rules are the final guard
+        raise QueueError("Could not issue the ticket just now. Please try again.") from error

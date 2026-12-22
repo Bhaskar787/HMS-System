@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "apps.patients",
     "apps.scheduling",
     "apps.portal",
+    "apps.queue",
 ]
 
 MIDDLEWARE = [
@@ -143,3 +144,6 @@ PORTAL_PRIVACY_NOTICE_VERSION = "2026-12"                               # versio
 # gives free bookings by accident.
 PAYMENT_MODE = env("PAYMENT_MODE", default="demo" if DEBUG else "off")
 DEMO_CONSULTATION_FEE_NPR = "500.00"   
+
+# Walk-in tickets (apps.queue): fee paid at the counter until Billing exists.
+WALK_IN_FEE_NPR = env("WALK_IN_FEE_NPR", default="505.00")

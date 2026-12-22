@@ -205,6 +205,12 @@ def book(patient_id, slot_id, channel="counter", facility_id=None):
         appointment_date=day, status__in=Appointment.ACTIVE,
     ).exists():
         raise BookingError("Patient already has an appointment with this doctor on this day.")
+    
+    # One place per patient, per doctor, per day also counts walk-in tickets (asked
+    # through the queue module's selector, not its table, per ADR-001).
+    from apps.queue.selectors import has_active_walk_in_ticket
+    if has_active_walk_in_ticket(patient_id, slot.practitioner_id, day):
+            raise BookingError("Patient already has a walk-in ticket with this doctor on this day.")
 
         # 3. Save. The database rules are the final guard.
     try:

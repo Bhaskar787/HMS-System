@@ -37,3 +37,29 @@ def appointments_for_patient(patient_id):
 def appointment_for_patient(patient_id, appointment_id):
     """One appointment, only if it belongs to this patient; otherwise None."""
     return appointments_for_patient(patient_id).filter(pk=appointment_id).first()
+
+def walk_in_sessions(practitioner_id, facility_id, from_date, to_date):
+    """Active walk-in sessions of one active doctor at one facility that are valid
+    on at least one day between from_date and to_date (used by the queue module)."""
+    return (
+        DoctorSchedule.objects.filter(
+            practitioner_id=practitioner_id, facility_id=facility_id, is_active=True,
+            session_type=DoctorSchedule.SessionType.WALK_IN, valid_from__lte=to_date,
+            practitioner__staff__status=StaffProfile.Status.ACTIVE,
+        )
+        .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=from_date))
+        .filter(Q(practitioner__valid_until__isnull=True) | Q(practitioner__valid_until__gte=from_date))
+        .select_related("facility", "department", "practitioner__staff")
+        .order_by("start_time", "pk")
+    )
+
+
+def has_active_appointment(patient_id, practitioner_id, day):
+    """True if the patient has a live appointment with this doctor on this day.
+    A held booking whose 10 minutes are over does not count."""
+    live_hold = Q(status=Appointment.Status.HELD, hold_expires_at__gt=timezone.now())
+    return (
+        Appointment.objects.filter(patient_id=patient_id, practitioner_id=practitioner_id, appointment_date=day)
+        .filter(Q(status__in=[s for s in Appointment.ACTIVE if s != Appointment.Status.HELD]) | live_hold)
+        .exists()
+    )
