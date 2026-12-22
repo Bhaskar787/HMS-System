@@ -10,10 +10,11 @@ from .models import Appointment, DoctorSchedule
 
 
 def bookable_doctors(today=None):
-    """Active doctors who have an active schedule that is still valid today or later."""
+    """Active doctors who have an active appointment schedule still valid today or later
+    (walk-in-only doctors are not bookable online)."""
     today = today or timezone.localdate()
     with_schedule = (
-        DoctorSchedule.objects.filter(is_active=True)
+        DoctorSchedule.objects.filter(is_active=True, session_type=DoctorSchedule.SessionType.APPOINTMENT)
         .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=today))
         .values("practitioner_id")
     )

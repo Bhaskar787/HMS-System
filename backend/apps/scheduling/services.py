@@ -40,7 +40,9 @@ def generate_slots(from_date, to_date):
     ).order_by("practitioner_id", "weekday", "start_time", "pk")
     for schedule in schedules:
         validate_schedule_scope(schedule)
-        validate_no_overlapping_schedules(schedule, from_date, to_date)
+        validate_no_overlapping_schedules(schedule, from_date, to_date)   # all session types, so they never overlap
+        if schedule.is_walk_in:
+            continue                                  # walk-in sessions give out tokens, not slots
         day = max(from_date, schedule.valid_from)
         last = min(to_date, schedule.valid_to or to_date)
 
@@ -235,7 +237,7 @@ def confirm(appointment_id):
 
 
 def expire_holds():
-    """Expire every hold older than 10 minutes. Run every minute (cron job later)."""
+    """Expire every hold older than 10 minutes. Run every minute."""
     return _expire_stale_holds()
 
 
@@ -283,10 +285,11 @@ def complete(appointment_id):
     appt.save()
     return appt
 
-def free_slots(practitioner_id, day, facility_id=None):
-    """Slots that can still be booked for one doctor on one day (Nepal date):
-    not blocked, not already started, and not taken by a booked, checked-in
-    or still-running held appointment. An expired hold counts as free."""
+def free_slots(practitioner_id, day, facility_id=None, days=1):
+    """Slots that can still be booked for one doctor from one day (Nepal date)
+    for `days` days (default: just that day): not blocked, not already started,
+    and not taken by a booked, checked-in or still-running held appointment.
+    An expired hold counts as free."""
     tz = timezone.get_current_timezone()
     day_start = dt.datetime.combine(day, dt.time.min, tzinfo=tz)
     now = timezone.now()
@@ -297,7 +300,7 @@ def free_slots(practitioner_id, day, facility_id=None):
     slots = Slot.objects.filter(
             practitioner_id=practitioner_id,
             start_at__gte=max(day_start, now),
-            start_at__lt=day_start + dt.timedelta(days=1),
+            start_at__lt=day_start + dt.timedelta(days=days),
             is_blocked=False,
         )
     if facility_id is not None:

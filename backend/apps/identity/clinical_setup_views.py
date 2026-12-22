@@ -7,6 +7,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import BasePermission
@@ -43,6 +44,15 @@ class ScheduleSetupSerializer(serializers.Serializer):
     slot_minutes = serializers.IntegerField(min_value=5, max_value=240, default=30)
     valid_from = serializers.DateField(required=False, default=timezone.localdate)
     valid_to = serializers.DateField(required=False, allow_null=True, default=None)
+    session_type = serializers.ChoiceField(
+        choices=DoctorSchedule.SessionType.choices, default=DoctorSchedule.SessionType.APPOINTMENT,
+        help_text="appointment = timed slots; walk_in = token queue",
+    )
+    room = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+    walk_in_cutoff_minutes = serializers.IntegerField(
+        min_value=0, max_value=240, default=30,
+        help_text="Walk-in only: stop new tickets this many minutes before the session ends",
+    )
 
     def validate(self, attrs):
         if attrs["end_time"] <= attrs["start_time"]:
@@ -156,8 +166,10 @@ def _practitioner_data(staff):
         state = "registration_expired"
     elif not active_schedules:
         state = "schedule_required"
+    elif future_slots or schedules.filter(session_type=DoctorSchedule.SessionType.WALK_IN).exists():
+        state = "ready"                       # walk-in sessions use tokens, so they need no slots
     else:
-        state = "ready" if future_slots else "slots_pending"
+        state = "slots_pending"
     return {
         "staff_code": staff.staff_code,
         "full_name": staff.full_name,
@@ -199,6 +211,10 @@ def _schedule_data(schedule):
         "start_time": schedule.start_time.strftime("%H:%M"),
         "end_time": schedule.end_time.strftime("%H:%M"),
         "slot_minutes": schedule.slot_minutes,
+        "session_type": schedule.session_type,
+        "room": schedule.room,
+        "walk_in_cutoff_minutes": schedule.walk_in_cutoff_minutes if schedule.is_walk_in else None,
+        "walk_in_capacity": schedule.walk_in_capacity if schedule.is_walk_in else None,
         "valid_from": schedule.valid_from.isoformat(),
         "valid_to": schedule.valid_to.isoformat() if schedule.valid_to else None,
         "is_active": schedule.is_active,
@@ -208,6 +224,7 @@ def _schedule_data(schedule):
     }
 
 
+@extend_schema(methods=["POST"], request=PractitionerSetupSerializer)
 @api_view(["GET", "POST"])
 @permission_classes([ClinicalSetupAccess])
 def clinical_practitioners(request):
@@ -238,6 +255,7 @@ def clinical_practitioners(request):
     return Response(_practitioner_data(staff), status=status.HTTP_201_CREATED)
 
 
+@extend_schema(methods=["POST"], request=ScheduleSetupSerializer)
 @api_view(["GET", "POST"])
 @permission_classes([ClinicalSetupAccess])
 def clinical_schedules(request):
@@ -276,7 +294,11 @@ def clinical_schedules(request):
                 facility=facility, department=department, practitioner=profile,
                 weekday=data["weekday"], start_time=data["start_time"], end_time=data["end_time"],
                 slot_minutes=data["slot_minutes"], valid_from=data["valid_from"], valid_to=data["valid_to"],
-                defaults={"is_active": True},
+                session_type=data["session_type"],
+                defaults={
+                    "is_active": True, "room": data["room"],
+                    "walk_in_cutoff_minutes": data["walk_in_cutoff_minutes"],
+                },
             )
             if not schedule.is_active:
                 schedule.is_active = True
