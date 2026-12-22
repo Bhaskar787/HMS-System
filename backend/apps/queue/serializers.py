@@ -61,3 +61,66 @@ class WalkInTicketSerializer(serializers.ModelSerializer):
             "public_code", "arrived_at", "issued_by", "created_at",
         ]
         read_only_fields = fields
+        
+class CancelTicketSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=200)
+
+
+class TicketListQuerySerializer(serializers.Serializer):
+    date = serializers.DateField(required=False, help_text="Session date; default today")
+    practitioner_id = serializers.IntegerField(required=False, min_value=1)
+    status = serializers.ChoiceField(choices=WalkInTicket.Status.choices, required=False)
+    patient_q = serializers.CharField(required=False, allow_blank=True, help_text="Part of a name or UHID")
+
+
+def _local_hhmm(value):
+    from django.utils import timezone
+
+    return timezone.localtime(value).strftime("%H:%M")
+
+
+class TicketPrintSerializer(serializers.ModelSerializer):
+    """Exactly what the printed ticket shows. The frontend draws it,
+    prints it, and turns public_code into a QR code later."""
+
+    hospital = serializers.CharField(source="facility.name")
+    token = serializers.CharField()
+    doctor_name = serializers.CharField(source="practitioner.staff.full_name")
+    department_name = serializers.CharField(source="department.name")
+    session_time = serializers.SerializerMethodField()
+    approx_time = serializers.SerializerMethodField()
+    uhid = serializers.CharField(source="patient.uhid")
+    patient_name = serializers.CharField(source="patient.name")
+    priority = serializers.CharField(source="get_priority_reason_display")
+    payment = serializers.SerializerMethodField()
+    issued_at = serializers.SerializerMethodField()
+    note = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WalkInTicket
+        fields = [
+            "hospital", "token", "doctor_name", "department_name", "room", "session_date", "session_time",
+            "approx_time", "uhid", "patient_name", "priority", "fee_npr", "payment", "status",
+            "public_code", "issued_at", "note",
+        ]
+
+    def get_session_time(self, ticket):
+        return f"{_local_hhmm(ticket.session_start_at)} to {_local_hhmm(ticket.session_end_at)}"
+
+    def get_approx_time(self, ticket):
+        return _local_hhmm(ticket.approx_time)
+
+    def get_payment(self, ticket):
+        if ticket.payment_reference:
+            return f"Paid at counter (receipt {ticket.payment_reference})"
+        return "Pay at the counter"
+
+    def get_issued_at(self, ticket):
+        from django.utils import timezone
+
+        return timezone.localtime(ticket.created_at).strftime("%Y-%m-%d %H:%M")
+
+    def get_note(self, ticket):
+        if ticket.status == WalkInTicket.Status.ISSUED:
+            return "Please check in at the desk on the day of your visit. The time is approximate."
+        return "The time is approximate. Please wait for your token to be called."       

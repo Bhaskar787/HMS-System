@@ -142,7 +142,7 @@ def issue_ticket(patient_id, practitioner_id, facility, issued_by=None, priority
                 practitioner=schedule.practitioner, schedule=schedule, patient=patient,
                 session_date=opening.day, session_start_at=opening.start_at, session_end_at=opening.end_at,
                 room=schedule.room, token_number=opening.next_token_number,
-                # Decision 11: same-day tickets are arrived at once; future-day ones check in later.
+                # same-day tickets are arrived at once; future-day ones check in later.
                 status=WalkInTicket.Status.WAITING if same_day else WalkInTicket.Status.ISSUED,
                 arrived_at=now if same_day else None,
                 priority_reason=priority_reason, approx_time=opening.approx_time(now),
@@ -151,3 +151,57 @@ def issue_ticket(patient_id, practitioner_id, facility, issued_by=None, priority
             )
     except IntegrityError as error:                     # the database rules are the final guard
         raise QueueError("Could not issue the ticket just now. Please try again.") from error
+
+
+# --- desk actions ---
+
+def _locked(ticket_id):
+    """Lock the ticket row so two desks can't change it at the same moment."""
+    return WalkInTicket.objects.select_for_update().get(pk=ticket_id)
+
+
+@transaction.atomic
+def check_in(ticket_id, now=None):
+    """The patient has arrived: issued -> waiting, only on the ticket's day
+    and before its session ends. Same-day tickets are already waiting."""
+    now = timezone.localtime(now or timezone.now())
+    ticket = _locked(ticket_id)
+    if ticket.status == WalkInTicket.Status.WAITING:
+        raise QueueError("This ticket is already checked in.")
+    if ticket.status != WalkInTicket.Status.ISSUED:
+        raise QueueError(f"Cannot check in a ticket that is '{ticket.status}'.")
+    if ticket.session_date > now.date():
+        raise QueueError(f"This ticket is for {ticket.session_date}. Check in on that day.")
+    if now >= ticket.session_end_at:
+        raise QueueError("This walk-in session is over, so the ticket can no longer be checked in.")
+    ticket.status = WalkInTicket.Status.WAITING
+    ticket.arrived_at = now
+    ticket.save(update_fields=["status", "arrived_at"])
+    return ticket
+
+
+@transaction.atomic
+def cancel(ticket_id, reason, now=None):
+    """Cancel before the doctor calls the patient. The place opens up again,
+    but the token number is not given to anyone else."""
+    now = timezone.localtime(now or timezone.now())
+    ticket = _locked(ticket_id)
+    if ticket.status not in (WalkInTicket.Status.ISSUED, WalkInTicket.Status.WAITING):
+        raise QueueError(f"Cannot cancel a ticket that is '{ticket.status}'.")
+    ticket.status = WalkInTicket.Status.CANCELLED
+    ticket.cancelled_at = now
+    ticket.cancel_reason = reason
+    ticket.save(update_fields=["status", "cancelled_at", "cancel_reason"])
+    return ticket
+
+
+PRINTABLE = (WalkInTicket.Status.ISSUED, WalkInTicket.Status.WAITING)
+
+
+def ticket_for_print(ticket):
+    """Only a live ticket that is not yet with the doctor can be (re)printed."""
+    if ticket.status not in PRINTABLE:
+        raise QueueError(f"Cannot print a ticket that is '{ticket.status}'.")
+    return ticket  
+    
+    

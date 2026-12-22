@@ -1,30 +1,43 @@
-"""Walk-in queue API (desk side)."""
+"""Walk-in queue API (desk side). Views only translate HTTP to and from services.py."""
 
+from django.db.models import Q
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
-from rest_framework import status
+from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.identity.access import facility_for_request
+from apps.core.audit import record_security_event
+from apps.identity.access import department_for_request, facility_for_request
 from apps.identity.permissions import require_module, require_permission
+from apps.patients.selectors import visible_patient_queryset
 
 from . import services
+from .models import WalkInTicket
 from .serializers import (
+    CancelTicketSerializer,
     IssueTicketSerializer,
     NextSessionQuerySerializer,
     NextSessionSerializer,
+    TicketListQuerySerializer,
+    TicketPrintSerializer,
     WalkInTicketSerializer,
 )
 
 # The "queue" module must be on for the facility; Front office has queue.write,
 # doctors and nurses queue.read.
 CAN_READ = [require_module("queue"), require_permission("queue.read")]
-CAN_ISSUE = [require_module("queue"), require_permission("queue.write")]
+CAN_WRITE = [require_module("queue"), require_permission("queue.write")]
 
 
 def no_facility():
     return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
+
+
+def refused(error):
+    """A queue rule said no: 409 Conflict with the reason."""
+    return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
 
 
 class NextWalkInSessionView(APIView):
@@ -48,11 +61,59 @@ class NextWalkInSessionView(APIView):
         return Response(NextSessionSerializer(opening, context={"now": now}).data)
 
 
-class IssueWalkInTicketView(APIView):
-    permission_classes = CAN_ISSUE
+class WalkInTicketViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """Desk work on walk-in tickets: issue, day list, check in, cancel, print."""
+
+    serializer_class = WalkInTicketSerializer
+    pagination_class = None          # one doctor's day is a short list (capacity caps it)
+
+    def get_permissions(self):
+        rules = CAN_READ if self.action in ("list", "retrieve", "print_data") else CAN_WRITE
+        return [rule() for rule in rules]
+
+    def get_queryset(self):
+        facility = facility_for_request(self.request)
+        if facility is None:
+            return WalkInTicket.objects.none()
+        # Same privacy boundary as patient search: no restricted, merged or other-facility patients.
+        qs = WalkInTicket.objects.filter(
+            facility=facility, patient__in=visible_patient_queryset(facility)
+        ).select_related("facility", "department", "practitioner__staff", "patient", "created_by")
+        department = department_for_request(self.request)
+        if department is not None:
+            qs = qs.filter(department=department)
+        return qs
+
+    def filter_queryset(self, queryset):
+        if self.action != "list":
+            return queryset
+        query = TicketListQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        params = query.validated_data
+        queryset = queryset.filter(session_date=params.get("date") or timezone.localdate())
+        if params.get("practitioner_id"):
+            queryset = queryset.filter(practitioner_id=params["practitioner_id"])
+        if params.get("status"):
+            queryset = queryset.filter(status=params["status"])
+        text = (params.get("patient_q") or "").strip()
+        if text:
+            queryset = queryset.filter(Q(patient__name__icontains=text) | Q(patient__uhid__icontains=text))
+        return queryset.order_by("practitioner_id", "session_start_at", "token_number")
+
+    def _audit(self, ticket, what):
+        record_security_event(
+            request=self.request, actor=self.request.user, facility=ticket.facility,
+            action=f"walk_in.{what}", result="success", resource_type="walk_in_ticket",
+            resource_id=ticket.pk, metadata={"status": ticket.status, "token": ticket.token},
+        )
+
+    @extend_schema(parameters=[TicketListQuerySerializer], responses=WalkInTicketSerializer(many=True))
+    def list(self, request, *args, **kwargs):
+        """Tickets for one day (default today), optionally for one doctor, status or patient."""
+        return super().list(request, *args, **kwargs)
 
     @extend_schema(request=IssueTicketSerializer, responses={201: WalkInTicketSerializer})
-    def post(self, request):
+    def create(self, request):
         """Issue the next walk-in token for a patient (fee paid at the counter)."""
         body = IssueTicketSerializer(data=request.data)
         body.is_valid(raise_exception=True)
@@ -62,5 +123,40 @@ class IssueWalkInTicketView(APIView):
         try:
             ticket = services.issue_ticket(facility=facility, issued_by=request.user, **body.validated_data)
         except services.QueueError as error:
-            return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
+            return refused(error)
+        self._audit(ticket, "issued")
         return Response(WalkInTicketSerializer(ticket).data, status=status.HTTP_201_CREATED)
+
+    def _run(self, func, what, *args):
+        ticket = self.get_object()                     # 404 if not visible at this facility
+        try:
+            ticket = func(ticket.pk, *args)
+        except services.QueueError as error:
+            return refused(error)
+        self._audit(ticket, what)
+        return Response(WalkInTicketSerializer(ticket).data)
+
+    @extend_schema(request=None, responses=WalkInTicketSerializer)
+    @action(detail=True, methods=["post"], url_path="check-in")
+    def check_in(self, request, pk=None):
+        """Patient has arrived on the ticket's day (issued -> waiting)."""
+        return self._run(services.check_in, "checked_in")
+
+    @extend_schema(request=CancelTicketSerializer, responses=WalkInTicketSerializer)
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        """Cancel an issued or waiting ticket; its place opens up again."""
+        body = CancelTicketSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        return self._run(services.cancel, "cancelled", body.validated_data["reason"])
+
+    @extend_schema(request=None, responses=TicketPrintSerializer)
+    @action(detail=True, methods=["get"], url_path="print")
+    def print_data(self, request, pk=None):
+        """What the printed ticket shows. Only issued or waiting tickets can be printed."""
+        ticket = self.get_object()
+        try:
+            services.ticket_for_print(ticket)
+        except services.QueueError as error:
+            return refused(error)
+        return Response(TicketPrintSerializer(ticket).data)
