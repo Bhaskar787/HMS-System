@@ -1,3 +1,5 @@
+from drf_spectacular.utils import extend_schema
+from apps.core import schema_serializers as shapes
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from drf_spectacular.utils import extend_schema
@@ -17,6 +19,7 @@ from apps.core.models import District, LocalLevel, Province
 from . import selectors
 from .models import Patient
 from .serializers import (
+    PatientUpdateSerializer,
     PatientOutputSerializer,
     PatientDirectoryQuerySerializer,
     PatientDirectoryResultSerializer,
@@ -168,6 +171,7 @@ def search_patients(request):
     return _patient_query_response(request, facility)
 
 
+@extend_schema(responses=shapes.RegistrationOptions)
 @api_view(["GET"])
 @permission_classes([require_module("registration"), require_permission("registration.read")])
 def patient_registration_options(request):
@@ -184,6 +188,8 @@ def patient_registration_options(request):
     })
 
 
+@extend_schema(methods=["GET"], responses=PatientOutputSerializer)
+@extend_schema(methods=["PATCH"], request=PatientUpdateSerializer, responses=PatientOutputSerializer)
 @api_view(["GET", "PATCH"])
 @permission_classes([require_module("registration"), PatientReadWritePermission])
 def patient_detail(request, patient_id):

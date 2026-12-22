@@ -1,3 +1,4 @@
+from apps.core import schema_serializers as shapes
 from django.contrib.auth.models import Group
 from django.db import transaction
 from django.db.models import Q
@@ -12,6 +13,8 @@ from apps.core.models import Department
 from apps.core.audit import record_security_event
 
 from .access import facility_for_request
+from .delegation import management_scope, require_delegation, require_staff_management, is_system_admin
+from rest_framework.exceptions import PermissionDenied
 from .models import (
     ModulePermission,
     RoleAssignment,
@@ -21,7 +24,7 @@ from .models import (
     StaffProfile,
 )
 from .permissions import require_module, require_permission
-from .rbac_catalog import ROLES
+from .rbac_catalog import ROLES, all_permission_codes, permission_code
 
 
 class StaffChoiceSerializer(serializers.ModelSerializer):
@@ -102,7 +105,10 @@ def _security_event_metadata(event):
 @permission_classes(ADMIN_READ)
 def list_staff(request):
     facility = facility_for_request(request)
+    scope = management_scope(request, "admin.read")
     rows = StaffProfile.objects.filter(facility=facility, status=StaffProfile.Status.ACTIVE, user__isnull=False)
+    if scope.department:
+        rows = rows.filter(department=scope.department)
     return Response(StaffChoiceSerializer(rows.select_related("department", "user"), many=True).data)
 
 
@@ -116,6 +122,9 @@ def list_role_assignments(request):
         .select_related("user", "user__staff_profile", "group", "facility", "department")
         .order_by("user__staff_profile__full_name", "group__name", "valid_from")
     )
+    scope = management_scope(request, "admin.read")
+    if scope.department:
+        rows = rows.filter(department=scope.department, user__staff_profile__department=scope.department)
     return Response(AssignmentSerializer(rows, many=True).data)
 
 
@@ -127,6 +136,7 @@ def create_role_assignment(request):
     payload = AssignmentInputSerializer(data=request.data)
     payload.is_valid(raise_exception=True)
     data = payload.validated_data
+    scope = management_scope(request)
     with transaction.atomic():
         staff = get_object_or_404(
             StaffProfile.objects.select_for_update(of=("self",)).select_related("user"),
@@ -141,6 +151,8 @@ def create_role_assignment(request):
                 raise serializers.ValidationError({
                     "department": "Staff can only receive a department assignment for their active department."
                 })
+        require_staff_management(request, scope, staff)
+        require_delegation(request, scope, data["role"], department)
         group = get_object_or_404(Group, name=data["role"])
         # A facility-wide assignment overlaps any department assignment for the
         # same role. A department assignment overlaps its own and facility-wide
@@ -184,6 +196,7 @@ def create_role_assignment(request):
     return Response(AssignmentSerializer(row).data, status=status.HTTP_201_CREATED)
 
 
+@extend_schema(request=None, responses={204: None})
 @api_view(["DELETE"])
 @permission_classes(ADMIN_WRITE)
 def revoke_role_assignment(request, assignment_id):
@@ -193,6 +206,10 @@ def revoke_role_assignment(request, assignment_id):
             RoleAssignment.objects.select_for_update(),
             pk=assignment_id, facility=facility, revoked_at__isnull=True,
         )
+        scope = management_scope(request)
+        staff = get_object_or_404(StaffProfile.objects.select_related("user"), user_id=row.user_id, facility=facility)
+        require_staff_management(request, scope, staff)
+        require_delegation(request, scope, row.group.name, row.department)
         row.revoked_at = timezone.now()
         row.revoked_by = request.user
         row.save(update_fields=["revoked_at", "revoked_by", "updated_at", "updated_by"])
@@ -209,21 +226,27 @@ def revoke_role_assignment(request, assignment_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@extend_schema(responses=shapes.RoleName(many=True))
 @api_view(["GET"])
 @permission_classes(ADMIN_READ)
 def list_roles(request):
     return Response([{"name": name} for name in ROLES])
 
 
+@extend_schema(responses={"200": {"type": "array", "items": {"type": "string"}}})
 @api_view(["GET"])
 @permission_classes(ADMIN_READ)
 def list_permission_codes(request):
-    return Response(list(ModulePermission.objects.order_by("code").values_list("code", flat=True)))
+    catalog = {permission_code(module, action) for module, action in all_permission_codes()}
+    return Response(sorted(catalog))
 
 
+@extend_schema(responses=shapes.RoleChange(many=True))
 @api_view(["GET"])
 @permission_classes(ADMIN_READ)
 def list_role_permission_changes(request):
+    if not is_system_admin(request.user):
+        raise PermissionDenied("Global permission history requires a system administrator.")
     changes = RolePermissionChange.objects.select_related("group", "changed_by")[:200]
     return Response([
         {
@@ -238,6 +261,7 @@ def list_role_permission_changes(request):
     ])
 
 
+@extend_schema(responses=shapes.SecurityEvent(many=True))
 @api_view(["GET"])
 @permission_classes(ADMIN_READ)
 def list_security_events(request):
@@ -249,6 +273,9 @@ def list_security_events(request):
     # (facility=NULL) events.
     if facility is None:
         raise PermissionDenied("Select a facility you are authorized to access.")
+    scope = management_scope(request, "admin.read")
+    if scope.department:
+        raise PermissionDenied("Facility security history requires facility-wide access.")
     events = SecurityAuditEvent.objects.filter(facility=facility).select_related("actor")[:200]
     return Response([
         {
@@ -274,7 +301,10 @@ def list_security_events(request):
 @permission_classes(ADMIN_READ)
 def list_departments(request):
     facility = facility_for_request(request)
+    scope = management_scope(request, "admin.read")
     rows = Department.objects.filter(facility=facility, is_active=True)
+    if scope.department:
+        rows = rows.filter(pk=scope.department.pk)
     return Response(DepartmentChoiceSerializer(rows, many=True).data)
 
 
@@ -282,6 +312,8 @@ def list_departments(request):
 @api_view(["PUT"])
 @permission_classes(ADMIN_WRITE)
 def set_role_permissions(request, role_name):
+    if not is_system_admin(request.user):
+        raise PermissionDenied("Global role definitions require a system administrator.")
     if role_name not in ROLES:
         return Response({"detail": "Unknown predefined role."}, status=status.HTTP_404_NOT_FOUND)
     payload = PermissionSetSerializer(data=request.data)
@@ -290,7 +322,8 @@ def set_role_permissions(request, role_name):
     if len(codes) != len(set(codes)):
         raise serializers.ValidationError({"permissions": "Permission codes must be unique."})
     permissions = list(ModulePermission.objects.filter(code__in=codes).select_related("module"))
-    found = {permission.code for permission in permissions}
+    catalog = {permission_code(module, action) for module, action in all_permission_codes()}
+    found = {permission.code for permission in permissions} & catalog
     if found != set(codes):
         raise serializers.ValidationError({"permissions": {"unknown": sorted(set(codes) - found)}})
     group = get_object_or_404(Group, name=role_name)

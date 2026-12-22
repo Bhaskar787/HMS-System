@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from .admin_security import FacilityScopedReadOnlyAdmin
+from apps.identity.access import user_has_permission
 from .models import (
     Department,
     District,
@@ -113,3 +114,16 @@ class SecurityAuditEventAdmin(FacilityScopedReadOnlyAdmin):
     search_fields = ("actor__username", "action", "resource_type")
     date_hierarchy = "created_at"
     list_select_related = ("actor", "facility")
+
+    def authorized_scope(self, request):
+        scope = super().authorized_scope(request)
+        if scope is None:
+            return None
+        facility, _department = scope
+        # Audit rows have no department key. Do not expose facility-wide
+        # records to department-only grants or pretend to filter by department.
+        if request.headers.get("X-Department-Code") or request.GET.get("department"):
+            return None
+        if not user_has_permission(request.user, "admin.read", facility=facility, department=None):
+            return None
+        return scope

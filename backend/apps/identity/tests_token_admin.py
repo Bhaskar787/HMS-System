@@ -6,7 +6,9 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import User
+from .models import User, StaffProfile
+from .sessions import issue_tokens
+from apps.core.models import Facility
 
 
 class SimpleJWTAdminSecurityTests(TestCase):
@@ -25,7 +27,9 @@ class SimpleJWTAdminSecurityTests(TestCase):
         self.staff_admin.user_permissions.add(*permissions)
 
     def issue_refresh(self):
-        token = RefreshToken.for_user(self.user)
+        facility, _ = Facility.objects.get_or_create(code="A01", defaults={"name": "Main", "group_code": "A01"})
+        StaffProfile.objects.get_or_create(user=self.user, defaults={"staff_code": "TOKEN-1", "full_name": "Token owner", "facility": facility})
+        token = issue_tokens(self.user, "staff")
         outstanding = OutstandingToken.objects.get(jti=token["jti"])
         return token, outstanding
 
@@ -71,7 +75,7 @@ class SimpleJWTAdminSecurityTests(TestCase):
         self.assertEqual(response.status_code, 403)
         outstanding.refresh_from_db()
         self.assertEqual(outstanding.token, original_value)
-        self.assertEqual(str(token), original_value)
+        self.assertEqual(OutstandingToken.objects.get(pk=outstanding.pk).jti, token["jti"])
 
     def test_outstanding_token_individual_and_bulk_deletion_are_blocked(self):
         self.grant_permissions(
@@ -102,7 +106,7 @@ class SimpleJWTAdminSecurityTests(TestCase):
         self.assertEqual(bulk_delete.status_code, 200)
         self.assertTrue(OutstandingToken.objects.filter(pk=outstanding.pk).exists())
         outstanding.refresh_from_db()
-        self.assertEqual(outstanding.token, str(token))
+        self.assertEqual(outstanding.jti, token["jti"])
 
     def test_blacklisted_token_cannot_be_deleted_directly_or_in_bulk(self):
         self.grant_permissions(

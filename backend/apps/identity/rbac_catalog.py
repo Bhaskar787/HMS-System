@@ -171,7 +171,13 @@ ROLE_MATRIX = {
     },
 }
 
-ACTIONS = ("read", "write", "approve")
+# These grants are independent of clinical record and desk booking permissions.
+EXTRA_ROLE_PERMISSIONS = {
+    "Doctor": {"appointments.manage_own_setup"},
+}
+EXTRA_PERMISSION_PAIRS = {("appointments", "manage_own_setup"), ("portal", "recover_account")}
+
+ACTIONS = ("read", "write", "approve", "manage_own_setup", "recover_account")
 ACTION_RANK = {"read": 1, "write": 2, "approve": 3}
 
 
@@ -189,7 +195,7 @@ def permission_code(module: str, action: str) -> str:
 
 
 def permissions_for_role(role: str) -> set[str]:
-    granted = set()
+    granted = set(EXTRA_ROLE_PERMISSIONS.get(role, set()))
     for module, action in ROLE_MATRIX.get(role, {}).items():
         for implied in implied_actions(action):
             granted.add(permission_code(module, implied))
@@ -198,7 +204,7 @@ def permissions_for_role(role: str) -> set[str]:
 
 def all_permission_codes() -> list[tuple[str, str]]:
     """(module, action) pairs that appear in the matrix after implying read."""
-    pairs = set()
+    pairs = set(EXTRA_PERMISSION_PAIRS)
     for grants in ROLE_MATRIX.values():
         for module, action in grants.items():
             for implied in implied_actions(action):

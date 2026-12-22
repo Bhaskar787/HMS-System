@@ -79,5 +79,5 @@ export const fetchPatientDirectory = (filters: PatientDirectoryFilters = {}) => 
 
 export const fetchPatientRegistrationOptions = () => api<RegistrationOptions>("/api/v1/patients/registration-options/");
 export const fetchPatient = (id: string) => api<PatientDetail>(`/api/v1/patients/${encodeURIComponent(id)}/`);
-export const updatePatient = (id: string, data: Partial<Pick<PatientRegistrationPayload, "name" | "name_local" | "sex" | "dob" | "dob_is_estimated" | "category">>) =>
+export const updatePatient = (id: string, data: Partial<Pick<PatientRegistrationPayload, "name" | "name_local" | "sex" | "dob_is_estimated" | "category">> & { dob?: string | null }) =>
   api<PatientDetail>(`/api/v1/patients/${encodeURIComponent(id)}/`, { method: "PATCH", body: JSON.stringify(data) });

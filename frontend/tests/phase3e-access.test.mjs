@@ -25,10 +25,10 @@ async function loadWorkspaceAccess() {
   const access = await loadAccess();
   globalThis.__phase3eAccess = access;
   return compile(workspaceUrl, [
-    ['import { canAccessOwnPractitionerSetup, hasPermission, isModuleEnabled } from "../features/auth/access";', "const { canAccessOwnPractitionerSetup, hasPermission, isModuleEnabled } = globalThis.__phase3eAccess;"],
+    ['import { canAccessOwnPractitionerSetup, canViewOwnClinicSessions, hasPermission, isModuleEnabled } from "../features/auth/access";', "const { canAccessOwnPractitionerSetup, canViewOwnClinicSessions, hasPermission, isModuleEnabled } = globalThis.__phase3eAccess;"],
     ['import { routes } from "./routePaths";', `const routes = ${JSON.stringify({
       home: "/", patientRegister: "/patients/register", patientDirectory: "/patients", patientSearch: "/patients/search", appointments: "/appointments",
-      staff: "/administration/assignments", doctors: "/administration/doctors", myClinicalSetup: "/my-clinical-setup",
+      staff: "/administration/assignments", doctors: "/administration/doctors", myClinicalSetup: "/my-clinical-setup", myClinicSessions: "/my-clinic-sessions",
       matrix: "/administration/rbac", modules: "/administration/modules", facilities: "/system/facilities", access: "/administration/access",
     })};`],
   ]);
@@ -44,11 +44,11 @@ test("limited registration and appointment access only shows routes users can op
   const cards = dashboardShortcuts(deskUser);
   assert.deepEqual(cards.map(({ to }) => to), ["/patients/register", "/patients"]);
   const nav = sidebarGroups(deskUser).flatMap((group) => group.items.map(({ to }) => to));
-  assert.deepEqual(nav, ["/", "/patients/register", "/patients"]);
+  assert.deepEqual(nav, ["/", "/administration/access", "/patients/register", "/patients"]);
 
   const readOnlyAppointments = user({ permissions: ["appointments.read"], modules: ["appointments"] });
   assert.deepEqual(dashboardShortcuts(readOnlyAppointments).map(({ to }) => to), ["/appointments"]);
-  assert.deepEqual(sidebarGroups(readOnlyAppointments).flatMap((group) => group.items.map(({ to }) => to)), ["/", "/appointments"]);
+  assert.deepEqual(sidebarGroups(readOnlyAppointments).flatMap((group) => group.items.map(({ to }) => to)), ["/", "/administration/access", "/appointments"]);
 });
 
 test("disabled modules hide their cards and sidebar links even when grants remain", async () => {
@@ -56,6 +56,17 @@ test("disabled modules hide their cards and sidebar links even when grants remai
   const account = user({ permissions: ["registration.read", "registration.write", "appointments.read"], modules: ["admin"] });
   assert.deepEqual(dashboardShortcuts(account).map(({ to }) => to), []);
   assert.deepEqual(sidebarGroups(account).flatMap((group) => group.items.map(({ to }) => to)), ["/", "/administration/access"]);
+});
+
+test("My access is available to every authenticated staff member", async () => {
+  const { sidebarGroups } = await loadWorkspaceAccess();
+  const staffAdmin = user({ permissions: ["admin.read", "admin.write"], modules: ["admin"] });
+  const root = { ...staffAdmin, is_superuser: true };
+  const links = (account) => sidebarGroups(account).flatMap((group) => group.items.map(({ to }) => to));
+  assert.ok(links(staffAdmin).includes("/administration/access"));
+  assert.ok(links(root).includes("/administration/access"));
+  const router = await readFile(new URL("../src/app/router.tsx", import.meta.url), "utf8");
+  assert.match(router, /path: routes\.access, element: <AdministrationPage/);
 });
 
 test("admin links distinguish read from write and do not imply permission inheritance", async () => {
@@ -77,11 +88,15 @@ test("admin links distinguish read from write and do not imply permission inheri
 test("clinical setup and system facility links use the available server context", async () => {
   const { dashboardShortcuts, sidebarGroups } = await loadWorkspaceAccess();
   const doctor = user({
-    staff: { staff_code: "DOC-1" }, facility: "A01", roles: [{ role: "Doctor", facility: "A01" }],
-    permissions: ["emr.write"], modules: ["appointments"],
+    staff: { staff_code: "DOC-1", facility: "A01" }, facility: "A01", roles: [{ role: "Doctor", facility: "A01" }],
+    permissions: ["appointments.manage_own_setup"], modules: ["appointments"],
   });
   assert.ok(dashboardShortcuts(doctor).some(({ to }) => to === "/my-clinical-setup"));
   assert.ok(sidebarGroups(doctor).flatMap((group) => group.items).some(({ to }) => to === "/my-clinical-setup"));
+  const viewer = { ...doctor, permissions: ["appointments.read"] };
+  const viewerLinks = sidebarGroups(viewer).flatMap((group) => group.items.map(({ to }) => to));
+  assert.ok(viewerLinks.includes("/my-clinic-sessions"));
+  assert.ok(!viewerLinks.includes("/my-clinical-setup"));
 
   const root = user({ is_superuser: true });
   assert.deepEqual(dashboardShortcuts(root).map(({ to }) => to), ["/system/facilities"]);
@@ -164,4 +179,14 @@ test("action buttons use exact backend permissions for patient and appointment w
   assert.match(administration, /hasPermission\(user, "admin\.write"\)/);
   assert.match(administration, /hasPermission\(user, "admin\.read"\)/);
   assert.match(adminHook, /await onAccessChanged\?\.\(\)/);
+});
+
+test("global role editing and delegation controls follow server authority", async () => {
+  const page = await readFile(new URL("features/administration/pages/AdministrationPage.tsx", frontendRoot), "utf8");
+  const staff = await readFile(new URL("features/administration/components/StaffAccountManagement.tsx", frontendRoot), "utf8");
+  assert.match(page, /<RBACMatrix admin=\{admin\} canAdmin=\{user\.is_superuser\}/);
+  assert.match(page, /globalHistory=\{user\.is_superuser\}/);
+  assert.match(staff, /administration\?\.delegatable_roles/);
+  assert.match(staff, /allowedRoles\.includes\(item\.name\)/);
+  assert.match(staff, /currentStaff\.can_manage/);
 });

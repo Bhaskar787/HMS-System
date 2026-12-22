@@ -83,15 +83,17 @@ def granted_permission_codes(user, *, facility=None, department=None) -> set[str
             staff.status != StaffProfile.Status.ACTIVE or not staff.facility.is_active
         ):
             return set()
-        from .models import ModulePermission
+        from .rbac_catalog import all_permission_codes, permission_code
 
-        return set(ModulePermission.objects.values_list("code", flat=True))
+        return {permission_code(module, action) for module, action in all_permission_codes()}
     group_ids = list(_scoped_assignments(user, facility, department).values_list("group_id", flat=True))
     if not group_ids:
         return set()
+    from .rbac_catalog import all_permission_codes, permission_code
+    catalog = {permission_code(module, action) for module, action in all_permission_codes()}
     return set(
         RolePermission.objects.filter(group_id__in=group_ids).values_list("permission__code", flat=True)
-    )
+    ) & catalog
 
 
 def effective_permission_codes(user, *, facility=None, department=None) -> set[str]:

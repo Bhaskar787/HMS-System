@@ -11,7 +11,7 @@ async function loadAccess() {
 }
 
 test("access checks use backend permission codes and enabled module flags", async () => {
-  const { hasPermission, isModuleEnabled, canAccessOwnPractitionerSetup } = await loadAccess();
+  const { hasPermission, isModuleEnabled, canAccessOwnPractitionerSetup, canViewOwnClinicSessions } = await loadAccess();
   const user = { permissions: ["registration.read"], modules: [{ code: "registration", is_enabled: true }, { code: "scheduling", is_enabled: false }] };
   assert.equal(hasPermission(user, "registration.read"), true);
   assert.equal(hasPermission(user, "registration.write"), false);
@@ -21,15 +21,20 @@ test("access checks use backend permission codes and enabled module flags", asyn
   assert.equal(isModuleEnabled(null, "registration"), false);
 
   const doctor = {
-    staff: { staff_code: "DOC-1" }, facility: "A01",
+    staff: { staff_code: "DOC-1", facility: "A01" }, facility: "A01",
     roles: [{ role: "Doctor", facility: "A01" }],
-    permissions: ["emr.write"],
+    permissions: ["appointments.manage_own_setup"],
     modules: [{ code: "appointments", is_enabled: true }],
   };
   assert.equal(canAccessOwnPractitionerSetup(doctor), true);
-  assert.equal(canAccessOwnPractitionerSetup({ ...doctor, permissions: ["emr.read"] }), false);
+  assert.equal(canAccessOwnPractitionerSetup({ ...doctor, permissions: ["emr.write"] }), false);
   assert.equal(canAccessOwnPractitionerSetup({ ...doctor, modules: [{ code: "appointments", is_enabled: false }] }), false);
   assert.equal(canAccessOwnPractitionerSetup({ ...doctor, roles: [{ role: "Nurse", facility: "A01" }] }), false);
   assert.equal(canAccessOwnPractitionerSetup({ ...doctor, roles: [{ role: "Doctor", facility: "B02" }] }), false);
   assert.equal(canAccessOwnPractitionerSetup(null), false);
+  const viewer = { ...doctor, permissions: ["appointments.read"] };
+  assert.equal(canViewOwnClinicSessions(viewer), true);
+  assert.equal(canAccessOwnPractitionerSetup(viewer), false);
+  assert.equal(canViewOwnClinicSessions({ ...viewer, roles: [{ role: "Doctor", facility: "A01", department: "OTHER" }] }), false);
+  assert.equal(canViewOwnClinicSessions({ ...viewer, modules: [] }), false);
 });

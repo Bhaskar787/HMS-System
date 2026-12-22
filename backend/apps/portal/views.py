@@ -1,168 +1,171 @@
 """Patient portal API"""
 
 from django.conf import settings
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes, authentication_classes
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework import serializers
 
 from apps.core.audit import record_security_event
+from apps.core.models import Facility
 from apps.scheduling import selectors as scheduling_selectors
 from apps.scheduling import services as scheduling
-from apps.scheduling.serializers import FreeSlotQuerySerializer, SlotSerializer
+from apps.scheduling.scope import patient_scope
+from apps.scheduling.serializers import SlotSerializer
 
-from . import services
-from .permissions import IsPatientAccount, account_for
+from .access import portal_capabilities, portal_facility, validate_portal_selection
+from .permissions import IsPatientAccount, PortalAppointmentsEnabled, account_for
+from .throttling import PortalCapabilityThrottle, PortalPatientThrottle, PortalPatientIPThrottle, PortalAvailabilityThrottle, PortalBookingThrottle, PortalCancelThrottle
 from .serializers import (
-    PatientLinkSerializer,
     PortalAppointmentSerializer,
     PortalBookSerializer,
     PortalCancelSerializer,
     PortalDoctorSerializer,
     PortalPaidSerializer,
-    PatientLoginSerializer,
     PatientMeSerializer,
-    PatientRegisterSerializer,
-    PatientTokensSerializer,
+    PortalFreeSlotRangeQuerySerializer,
 )
-from .throttling import PortalAuthThrottle
-
-
-def _refused(error):
-    return Response({"detail": str(error)}, status=error.status)
 
 
 def _audit(request, action, result, account=None):
-    # Never the phone, email, name or UHID: only what happened and which account.
-    record_security_event(
-        request=request,
-        actor=account.user if account else None,
-        action=action,
-        result=result,
-        resource_type="patient_account",
-        resource_id=account.pk if account else "",
+    record_security_event(request=request, actor=account.user if account else None,
+        action=action, result=result, resource_type="patient_account", resource_id=account.pk if account else "")
+
+
+def _audit_appointment(request, account, action, result, appointment=None, previous=None):
+    record_security_event(request=request, actor=account.user,
+        facility=account.patient.registered_facility, action=f"appointment.{action}", result=result,
+        resource_type="appointment", resource_id=appointment.pk if appointment else "",
+        metadata={"source": "portal", "from": previous, "to": appointment.status if appointment else None})
+
+
+@extend_schema(responses=inline_serializer(name="PortalCapabilities", fields={
+    key: serializers.BooleanField() for key in (
+        "portal_available", "registration_available", "appointments_available",
+        "online_confirmation_available", "booking_available",
     )
-
-
-def _tokens_response(account, tokens, code=status.HTTP_200_OK):
-    return Response({**tokens, "account": PatientMeSerializer(account).data}, status=code)
-
-
-@extend_schema(request=PatientRegisterSerializer, responses={201: PatientTokensSerializer})
-@api_view(["POST"])
+}))
+@api_view(["GET"])
+@authentication_classes([])
 @permission_classes([AllowAny])
-@throttle_classes([PortalAuthThrottle])
-def register(request):
-    """New patient: creates the patient record (UHID) and the online login, then logs in."""
-    data = PatientRegisterSerializer(data=request.data)
-    data.is_valid(raise_exception=True)
-    fields = {k: v for k, v in data.validated_data.items() if k != "consent"}
-    try:
-        account = services.register_account(**fields)
-    except services.PortalError as error:
-        _audit(request, "portal.registered", "denied")
-        return _refused(error)
-    _audit(request, "portal.registered", "success", account)
-    _, tokens = services.log_in(login=account.phone or account.email, password=fields["password"])
-    return _tokens_response(account, tokens, status.HTTP_201_CREATED)
-
-
-@extend_schema(request=PatientLinkSerializer, responses={201: PatientTokensSerializer})
-@api_view(["POST"])
-@permission_classes([AllowAny])
-@throttle_classes([PortalAuthThrottle])
-def link(request):
-    """Already registered at the hospital: UHID + phone/email on the record → online login."""
-    data = PatientLinkSerializer(data=request.data)
-    data.is_valid(raise_exception=True)
-    v = data.validated_data
-    try:
-        account = services.link_account(uhid=v["uhid"], login=v["login"], password=v["password"])
-    except services.PortalError as error:
-        _audit(request, "portal.linked", "denied")
-        return _refused(error)
-    _audit(request, "portal.linked", "success", account)
-    _, tokens = services.log_in(login=v["login"], password=v["password"])
-    return _tokens_response(account, tokens, status.HTTP_201_CREATED)
-
-
-@extend_schema(request=PatientLoginSerializer, responses=PatientTokensSerializer)
-@api_view(["POST"])
-@permission_classes([AllowAny])
-@throttle_classes([PortalAuthThrottle])
-def login(request):
-    """Phone or email + password → tokens. Refresh with /api/v1/auth/refresh/."""
-    data = PatientLoginSerializer(data=request.data)
-    data.is_valid(raise_exception=True)
-    try:
-        account, tokens = services.log_in(**data.validated_data)
-    except services.PortalError as error:
-        _audit(request, "portal.login", "failure")
-        return _refused(error)
-    _audit(request, "portal.login", "success", account)
-    return _tokens_response(account, tokens)
+@throttle_classes([PortalCapabilityThrottle])
+def capabilities(request):
+    validate_portal_selection(request)
+    response = Response(portal_capabilities())
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @extend_schema(responses=PatientMeSerializer)
 @api_view(["GET"])
 @permission_classes([IsPatientAccount])
+@throttle_classes([PortalPatientThrottle, PortalPatientIPThrottle])
 def me(request):
     """The logged-in patient's own details."""
-    return Response(PatientMeSerializer(account_for(request)).data)
+    account = account_for(request)
+    _audit(request, "patient.portal_profile_viewed", "success", account)
+    return Response(PatientMeSerializer(account).data)
 
 
 # ---------------------------------------------------------------------------
 # Choose doctor and book: The patient always comes from the login.
 # ---------------------------------------------------------------------------
 
+def enforce_operation_throttle(throttle_class, request, view):
+    from rest_framework.exceptions import Throttled
+    throttle = throttle_class()
+    if not throttle.allow_request(request, view):
+        raise Throttled(wait=throttle.wait())
+
+
 def _my_appointment_or_404(request, appointment_id):
-    appt = scheduling_selectors.appointment_for_patient(account_for(request).patient_id, appointment_id)
+    account = account_for(request)
+    facility = portal_facility()
+    appt = scheduling_selectors.appointment_for_patient(account.patient_id, appointment_id)
+    if appt and appt.slot.facility_id != facility.pk:
+        appt = None
     if appt is None:
         # Another patient's appointment looks exactly like one that doesn't exist.
+        _audit_appointment(request, account, "access", "failure")
         return None, Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
     return appt, None
 
 
 @extend_schema(responses=PortalDoctorSerializer(many=True))
 @api_view(["GET"])
-@permission_classes([IsPatientAccount])
+@throttle_classes([PortalPatientThrottle, PortalPatientIPThrottle, PortalAvailabilityThrottle])
+@permission_classes([IsPatientAccount, PortalAppointmentsEnabled])
 def doctors(request):
     """Doctors the patient can book (they have a current schedule)."""
-    return Response(PortalDoctorSerializer(scheduling_selectors.bookable_doctors(), many=True).data)
+    facility = portal_facility("appointments")
+    return Response(PortalDoctorSerializer(
+        scheduling_selectors.bookable_doctors(facility_id=facility.pk), many=True,
+    ).data)
 
 
-@extend_schema(parameters=[FreeSlotQuerySerializer], responses=SlotSerializer(many=True))
+@extend_schema(parameters=[PortalFreeSlotRangeQuerySerializer], responses=SlotSerializer(many=True))
 @api_view(["GET"])
-@permission_classes([IsPatientAccount])
+@throttle_classes([PortalPatientThrottle, PortalPatientIPThrottle, PortalAvailabilityThrottle])
+@permission_classes([IsPatientAccount, PortalAppointmentsEnabled])
 def free_slots(request):
-    """Free slots for one doctor on one day (?practitioner_id=1&date=2026-12-20)."""
-    query = FreeSlotQuerySerializer(data=request.query_params)
+    """Next 14 days of free slots (?practitioner_id=1&date_from=2026-12-20&days=14)."""
+    query = PortalFreeSlotRangeQuerySerializer(data=request.query_params)
     query.is_valid(raise_exception=True)
-    slots = scheduling.free_slots(query.validated_data["practitioner_id"], query.validated_data["date"])
+    facility = portal_facility("appointments")
+    slots = scheduling.free_slots_range(
+        query.validated_data["practitioner_id"], query.validated_data["date_from"],
+        days=query.validated_data["days"], facility_id=facility.pk,
+    )
     return Response(SlotSerializer(slots, many=True).data)
 
 
-@extend_schema(
-    methods=["GET"], responses=PortalAppointmentSerializer(many=True),
-)
+@extend_schema(methods=["GET"], operation_id="portal_appointment_list", responses=inline_serializer(
+    name="PortalAppointmentPage",
+    fields={
+        "count": serializers.IntegerField(),
+        "next": serializers.URLField(allow_null=True),
+        "previous": serializers.URLField(allow_null=True),
+        "results": PortalAppointmentSerializer(many=True),
+    },
+))
 @extend_schema(
     methods=["POST"], request=PortalBookSerializer, responses={201: PortalAppointmentSerializer},
+    parameters=[OpenApiParameter("Idempotency-Key", OpenApiTypes.STR, OpenApiParameter.HEADER,
+                                 description="Optional unique key for retrying the same booking.")],
 )
 @api_view(["GET", "POST"])
 @permission_classes([IsPatientAccount])
+@throttle_classes([PortalPatientThrottle, PortalPatientIPThrottle])
 def my_appointments(request):
     """GET: my appointments. POST {"slot_id": 37}: book it for me, held 10 minutes until paid."""
     account = account_for(request)
     if request.method == "GET":
-        mine = scheduling_selectors.appointments_for_patient(account.patient_id)
-        return Response(PortalAppointmentSerializer(mine, many=True).data)
+        mine = scheduling_selectors.appointments_for_patient(account.patient_id).filter(slot__facility=portal_facility())
+        from apps.scheduling.pagination import AppointmentPagination
+        paginator = AppointmentPagination()
+        page = paginator.paginate_queryset(mine, request)
+        record_security_event(request=request, actor=account.user, facility=account.patient.registered_facility,
+            action="appointment.history_viewed", result="success", resource_type="appointment",
+            resource_id="history", metadata={"page": paginator.page.number, "results": len(page)})
+        return paginator.get_paginated_response(PortalAppointmentSerializer(page, many=True).data)
 
+    portal_facility("appointments")
+    enforce_operation_throttle(PortalBookingThrottle, request, my_appointments)
     data = PortalBookSerializer(data=request.data)
     data.is_valid(raise_exception=True)
     try:
-        appt = scheduling.book(account.patient_id, data.validated_data["slot_id"], channel="online")
+        from apps.scheduling.booking_intents import book_with_key
+        appt = book_with_key({"patient_id": account.patient_id, "slot_id": data.validated_data["slot_id"], "channel": "online"},
+                             scope=patient_scope(account, request), key=request.headers.get("Idempotency-Key"))
+    except PermissionDenied:
+        _audit_appointment(request, account, "book", "failure")
+        raise
     except scheduling.BookingError as error:
+        _audit_appointment(request, account, "book", "failure")
         return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
     appt = scheduling_selectors.appointment_for_patient(account.patient_id, appt.pk)
     return Response(PortalAppointmentSerializer(appt).data, status=status.HTTP_201_CREATED)
@@ -171,26 +174,37 @@ def my_appointments(request):
 @extend_schema(responses=PortalAppointmentSerializer)
 @api_view(["GET"])
 @permission_classes([IsPatientAccount])
+@throttle_classes([PortalPatientThrottle, PortalPatientIPThrottle])
 def my_appointment(request, appointment_id):
     """One of my appointments (404 if it isn't mine)."""
     appt, not_found = _my_appointment_or_404(request, appointment_id)
-    return not_found or Response(PortalAppointmentSerializer(appt).data)
+    if not_found:
+        return not_found
+    _audit_appointment(request, account_for(request), "viewed", "success", appt)
+    return Response(PortalAppointmentSerializer(appt).data)
 
 
 @extend_schema(request=PortalCancelSerializer, responses=PortalAppointmentSerializer)
 @api_view(["POST"])
 @permission_classes([IsPatientAccount])
+@throttle_classes([PortalPatientThrottle, PortalPatientIPThrottle])
 def cancel_my_appointment(request, appointment_id):
     """Cancel my held or booked appointment; the slot becomes free again."""
+    enforce_operation_throttle(PortalCancelThrottle, request, cancel_my_appointment)
     appt, not_found = _my_appointment_or_404(request, appointment_id)
     if not_found:
         return not_found
     data = PortalCancelSerializer(data=request.data)
     data.is_valid(raise_exception=True)
     reason = data.validated_data.get("reason") or "Cancelled by the patient online"
+    account = account_for(request)
     try:
-        scheduling.cancel(appt.pk, reason)
+        cancelled = scheduling.cancel(appt.pk, reason, scope=patient_scope(account, request))
+    except PermissionDenied:
+        _audit_appointment(request, account, "cancel", "failure", appt)
+        raise
     except scheduling.BookingError as error:
+        _audit_appointment(request, account, "cancel", "failure", appt)
         return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
     appt = scheduling_selectors.appointment_for_patient(account_for(request).patient_id, appt.pk)
     return Response(PortalAppointmentSerializer(appt).data)
@@ -203,13 +217,16 @@ def cancel_my_appointment(request, appointment_id):
 @extend_schema(request=None, responses=PortalPaidSerializer)
 @api_view(["POST"])
 @permission_classes([IsPatientAccount])
+@throttle_classes([PortalPatientThrottle, PortalPatientIPThrottle])
 def pay_my_appointment(request, appointment_id):
     """Pay for my held appointment. Demo mode: no money moves, the booking is confirmed.
     409 if it is not held or the 10 minutes are over; 503 if demo pay is switched off."""
+    enforce_operation_throttle(PortalBookingThrottle, request, pay_my_appointment)
+    portal_facility("appointments")
     appt, not_found = _my_appointment_or_404(request, appointment_id)
     if not_found:
         return not_found
-    if settings.PAYMENT_MODE != "demo":
+    if not scheduling.demo_confirmation_enabled():
         return Response({"detail": "Online payment is not available yet."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
     if appt.status != "held":
         return Response(
@@ -217,10 +234,9 @@ def pay_my_appointment(request, appointment_id):
             status=status.HTTP_409_CONFLICT,
         )
     try:
-        scheduling.confirm(appt.pk)          # same rule as the desk: refused once the hold has expired
+        scheduling.confirm(appt.pk, scope=patient_scope(account_for(request), request), demo=True)
     except scheduling.BookingError as error:
-        _audit(request, "portal.paid", "denied", account_for(request))
+        _audit(request, "portal.paid", "failure", account_for(request))
         return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
-    _audit(request, "portal.paid", "success", account_for(request))
     appt = scheduling_selectors.appointment_for_patient(account_for(request).patient_id, appt.pk)
     return Response(PortalPaidSerializer(appt).data)

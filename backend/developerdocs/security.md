@@ -2,7 +2,7 @@
 
 ## Authentication
 
-The API uses SimpleJWT 5.5.1 with the custom `AuditJWTAuthentication`. Current settings configure 15-minute access tokens, 1-day refresh tokens, refresh rotation and blacklisting of rotated tokens. Login is `/api/v1/auth/login/`; `/refresh/` rotates/refreshes; `/logout/` blacklists the submitted refresh token; `/me/` returns authenticated identity and access context. New staff use time-limited setup links and set their own password. `must_change_password` gates normal application access when required.
+The API uses SimpleJWT 5.5.1 with the custom `AuditJWTAuthentication`. Current settings configure 15-minute access tokens, 1-day refresh tokens, refresh rotation and blacklisting of rotated tokens. Login is `/api/v1/auth/login/`; `/refresh/` rotates/refreshes; `/logout/` blacklists the submitted refresh token; `/me/` returns authenticated identity and access context. New staff exchange an eight-digit invitation code for short-lived setup authorization and set their own password. `must_change_password` gates normal application access when required.
 
 Frontend tokens are held in tab-scoped `sessionStorage` by the current client. This is more transient than local storage, but still accessible to same-origin JavaScript; protect against XSS and consider an HttpOnly-cookie design only as a separately coordinated API/security change.
 
@@ -13,10 +13,12 @@ Role assignments combine role, facility, optional department and effective dates
 | Role examples | Current relevant grants (catalog defaults) | Notes |
 |---|---|---|
 | Front office | registration.write, appointments.write | Desk registration and booking; backend facility scope still applies |
-| Doctor | registration.read, appointments.read, emr.write | Consultation transitions require own registered practitioner profile |
+| Doctor | registration.read, appointments.read, appointments.manage_own_setup, emr.write | Own setup requires an active Doctor assignment; consultation transitions require the doctor’s own practitioner profile |
 | Nurse | registration.read, appointments.read, nursing.write | Further modules are catalog grants, not proof their workflows exist |
 | Hospital administrator | admin.write, hr.write, registration.read, appointments.read | No blanket bypass of facility filters |
 | IT administrator | admin.write | No clinical/financial grants by default |
+
+The independent `appointments.manage_own_setup` grant allows an active Doctor to manage their own practitioner registration and weekly clinic hours. Removing it blocks self-setup immediately. Facility-wide setup remains governed by `admin.write` and the Admin module. Role edits apply to all holders of that role. Run `python manage.py sync_rbac` after deploying new catalog permissions. Customized roles retain their saved grants and can be updated in Roles & permissions.
 
 The role matrix is seeded in `identity/rbac_catalog.py`; actual live grants can be customized and must be checked through the RBAC API/database. This table is a concise catalog summary, not an exhaustive live permission export.
 
@@ -31,3 +33,42 @@ Core `SecurityAuditEvent` and identity `RolePermissionChange` are append-only. S
 ## Deployment safeguards and gaps
 
 Use environment variables for secrets, keep `.env` out of version control, rotate leaked credentials and use distinct production keys. Configure allowed hosts, HTTPS, secure cookies if used, CORS origins and database credentials per environment. Django uses the `Asia/Kathmandu` timezone and local CORS origins on port 5173. The inspected local configuration has no separate worker/scheduler deployment. Run security tests on the production database engine; SQLite test behavior does not establish PostgreSQL lock/constraint correctness. See [known limitations](known-limitations.md).
+
+## Phase B3A administration and delegation
+
+Global role definitions apply across facilities. Only active system superusers may edit them or read global permission-change history. Changes are recorded in the append-only role history and security audit.
+
+| Actor | Staff and role administration |
+| --- | --- |
+| System superuser | Manage privileged and ordinary roles in the selected facility and edit global role definitions. |
+| Facility administrator | Manage ordinary staff and delegatable roles within the authorized facility. Cannot manage system superusers, privileged accounts, or their own account through administration endpoints. |
+| Department administrator | Manage ordinary staff and delegatable roles within the granted department only. Cannot grant facility-wide access or manage accounts with authority outside that department. |
+| Ordinary staff | View their own effective access and use their authorized modules. |
+
+Hospital administrator and IT administrator roles are reserved for system superusers. A customized role is also reserved if it includes administrative permissions or grants beyond its predefined catalog. Delegation checks examine stored grants, including permissions in currently disabled modules, so enabling a module later cannot elevate a delegated role. Accounts with Django permissions are protected from ordinary administrators.
+
+Facility module changes, department creation and facility security history require facility-wide authority. Department scope is derived from active assignments and the selected department. Staff account, role and clinical setup operations validate target scope. Doctor self-setup retains its separate permission and ownership checks.
+
+Synchronization reconciles uncustomized roles to the current default matrix and leaves explicitly customized roles unchanged. Retired permission records are retained for review but are excluded from effective permissions and the editable catalog.
+
+## Phase B3B authentication lifecycle
+
+SimpleJWT access and refresh tokens carry an account audience and session version. Each authenticated API request and refresh checks the current version, active account relationship and audience. Staff and patient accounts cannot use each other's API context. Password changes, account status transitions, staff status changes, logout and authorized administrative revocation invalidate all sessions for that user. Refresh rotation and blacklisting remain enabled. Logout therefore signs out other sessions as well.
+
+An account with `must_change_password` cannot access normal application
+features. Invitation exchange issues a short-lived setup authorization without
+a staff JWT. Password setup consumes the authorization and revokes previous
+sessions. The current client requests a new staff session after setup and opens
+the role-aware workspace. Authorized reset uses a one-hour email link.
+Replacement credentials invalidate earlier ones. See
+[staff onboarding](staff-onboarding-email.md) for policy and delivery details.
+
+Deploy the authentication lifecycle and staff email migrations before starting
+the updated API. Existing JWTs without required claims require sign-in again.
+Direct SQL and bulk updates can bypass model hooks. Use authorized services
+for account changes and session revocation. Configure shared throttling and
+HTTPS before deployment.
+
+## Phase B3C patient authentication
+
+See [Patient portal mobile verification](patient-portal-otp.md) for OTP controls, explicit assisted-recovery permissions, migration consequences and SMS deployment requirements.

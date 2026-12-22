@@ -1,3 +1,4 @@
+import type { Page } from "../../shared/api/pagination";
 import { api } from "../../shared/api/client";
 
 export type FreeSlot = {
@@ -30,6 +31,10 @@ export type Appointment = {
   cancel_reason: string;
   rescheduled_from: number | null;
   created_at: string;
+  can_treat?: boolean;
+  can_check_in: boolean;
+  can_mark_no_show: boolean;
+  session_ends_at: string;
 };
 
 export type PractitionerChoice = {
@@ -53,14 +58,21 @@ export const searchPractitioners = (query = "", departmentCode = "") => {
 
 export const fetchFreeSlots = (practitionerId: number, date: string) =>
   api<FreeSlot[]>(`/api/v1/scheduling/slots/free/?practitioner_id=${practitionerId}&date=${encodeURIComponent(date)}`);
-export const fetchAppointments = (filters: { patient_id?: string; date?: string; practitioner_id?: string; department_code?: string; status?: string; patient_q?: string } = {}) => {
-  const query = new URLSearchParams(filters).toString();
-  return api<Appointment[]>(`/api/v1/scheduling/appointments/${query ? `?${query}` : ""}`);
+export const fetchAppointmentPage = (filters: { patient_id?: string; date?: string; practitioner_id?: string; department_code?: string; status?: string; patient_q?: string; page?: number } = {}) => {
+  const params = new URLSearchParams();
+  for (const key of ["patient_id", "date", "practitioner_id", "department_code", "status", "patient_q"] as const) {
+    const value = filters[key]?.trim();
+    if (value) params.set(key, value);
+  }
+  if (filters.page) params.set("page", String(filters.page));
+  const query = params.toString();
+  return api<Page<Appointment>>(`/api/v1/scheduling/appointments/${query ? `?${query}` : ""}`);
 };
+export const fetchAppointments = async (filters: Parameters<typeof fetchAppointmentPage>[0] = {}) =>
+  (await fetchAppointmentPage(filters)).results;
 export const fetchAppointment = (id: number) => api<Appointment>(`/api/v1/scheduling/appointments/${id}/`);
-export const bookAppointment = (data: { patient_id: string; slot_id: number; channel?: Appointment["channel"] }) =>
-  api<Appointment>("/api/v1/scheduling/appointments/", { method: "POST", body: JSON.stringify(data) });
-export const confirmAppointment = (id: number) => appointmentAction(id, "confirm");
+export const bookAppointment = (data: { patient_id: string; slot_id: number; channel?: Appointment["channel"] }, key: string) =>
+  api<Appointment>("/api/v1/scheduling/appointments/", { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(data) });
 export const checkInAppointment = (id: number) => appointmentAction(id, "check-in");
 export const markNoShow = (id: number) => appointmentAction(id, "no-show");
 export const startConsultation = (id: number) => appointmentAction(id, "start-consultation");
@@ -76,3 +88,8 @@ export const rescheduleAppointment = (id: number, slotId: number) =>
 function appointmentAction(id: number, action: string) {
   return api<Appointment>(`/api/v1/scheduling/appointments/${id}/${action}/`, { method: "POST" });
 }
+
+export const fetchFreeSlotRange = (practitionerId: number, dateFrom: string, days = 14) => {
+  const params = new URLSearchParams({ practitioner_id: String(practitionerId), date_from: dateFrom, days: String(days) });
+  return api<FreeSlot[]>(`/api/v1/scheduling/slots/free-range/?${params}`);
+};

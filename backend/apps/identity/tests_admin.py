@@ -269,3 +269,36 @@ class RemainingIdentityAdminSecurityTests(TestCase):
                 self.assertFalse(model_admin.has_add_permission(None))
                 self.assertFalse(model_admin.has_change_permission(None))
                 self.assertFalse(model_admin.has_delete_permission(None))
+
+    def test_role_assignment_admin_respects_department_scope(self):
+        scoped_user = get_user_model().objects.create_user(
+            username="department-admin", password="test", is_staff=True,
+        )
+        StaffProfile.objects.create(
+            staff_code="SCOPED-ADMIN", full_name="Department Admin", user=scoped_user,
+            facility=self.facility, department=self.department,
+        )
+        RoleAssignment.objects.create(
+            user=scoped_user, group=Group.objects.get(name="Hospital administrator"),
+            facility=self.facility, department=self.department, valid_from=timezone.localdate(),
+        )
+        role = Group.objects.get(name="Doctor")
+        local = RoleAssignment.objects.create(
+            user=self.local_user, group=role, facility=self.facility,
+            department=self.department, valid_from=timezone.localdate(),
+        )
+        other = RoleAssignment.objects.create(
+            user=self.surgery_user, group=role, facility=self.facility,
+            department=self.other_department, valid_from=timezone.localdate(),
+        )
+        self.grant_view_permissions(scoped_user, RoleAssignment)
+        self.client.force_login(scoped_user)
+        headers = {"HTTP_X_FACILITY_CODE": self.facility.code}
+        listing = self.client.get(self.url(RoleAssignment, "changelist"), **headers)
+        self.assertEqual(listing.status_code, 200)
+        self.assertIn(local.pk, listing.context["cl"].result_list.values_list("pk", flat=True))
+        self.assertNotIn(other.pk, listing.context["cl"].result_list.values_list("pk", flat=True))
+        self.assertEqual(
+            self.client.get(self.url(RoleAssignment, "change", other.pk), **headers).url,
+            reverse("admin:index"),
+        )

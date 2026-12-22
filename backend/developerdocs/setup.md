@@ -1,61 +1,79 @@
 # Local development setup
 
-## Requirements
+## Prerequisites
 
-- Python 3 as supported by `backend/requirements.txt` (Django currently 5.2.20 in the project environment).
-- Node.js compatible with Vite 8 and TypeScript 6.
-- pnpm (lockfile is `frontend/pnpm-lock.yaml`).
-- Docker Compose for the local PostgreSQL service, or a compatible local PostgreSQL instance.
+Install Python compatible with backend/requirements.txt, Node.js compatible
+with the frontend package versions, pnpm and Docker Compose. Start the Docker
+daemon first. Commands below assume the repository root unless stated otherwise.
 
-## Backend and database
-
-From the repository root:
+## Database and backend
 
 ```sh
 docker compose -f infrastructure/docker-compose.yml up -d
+docker compose -f infrastructure/docker-compose.yml ps
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-cp .env.example .env
+cp -n .env.example .env
 ```
 
-Edit `backend/.env` locally. Configure `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DATABASE_URL`, `FIELD_ENCRYPTION_KEY`, and `FIELD_HASH_KEY` according to `.env.example`; generate encryption keys using the documented Fernet-compatible method, do not reuse sample placeholders. The database URL credentials must match the compose environment. Never copy a real `.env` into documentation or Git.
+Edit the private .env before continuing. Set independent random Django, field
+encryption and hashing keys. Match the database credentials to the Compose
+configuration. Use development mode, DEBUG and loopback hosts locally. See
+[environment reference](environment.md). Never commit .env. For an existing
+installation, retain its encryption and hashing keys and back up before changes.
 
 ```sh
 python manage.py migrate
 python manage.py seed_initial
+python manage.py sync_rbac
 python manage.py createsuperuser
-python manage.py runserver 8001
+python manage.py runserver 127.0.0.1:8001
 ```
 
-`seed_initial` can create demo accounts only when `HMS_DEMO_PASSWORD` is set; use only local test values.
+Seeding and migration write to the configured database. Run these only after
+checking the local target. Seed creates facility A01, geography and the module
+and role catalogs. It creates demo users only if HMS_DEMO_PASSWORD is set.
+Synchronization preserves customized roles. Create departments, assign staff
+roles and configure practitioner registration and sessions through authorized
+administration. Generate slots after scheduling sessions exist.
 
 ## Frontend
 
-In a second terminal:
+In a second terminal from the repository root
 
 ```sh
 cd frontend
 pnpm install --frozen-lockfile
+pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Optional `VITE_API_URL` sets the API origin; without it the client uses `http://127.0.0.1:8001`.
+Open http://127.0.0.1:5173. The API defaults to http://127.0.0.1:8001.
+PostgreSQL uses 5433. VITE_API_URL overrides the API origin at build time.
+The alternative backend port 8002 requires updating the frontend API origin
+and restarting Vite. See [local OTP](local-otp-development.md) for isolated
+and named development database modes.
 
-```sh
-pnpm dev --host 127.0.0.1
-```
+## Troubleshooting
 
-Open `http://127.0.0.1:5173`. Local services are PostgreSQL 5433, Django 8001 and Vite 5173. Useful endpoints: `/api/v1/health/`, `/api/docs/`, `/admin/`.
-
-## Common issues
-
-- `venv/bin/activate` missing: this repo's setup uses `backend/.venv/bin/activate`.
-- Database connection refused: start compose and verify `DATABASE_URL` host/port/password match local compose configuration.
-- CORS failure: use the configured localhost frontend origin or update local settings deliberately.
-- Login fails after creating a staff account: confirm account is active, password setup completed, facility context is valid and active role assignment exists.
-- No doctor in scheduling: verify active Doctor role, practitioner registration, schedule validity and generated slots; role assignment alone is not practitioner registration.
-- No slots: run `generate_slots` against a disposable/local DB and verify date/weekday/schedule validity. Do not run commands against production without an operations plan.
-- Existing `test_hms_db` prompt: use a separate disposable test DB; do not allow deletion of an unknown database.
-
-The `infrastructure/docker-compose.yml` file provisions only PostgreSQL. It does not start Django, Vite or recurring scheduling commands.
+- Missing activation script means the virtual environment needs to be created
+  in backend/.venv. Check the current directory before creating it.
+- Connection refused means PostgreSQL is unavailable or the host or port is
+  wrong. Check Compose status and the configured 5433 mapping.
+- Password authentication failure means the connection credentials do not match
+  the existing PostgreSQL role. Compose initialization variables do not change
+  credentials in an existing volume. Verify the intended instance with its owner.
+- If 8001 or 5173 is in use, identify the process with
+  `lsof -nP -iTCP:8001 -sTCP:LISTEN` or the equivalent for 5173. Stop only
+  your own duplicate process. Use Vite strictPort to avoid a silent port change.
+- Portal 503 means the configured facility or provider is unavailable. Check
+  PORTAL_FACILITY_CODE, module flags and provider configuration. OTP 503 can
+  also mean local outbox configuration is invalid. Use the same private
+  environment in the server and retrieval terminal. A code must be requested
+  first and retrieved once within the outbox lifetime.
+- SMTP authentication failure requires checking the provider settings and
+  app-password policy. See [staff email](staff-onboarding-email.md). For failed
+  invitations, verify the address and transport, then use authorized resend.
+- An incorrect facility selection can deny a staff login or action. Check the
+  active role assignment and facility before changing permissions.

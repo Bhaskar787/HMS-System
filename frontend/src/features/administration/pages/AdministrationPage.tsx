@@ -20,7 +20,7 @@ export default function AdministrationPage() {
   const location = useLocation();
   const admin = useAdministration({ onError: setError, onNotice: setNotice, onAccessChanged: reloadUser });
   const load = admin.load;
-  useEffect(() => { if (user) void load(user).catch((reason: Error) => setError(reason.message)); }, [user, load]);
+  useEffect(() => { if (user && !location.pathname.endsWith("/access")) void load(user).catch((reason: Error) => setError(reason.message)); }, [user, load, location.pathname]);
   if (!user) return null;
   const canAdmin = hasPermission(user, "admin.write");
   const canReadAdmin = hasPermission(user, "admin.read");
@@ -40,8 +40,8 @@ export default function AdministrationPage() {
 
   return <div className="page-stack"><PageHeader eyebrow={viewingStaffProfile || isCreatingStaff ? "Facility staff" : "Workspace settings"} title={isCreatingStaff ? "Add staff member" : viewingStaffProfile ? "Staff profile" : currentTab === "matrix" ? "Roles & permissions" : currentTab === "staff" ? "Staff directory" : currentTab === "access" ? "My access" : "Administration"} description={isCreatingStaff ? "Create a staff login and assign the initial facility role." : viewingStaffProfile ? "Review this staff member’s account details and facility role history." : currentTab === "staff" ? "Find staff, review their access, and manage role assignments from each staff profile." : "Manage facility modules, staff accounts, and access granted by role."}/>
     {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}{notice && <FeedbackMessage kind="notice">{notice}</FeedbackMessage>}
-    {currentTab === "modules" && <ModuleManagement modules={admin.modules} canAdmin={canAdmin} onToggle={(module, enabled) => void onToggle(module, enabled)} />}
-    {currentTab === "matrix" && canReadAdmin && <><RBACMatrix admin={admin} canAdmin={canAdmin} /><AccessAuditHistory facilityCode={user.facility ?? ""} /></>}
+    {currentTab === "modules" && <ModuleManagement modules={admin.modules} canAdmin={canAdmin && Boolean(user.administration) && !user.administration?.department} onToggle={(module, enabled) => void onToggle(module, enabled)} />}
+    {currentTab === "matrix" && canReadAdmin && <><RBACMatrix admin={admin} canAdmin={user.is_superuser} /><AccessAuditHistory facilityCode={user.facility ?? ""} globalHistory={user.is_superuser} facilityHistory={Boolean(user.administration) && !user.administration?.department} /></>}
     {currentTab === "staff" && canAdmin && <StaffAccountManagement admin={admin} />}
     {currentTab === "access" && <PermissionsOverview permissions={user.permissions} />}
     {!isModuleEnabled(user, "admin") && <p className="hint">Administration module access is currently disabled.</p>}

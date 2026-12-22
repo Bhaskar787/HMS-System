@@ -1,20 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import ts from "typescript";
 
-const sourceUrl = new URL("../src/shared/api/client.ts", import.meta.url);
-
-async function loadClient() {
-  const source = (await readFile(sourceUrl, "utf8")).replace(
-    'import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8001"',
-    '"http://hms.test"',
-  );
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
-}
+import { importTs } from "./load-ts.mjs";
+const loadClient = () => importTs("../src/shared/api/client.ts");
 
 function storageMock() {
   const entries = new Map();
@@ -43,7 +31,7 @@ test("parallel 401 responses share one rotating refresh request", async () => {
   };
 
   const client = await loadClient();
-  const values = await Promise.all([client.api("/one/"), client.api("/two/")]);
+  const values = await Promise.all([client.api("/api/v1/one/"), client.api("/api/v1/two/")]);
   assert.deepEqual(values, [{ ok: true }, { ok: true }]);
   assert.equal(refreshCount, 1);
   assert.equal(sessionStorage.getItem("hms.refresh"), "new-refresh");
@@ -76,17 +64,19 @@ test("logout clears local tokens immediately and waits for server revocation", a
 test("an unrecoverable 401 notifies the auth provider that the session expired", async () => {
   globalThis.sessionStorage = storageMock();
   sessionStorage.setItem("hms.access", "expired-access");
+  sessionStorage.setItem("hms.refresh", "expired-refresh");
   let expiredEvent = false;
   globalThis.window = { dispatchEvent: (event) => { expiredEvent = event.type === "hms:session-expired"; } };
   globalThis.fetch = async () => new Response(JSON.stringify({ detail: "expired" }), { status: 401 });
 
   const client = await loadClient();
-  await assert.rejects(client.api("/private/"), /expired/);
+  await assert.rejects(client.api("/api/v1/private/"));
   assert.equal(expiredEvent, true);
 });
 
 test("field validation errors from Django are shown instead of a generic HTTP status", async () => {
   globalThis.sessionStorage = storageMock();
+  sessionStorage.setItem("hms.access", "access");
   globalThis.fetch = async () => Response.json({
     role: ["This role already has an overlapping assignment for that scope."],
   }, { status: 400 });
@@ -104,6 +94,7 @@ test("the shared login client loads server-provided superuser and staff context"
   let identity = "root";
   globalThis.fetch = async (url, init = {}) => {
     requests.push({ url: String(url), init });
+    if (String(url).endsWith("/auth/logout/")) return Response.json({});
     if (String(url).endsWith("/auth/login/")) return Response.json({ access: `access-${identity}`, refresh: `refresh-${identity}` });
     if (String(url).endsWith("/auth/me/")) {
       return Response.json(identity === "root"

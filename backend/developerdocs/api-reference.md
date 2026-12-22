@@ -1,108 +1,74 @@
-# API reference
+# API guide
 
-Base path is `/api/v1/` unless specified. Protected endpoints require a valid access JWT unless the endpoint is login/password setup. Facility-scoped requests send `X-Facility-Code`; department narrowing is derived from the caller's effective assignment and, where supported, query filters. Module + permission requirements are enforced by backend views. Common responses: 400 validation, 401 unauthenticated/expired, 403 denied or invalid scope, 404 unavailable/invisible record, 409 business conflict. Exact schema is available at `/api/docs/` and `/api/schema/`.
+## Contract and access
 
-## Identity and administration
+The [operation index](reference/api-operations.md) lists registered API methods,
+access summaries, response codes and schema names. The [OpenAPI JSON](reference/openapi.json)
+contains request, response and parameter definitions. The live Swagger UI is
+at /api/docs/ and the schema is at /api/schema/. Django Admin is separate.
 
-| Method | Path | Purpose and access |
-|---|---|---|
-| POST | `/auth/login/` | Credentials -> access/refresh JWT; login throttle |
-| POST | `/auth/refresh/` | Refresh/rotate JWT |
-| POST | `/auth/logout/` | Blacklist refresh token |
-| GET | `/auth/me/` | Current identity, facility and access context |
-| POST | `/auth/password/setup/` | Set password from time-limited setup/reset token |
-| POST | `/auth/password/change/` | Authenticated password change |
-| GET | `/facilities/` | Facility listing; system superuser policy |
-| POST | `/facilities/` | Create facility; system superuser policy |
-| POST | `/departments/create/` | Create department; `admin.write` and facility scope |
-| GET, POST | `/staff/accounts/` | List/create staff login; `admin.write` |
-| PATCH | `/staff/accounts/{staff_code}/` | Update staff profile; `admin.write` |
-| PATCH | `/staff/accounts/{staff_code}/status/` | Account active status; `admin.write` |
-| POST | `/staff/accounts/{staff_code}/setup-link/` | Resend password setup link; `admin.write` |
-| POST | `/staff/accounts/{staff_code}/password-reset-link/` | Create password reset link; `admin.write` |
-| GET, POST | `/clinical-setup/practitioners/` | Practitioner registration/self setup; clinical setup authorization |
-| GET, POST | `/clinical-setup/schedules/` | Weekly schedule setup; clinical setup authorization |
-| GET | `/modules/` | Facility module list; `admin.read` |
-| PATCH | `/modules/{code}/` | Toggle module; `admin.write` |
-| GET | `/rbac/matrix/` | Matrix, `admin.read` |
-| GET | `/rbac/check/?permission={code}` | Check current permission |
-| GET | `/staff/`, `/departments/`, `/roles/`, `/permissions/` | Administrative selectors; `admin.read` |
-| GET | `/role-assignments/` | List assignments; `admin.read` |
-| POST | `/role-assignments/create/` | Assign a role; `admin.write` |
-| DELETE | `/role-assignments/{id}/` | Soft revoke; `admin.write` (not hard-delete) |
-| PUT | `/roles/{role_name}/permissions/` | Update global role grants; `admin.write`; audited |
-| GET | `/role-permission-changes/` | Permission change history; `admin.read` |
-| GET | `/security-events/` | Scoped security event list; `admin.read` |
+Use a staff access JWT for staff endpoints and a patient access JWT for the
+patient namespace. Public login, setup and OTP requests do not require a bearer
+token. Refresh and logout require the appropriate refresh credential. Staff
+requests use X-Facility-Code when selecting an authorized facility. Optional
+X-Department-Code narrows scope where supported. Portal facility selection
+is fixed by the server. A module switch and effective permission may both be
+required. See [security](security.md) and [portal authorization](portal-authorization.md).
 
-## Patients
+## Examples
 
-| Method | Path | Purpose and payload |
-|---|---|---|
-| GET | `/patients/` | Paginated Patient Directory; optional `search`, exact `uhid`, `gender` (`M/F/O/U`), `date_from`, `date_to`, `ordering`, `page`, `page_size`; requires `registration.read` and enabled module |
-| POST | `/patients/` | Register patient; validated registration payload; returns patient including UUID `id` and UHID |
-| GET | `/patients/registration-options/` | Categories and Nepal administrative geography options; registration read |
-| GET | `/patients/search/?q=...&page=1&page_size=20` | Backward-compatible search by supported exact UHID, phone or name; paginated minimal result |
-| GET | `/patients/{patient_uuid}/` | Visible patient details; facility-scoped |
-| PATCH | `/patients/{patient_uuid}/` | Update permitted profile fields; registration write |
-
-Directory query example: `/api/v1/patients/?search=Bhaskar&gender=M&date_from=2026-12-01&date_to=2026-12-17&page=1&page_size=20`. `ordering` accepts `name`, `-name`, `uhid`, `-uhid`, `registration_date`, `-registration_date`, `date_of_birth`, or `-date_of_birth`. Invalid filters, dates, ordering, UHID, or page sizes above 100 return 400. `q` is accepted as a compatibility alias for `search` on the collection, but both together are rejected.
-
-Responses include `count`, `next`, `previous`, `page`, `page_size`, `results`. Directory results include UUID `id`, UHID, name, sex, DOB, status, registration timestamp, and a masked primary phone (`••••` plus final four digits). They do not include raw contact details, document values, consent, relationships or clinical data. Restricted and merged patients remain excluded. Registration-date filters use the model's `created_at` timestamp in the configured Asia/Kathmandu timezone.
-
-Example (synthetic):
+The following are synthetic request shapes. Replace placeholders privately.
+Never paste tokens or passwords into shared logs or issue trackers.
 
 ```json
-{
-  "count": 1,
-  "next": null,
-  "previous": null,
-  "page": 1,
-  "page_size": 20,
-  "results": [
-    {
-      "id": "7abf82a0-34d4-4d6f-9b27-2ad39c6311a2",
-      "uhid": "A01-0012345-6",
-      "name": "Example Patient",
-      "name_local": "",
-      "sex": "F",
-      "dob": "1990-01-01",
-      "status": "active",
-      "registered_at": "2026-12-17T10:30:00+05:45",
-      "primary_contact": "•••• 0011"
-    }
-  ]
-}
+{"username":"example_staff","password":"<password>"}
 ```
 
-Authorization requires an authenticated user, `registration.read`, an enabled registration module, and valid facility context. The queryset filters by `registered_facility`, excludes restricted/merged records, and never trusts a facility query parameter. Department assignments constrain the permission check when a department scope is selected. Since the current patient model has no department FK, directory rows are shared at facility scope rather than divided into department-owned patient lists; invalid/cross-facility department context is denied.
+```json
+{"name":"Synthetic Patient","sex":"F","dob":"1990-01-01","phone":"9800000001","consent":true}
+```
 
-## Scheduling
+The second example is a portal registration challenge request. It returns a
+challenge ID and expiry, not the OTP. Verify through /api/v1/portal/otp/verify/
+with purpose, challenge_id and the code received through the approved channel.
 
-All scheduling paths are under `/api/v1/scheduling/`; `appointments` module must be enabled.
+```json
+{"purpose":"register","challenge_id":"<challenge-uuid>","code":"<received-code>"}
+```
 
-| Method | Path | Purpose, input and access |
-|---|---|---|
-| GET | `/departments/` | Departments with eligible scheduled practitioners; appointments.read |
-| GET | `/practitioners/?department_code=...&q=...` | Active registered, scheduled practitioners; appointments.read |
-| GET | `/slots/free/?practitioner_id={id}&date=YYYY-MM-DD` | Free slots; appointments.read |
-| GET | `/appointments/?date=...&patient_id={uuid}&practitioner_id=...&status=...` | Scoped appointment list; appointments.read |
-| POST | `/appointments/` | Book `{patient_id, slot_id, channel}`; appointments.write |
-| GET | `/appointments/{id}/` | View one scoped appointment; appointments.read |
-| POST | `/appointments/{id}/confirm/` | Confirm held appointment; appointments.write |
-| POST | `/appointments/{id}/cancel/` | Cancel with `{reason}`; appointments.write |
-| POST | `/appointments/{id}/reschedule/` | Reschedule with `{slot_id}`; appointments.write |
-| POST | `/appointments/{id}/check-in/` | Check in; appointments.write |
-| POST | `/appointments/{id}/no-show/` | Mark missed appointment after rule threshold; appointments.write |
-| POST | `/appointments/{id}/start-consultation/` | Doctor starts consultation; `emr.write`, own practitioner scope |
-| POST | `/appointments/{id}/complete/` | Finish consultation; `emr.write`, own practitioner scope |
+Staff booking uses patient_id, slot_id and channel. Patient booking supplies
+only slot_id. Send an optional Idempotency-Key for a retry of the same booking.
+The server resolves patient ownership from the authenticated account.
 
-Business-rule booking failures return 409 with `detail`. See [workflows](workflows.md) for lifecycle and concurrency behavior.
+```json
+{"patient_id":"<patient-uuid>","slot_id":123,"channel":"counter"}
+```
 
-## Operational endpoints
+## Responses
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/health/` | Health check |
-| GET | `/api/schema/` | OpenAPI schema |
-| GET | `/api/docs/` | Swagger UI |
-| Django admin | `/admin/` | Restricted operational/admin UI; see [security](security.md) |
+Typical responses include 200 for reads, 201 for creation, 202 for an OTP
+challenge and 204 for some mutations. Validation returns 400, authentication
+failure 401, authorization denial 403, invisible or missing resources 404,
+business conflicts 409, throttling 429 and unavailable integrations 503.
+Inspect the actual endpoint schema and error body. Paginated directories return
+count, next, previous and results. Some directory responses also include page
+and page_size. Appointment pagination defaults to 20, with a maximum of 100.
+
+## Staff onboarding
+
+Create an authorized staff account with confirmed email and role context.
+The login endpoint exchanges the one-time invitation code for a setup
+authorization. POST the token, password and optional sign_in flag to
+/api/v1/auth/password/setup/. When sign_in is true, the response contains a
+staff session and facility. Without it the successful response is 204.
+Password reset uses an authorized email link. Session revocation is available
+through the staff account revoke-sessions action. See
+[staff onboarding](staff-onboarding-email.md).
+
+## Contract limitations
+
+OpenAPI describes shapes, not every runtime authorization or business rule.
+The operation index is a source-informed summary. Review view permissions and
+service checks for exact behavior. Do not treat a documented action as permission
+to invoke it. Production payment confirmation is unavailable without an approved
+payment-evidence integration.

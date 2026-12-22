@@ -348,6 +348,7 @@ class Consent(AuditedModel):
 
     class Kind(models.TextChoices):
         TREATMENT_AND_DATA = "treatment_and_data", "Treatment and data processing"
+        PORTAL_LINK = "portal_link", "Patient portal account linking"
 
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="consents")
     kind = models.CharField(max_length=30, choices=Kind.choices)

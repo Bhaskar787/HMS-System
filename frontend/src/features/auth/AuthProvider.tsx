@@ -1,18 +1,19 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fetchMe, getFacility, isLoggedIn, login, logout, setFacility as persistFacility, type Me } from "./api";
+import { fetchMe, getFacility, isLoggedIn, login, logout, setupPassword, setFacility as persistFacility, type Me } from "./api";
+import { setStaffDepartment, staffSession } from "../../shared/api/client";
+import { ApiError, SessionChangedError } from "../../shared/api/session";
 import { switchFacilityContext } from "./facilityContext";
 
 type AuthContextValue = {
   user: Me | null;
-  status: "loading" | "authenticated" | "anonymous";
+  status: "loading" | "authenticated" | "anonymous" | "expired" | "unavailable";
   facility: string;
-  updateFacility: (facility: string) => void;
   switchFacility: (facility: string) => Promise<void>;
-  signIn: (username: string, password: string, facility: string) => Promise<void>;
+  signIn: (username: string, password: string, facility: string) => Promise<string | null>;
+  completePasswordSetup: (token: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   reloadUser: () => Promise<Me>;
-  setUser: (user: Me | null) => void;
 };
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -22,86 +23,107 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [facility, setFacility] = useState(getFacility);
   const facilitySwitchInFlight = useRef(false);
 
+  const applyUser = useCallback((profile: Me | null) => {
+    setStaffDepartment(profile?.staff?.facility === profile?.facility ? profile?.staff?.department ?? null : null);
+    setUser(profile);
+  }, []);
+
   const reloadUser = useCallback(async () => {
-    const profile = await fetchMe();
+    const version = staffSession.version();
     const selectedFacility = getFacility();
+    const profile = await fetchMe();
+    if (version !== staffSession.version() || selectedFacility !== getFacility()) throw new SessionChangedError();
     if (profile.facility?.toUpperCase() !== selectedFacility.toUpperCase()) {
-      setUser(null);
-      setStatus("anonymous");
-      await logout().catch(() => undefined);
       throw new Error("This account does not have access to the selected facility.");
     }
-    setUser(profile);
-    setStatus("authenticated");
-    setFacility(selectedFacility);
+    applyUser(profile); setStatus("authenticated"); setFacility(selectedFacility);
     return profile;
-  }, []);
+  }, [applyUser]);
 
   useEffect(() => {
-    if (!isLoggedIn()) return;
-    void Promise.resolve().then(reloadUser).catch(() => { setUser(null); setStatus("anonymous"); });
+    let active = true;
+    const version = staffSession.version();
+    if (isLoggedIn()) void Promise.resolve().then(async () => {
+      if (!active) return;
+      try { await reloadUser(); }
+      catch (error) {
+        if (active && version === staffSession.version()) {
+          setUser(null);
+          if ((error instanceof ApiError && (error.status === 403 || error.status >= 500)) ||
+              (error instanceof Error && error.message.startsWith("Cannot reach"))) {
+            setStatus("unavailable");
+          } else {
+            void logout().catch(() => undefined);
+            setStatus("expired");
+          }
+        }
+      }
+    });
+    return () => { active = false; };
   }, [reloadUser]);
-
   useEffect(() => {
-    const expireSession = () => { setUser(null); setStatus("anonymous"); };
-    window.addEventListener("hms:session-expired", expireSession);
-    return () => window.removeEventListener("hms:session-expired", expireSession);
-  }, []);
+    const expire = () => { applyUser(null); setStatus("expired"); };
+    window.addEventListener("hms:session-expired", expire);
+    return () => window.removeEventListener("hms:session-expired", expire);
+  }, [applyUser]);
 
   const signIn = useCallback(async (username: string, password: string, facilityCode: string) => {
-    await login(username, password, facilityCode);
-    const selectedFacility = getFacility();
-    setFacility(selectedFacility);
-    setStatus("loading");
-    try {
-      const profile = await fetchMe();
-      if (profile.facility?.toUpperCase() !== selectedFacility.toUpperCase()) {
-        throw new Error("This account does not have access to the selected facility.");
+    const setupAuthorization = await login(username, password, facilityCode);
+    if (setupAuthorization) return setupAuthorization;
+    const version = staffSession.version();
+    setFacility(getFacility()); setStatus("loading");
+    try { await reloadUser(); }
+    catch (error) {
+      if (version === staffSession.version()) {
+        setUser(null); setStatus("anonymous");
+        await logout().catch(() => undefined);
       }
-      setUser(profile);
-      setStatus("authenticated");
-    } catch (error) {
-      setUser(null);
-      setStatus("anonymous");
-      await logout().catch(() => undefined);
       throw error;
     }
-  }, []);
+    return null;
+  }, [reloadUser]);
 
-  const signOut = useCallback(async () => {
-    setUser(null);
-    setStatus("anonymous");
-    await logout();
-  }, []);
+  const signOut = useCallback(() => {
+    const result = logout();
+    applyUser(null); setStatus("anonymous");
+    return result;
+  }, [applyUser]);
 
-  const updateFacility = useCallback((value: string) => {
-    setFacility(value.toUpperCase());
-    persistFacility(value.toUpperCase());
-  }, []);
+  const completePasswordSetup = useCallback(async (token: string, password: string) => {
+    const session = await setupPassword(token, password);
+    if (!session?.access || !session.refresh || !session.facility) {
+      throw new Error("Password saved. Please sign in to continue.");
+    }
+    // End any previous local session before installing the newly authorized staff session.
+    if (isLoggedIn()) await logout().catch(() => undefined);
+    persistFacility(session.facility);
+    staffSession.save({ access: session.access, refresh: session.refresh });
+    setFacility(session.facility); setStatus("loading");
+    try { await reloadUser(); }
+    catch {
+      if (!isLoggedIn()) throw new Error("Password saved. Please sign in to continue.");
+      setStatus("unavailable");
+    }
+  }, [reloadUser]);
 
   const switchFacility = useCallback(async (value: string) => {
     if (facilitySwitchInFlight.current) throw new Error("A facility change is already in progress.");
+    if (!user?.is_superuser) throw new Error("Only a system administrator can switch facility context.");
     facilitySwitchInFlight.current = true;
+    const version = staffSession.version();
     try {
       await switchFacilityContext({
-        requestedFacility: value,
-        currentFacility: facility,
-        currentUser: user,
-        fetchProfile: fetchMe,
-        persistFacility,
-        setFacility,
-        setUser,
-        setStatus,
+        requestedFacility: value, currentFacility: facility, currentUser: user,
+        isCurrent: () => version === staffSession.version(),
+        revalidatePrevious: true, onRestoreFailed: () => staffSession.clear(true),
+        fetchProfile: fetchMe, persistFacility, setFacility, setUser: applyUser, setStatus,
       });
-    } finally {
-      facilitySwitchInFlight.current = false;
-    }
-  }, [facility, user]);
-
-  const value = useMemo(() => ({ user, status, facility, updateFacility, switchFacility, signIn, signOut, reloadUser, setUser }), [user, status, facility, updateFacility, switchFacility, signIn, signOut, reloadUser]);
+    } finally { facilitySwitchInFlight.current = false; }
+  }, [facility, user, applyUser]);
+  const value = useMemo(() => ({ user, status, facility, switchFacility, signIn, signOut, reloadUser, completePasswordSetup }),
+    [user, status, facility, switchFacility, signIn, signOut, reloadUser, completePasswordSetup]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
-
 export function useAuth() {
   const value = useContext(AuthContext);
   if (!value) throw new Error("useAuth must be used within AuthProvider");

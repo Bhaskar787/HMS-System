@@ -1,57 +1,66 @@
 # Frontend and backend integration
 
-## Frontend structure
+## Structure
 
-`frontend/src/app/` composes the app, route table, `AuthProvider`, navigation and guards. `features/auth`, `administration`, `patients` and `scheduling` own feature screens and API adapters. `shared/api/client.ts` handles common HTTP and session behavior. React Router 7 defines the current paths in `app/routePaths.ts`; `sonner` supplies toast feedback.
+The React TypeScript client lives in frontend/src. app/ contains the router,
+route paths, layout, workspace navigation and guards. features/ contains auth,
+administration, patients, scheduling and portal screens and API adapters.
+shared/api contains the HTTP client, session handling, pagination and booking
+retry keys. Shared UI components supply consistent forms and controls.
 
-## API client and session
+## Staff and patient sessions
 
-The API base is `VITE_API_URL`, defaulting to `http://127.0.0.1:8001`. Access token, refresh token and facility code are stored in `sessionStorage` under `hms.access`, `hms.refresh`, `hms.facility`. Requests send `Authorization: Bearer …` when logged in and `X-Facility-Code` for facility context. One shared promise prevents concurrent refresh calls; after a 401 the client refreshes once and retries once. Logout calls the blacklist endpoint and clears browser tokens. API errors are converted to readable messages; a failed refresh dispatches `hms:session-expired`.
+AuthProvider handles staff login, facility selection and profile loading.
+Invitation exchange returns a short-lived setup authorization. The setup
+screen submits a permanent password and requests a staff session, then opens
+the permission-aware workspace. Reset links use a URL fragment removed from
+the address bar. The setup authorization is held in page memory.
 
-`AuthProvider` obtains user/access context from `/api/v1/auth/me/`. UI guards use backend-returned permissions and module flags. These guards are not security boundaries; backend view permissions and scope filters must always enforce the same operation.
+Portal authentication has a separate session client and verified patient
+profile. OTP forms request and verify purpose-bound challenges. Staff and
+patient tokens are kept separately in tab sessionStorage. Facility context
+is stored separately for staff. Same-origin JavaScript can access these tokens,
+so deploy with HTTPS, a restrictive content security policy and XSS controls.
 
-## Route map
+The shared client retries eligible requests once after a single-flight refresh.
+It does not retry permission denials, conflicts or throttling. Logout clears
+the local session and requests server revocation. Failed revocation is surfaced.
+Do not log bearer tokens, OTPs or recovery links.
 
-| Route | Screen/workflow | Access pattern |
-|---|---|---|
-| `/login` | Staff login | Public-only |
-| `/` | Permission-aware workspace shortcuts | Authenticated |
-| `/administration/modules` | Facility module switches | Admin permission guard |
-| `/administration/rbac` | Role matrix and global role grants | Admin permission guard |
-| `/administration/assignments` | Staff and assignments | Admin permission guard |
-| `/administration/assignments/new` | Create staff account | Admin permission guard |
-| `/administration/assignments/:staffCode` | Staff profile | Admin permission guard |
-| `/administration/doctors` | Facility practitioner/schedule setup | Admin/setup guard |
-| `/my-clinical-setup` | Practitioner self setup | Own setup guard |
-| `/administration/access` | Permission history and security events | Admin permission guard |
-| `/patients/register` | Patient registration | `registration.write` + module |
-| `/patients/search` | Patient search | `registration.read` + module |
-| `/patients/:patientId` | Patient profile | `registration.read`; update additionally requires write |
-| `/appointments` | Slots and appointment management | appointments permission + module |
-| `/change-password`, `/setup-password` | Required password change/setup | Auth flow exceptions |
-| `/system/facilities` | System facility configuration | Superuser/system guard |
-| `/unauthorized`, `*` | Access denied and not found | Public handling |
+## Routes and access
 
-## Frontend–backend integration matrix
+| Route | Purpose |
+|---|---|
+| /login | Staff and patient entry |
+| /login/setup-password | Invitation and reset completion |
+| /setup-password | Compatibility route for older links |
+| / | Staff workspace |
+| /administration/assignments | Staff management |
+| /administration/rbac | Role matrix |
+| /administration/access | Own effective access |
+| /administration/modules | Facility module configuration |
+| /administration/doctors | Facility practitioner setup |
+| /my-clinical-setup | Authorized doctor self-setup |
+| /my-clinic-sessions | Own sessions |
+| /patients | Patient directory |
+| /patients/register | Staff patient registration |
+| /patients/:patientId | Patient profile |
+| /appointments | Staff appointment list |
+| /appointments/book | Staff booking workflow |
+| /portal | Patient workspace |
+| /portal/book | Patient booking |
+| /portal/appointments | Patient appointment history |
 
-| Feature | Frontend route | API calls | Backend | Status |
-|---|---|---|---|---|
-| Login/session | `/login`, password routes | `/auth/login/`, `/auth/refresh/`, `/auth/logout/`, `/auth/me/`, password setup/change | Identity | Implemented |
-| Workspace | `/` | `/auth/me/`, module/RBAC context | Identity/Core | Navigation summary, no fabricated stats |
-| Facility modules | `/administration/modules` | `/modules/`, `/modules/{code}/` | Identity/Core | Implemented |
-| RBAC | `/administration/rbac` | `/rbac/matrix/`, `/permissions/`, `/roles/`, `/roles/{role}/permissions/` | Identity | Implemented; grants are global per role |
-| Staff and assignments | `/administration/assignments*` | `/staff/accounts/`, `/staff/`, `/departments/`, `/role-assignments/`, `/role-assignments/create/`, `/role-assignments/{id}/`, staff status/profile/setup/reset links | Identity | Implemented |
-| Audit/access | `/administration/access` | `/role-permission-changes/`, `/security-events/` | Identity/Core | Implemented with metadata allowlisting |
-| Clinical setup | `/administration/doctors`, `/my-clinical-setup` | `/clinical-setup/practitioners/`, `/clinical-setup/schedules/` | Identity/Core | Implemented |
-| Registration options | `/patients/register` | `/patients/registration-options/` | Patients/Core | Implemented |
-| Patient registration | `/patients/register` | `POST /patients/` | Patients | Implemented |
-| Patient directory | `/patients` | `GET /patients/?search=…&gender=…&date_from=…&date_to=…&ordering=…&page=…` | Patients | Implemented; debounced and paginated |
-| Patient search | `/patients/search`, appointments | `GET /patients/search/?q=…` | Patients | Preserved; paginated and used for appointment patient selection |
-| Patient detail | `/patients/:patientId` | `/patients/{uuid}/` GET/PATCH | Patients | Implemented |
-| Scheduling choices | `/appointments` | `/scheduling/departments/`, `/practitioners/`, `/slots/free/` | Scheduling | Implemented |
-| Appointment list and lifecycle | `/appointments` | `/scheduling/appointments/` and action URLs | Scheduling | Implemented |
-| Future modules | No verified route/API for most catalog modules | None established | Planned/catalog only | Not implemented end-to-end |
+Route guards reflect permissions and module flags returned by the backend.
+Facility switching is restricted by backend policy. The backend validates
+every protected action independently. A doctor without setup permission can
+view own sessions when appointment read access permits it.
 
-## Payload conventions and state
+## Integration behavior
 
-The exact endpoint payloads are in [API reference](api-reference.md). Search and booking use patient UUIDs, not UHID as primary key. The UI must pass the selected facility context. Components display loading/error/empty/success states; API validation errors are surfaced via shared client error parsing and toast feedback. Never fabricate counts when no dashboard endpoint exists.
+VITE_API_URL selects the trusted API origin. Vite defaults to the local 8001
+API. Use a stable idempotency key when retrying the same booking intent.
+Display validation, unavailable service, conflict and rate-limit errors in
+the relevant form. Refresh available slots after a conflict. Browser storage
+may be unavailable, in which case booking intent fallback is in memory.
+Run pnpm test, pnpm lint and pnpm build from frontend.

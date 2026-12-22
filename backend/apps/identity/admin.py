@@ -145,20 +145,17 @@ class PractitionerProfileAdmin(FacilityScopedReadOnlyAdmin):
 
 
 @admin.register(RoleAssignment)
-class RoleAssignmentAdmin(ReadOnlyRBACAdmin):
+class RoleAssignmentAdmin(FacilityScopedReadOnlyAdmin):
+    facility_lookup = "facility"
+    department_lookup = "department"
     list_display = ("user", "group", "facility", "department", "valid_from", "valid_to")
-    list_filter = ("group", "facility")
+    list_filter = ("group",)
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request).select_related(
             "user", "group", "facility", "department"
         )
-        if request.user.is_superuser:
-            return queryset
-        staff_profile = getattr(request.user, "staff_profile", None)
-        if staff_profile is None:
-            return queryset.none()
-        return queryset.filter(facility_id=staff_profile.facility_id)
+        return queryset
 
 
 @admin.register(ModulePermission)

@@ -204,8 +204,8 @@ class PatientModelTests(PatientBase):
             foreign_key_settings = cursor.fetchall()
 
         # Ten existing Patient relationships plus the legacy crosswalk FK,
-        # plus portal.PatientAccount.patient (online login).
-        self.assertEqual(len(foreign_key_settings), 12)
+        # plus portal.PatientAccount.patient and AssistedVerification.patient.
+        self.assertEqual(len(foreign_key_settings), 13)
         self.assertTrue(all(is_deferrable and initially_deferred for is_deferrable, initially_deferred in foreign_key_settings))
 
     def test_primary_key_is_generated_uuid_and_has_rollback_crosswalk(self):

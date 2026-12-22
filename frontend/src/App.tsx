@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { RouterProvider } from "react-router-dom";
 import { AuthProvider } from "./features/auth/AuthProvider";
 import { router } from "./app/router";
@@ -7,5 +8,5 @@ import "./App.css";
 import "./features/portal/portal.css";
 
 export default function App() {
-  return <AuthProvider><PortalProvider><RouterProvider router={router} /><Toaster position="top-right" richColors closeButton duration={4500} /></PortalProvider></AuthProvider>;
+  return <AuthProvider><PortalProvider><Suspense fallback={<main role="status" className="shell">Loading workspace…</main>}><RouterProvider router={router} /></Suspense><Toaster position="top-right" richColors closeButton duration={4500} /></PortalProvider></AuthProvider>;
 }

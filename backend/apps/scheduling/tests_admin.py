@@ -13,6 +13,7 @@ from apps.patients.models import Patient
 from apps.patients.services import register_patient
 from apps.scheduling.models import Appointment, DoctorSchedule, Slot
 from apps.scheduling.services import generate_slots, weekday_of
+from apps.scheduling.tests_helpers import activate_doctor
 
 
 class SchedulingAdminSecurityTests(TestCase):
@@ -101,6 +102,7 @@ class SchedulingAdminSecurityTests(TestCase):
                 staff_code=code, full_name=name, facility=facility,
                 department=department,
             )
+        activate_doctor(staff)
         return PractitionerProfile.objects.create(
             staff=staff, council=PractitionerProfile.Council.NMC,
             registration_no=f"NMC-{code}",

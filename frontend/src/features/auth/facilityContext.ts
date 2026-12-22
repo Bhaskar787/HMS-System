@@ -4,6 +4,9 @@ type FacilitySwitchOptions = {
   requestedFacility: string;
   currentFacility: string;
   currentUser: Me | null;
+  isCurrent?: () => boolean;
+  revalidatePrevious?: boolean;
+  onRestoreFailed?: () => void;
   fetchProfile: () => Promise<Me>;
   persistFacility: (facility: string) => void;
   setFacility: (facility: string) => void;
@@ -16,6 +19,9 @@ export async function switchFacilityContext({
   requestedFacility,
   currentFacility,
   currentUser,
+  isCurrent = () => true,
+  revalidatePrevious = false,
+  onRestoreFailed,
   fetchProfile,
   persistFacility,
   setFacility,
@@ -34,16 +40,30 @@ export async function switchFacilityContext({
   setFacility(nextFacility);
   try {
     const profile = await fetchProfile();
+    if (!isCurrent()) throw new Error("Your session has changed.");
     if (profile.facility?.toUpperCase() !== nextFacility) {
       throw new Error("The server did not authorize that facility context.");
     }
     setUser(profile);
     setStatus("authenticated");
   } catch (error) {
+    if (!isCurrent()) throw error;
     persistFacility(previousFacility);
     setFacility(previousFacility);
-    setUser(currentUser);
-    setStatus("authenticated");
+    if (revalidatePrevious) {
+      try {
+        const restored = await fetchProfile();
+        if (!isCurrent()) throw error;
+        if (restored.facility?.toUpperCase() !== previousFacility.toUpperCase()) throw error;
+        setUser(restored);
+        setStatus("authenticated");
+      } catch {
+        if (isCurrent()) onRestoreFailed?.();
+      }
+    } else {
+      setUser(currentUser);
+      setStatus("authenticated");
+    }
     throw error;
   }
 }

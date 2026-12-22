@@ -97,6 +97,7 @@ export function useAdministration({ onError, onNotice, onAccessChanged }: UseAdm
         if (action === "read") {
           next.delete(`${module}.write`);
           next.delete(`${module}.approve`);
+          next.delete(`${module}.manage_own_setup`);
         }
       }
       return [...next].sort();

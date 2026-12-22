@@ -27,6 +27,8 @@ export function safeEventMetadata(metadata: Record<string, unknown>): string[] {
 }
 
 export function permissionGrantLabel(code: string): string {
+  if (code === "portal.recover_account") return "Authorize in-person portal recovery";
+  if (code === "appointments.manage_own_setup") return "Manage own practitioner setup";
   const action = code.split(".").at(-1);
   return action === "read" ? "Read" : action === "write" ? "Write (create and update)" : action === "approve" ? "Approve" : action ?? code;
 }

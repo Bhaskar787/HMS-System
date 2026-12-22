@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { toast } from "sonner";
 import { Check, ChevronDown, ChevronRight, LogOut, Minus, Plus, Type, ZoomIn, ZoomOut } from "lucide-react";
 import { useAuth } from "../features/auth/AuthProvider";
 import FeedbackMessage from "../shared/components/FeedbackMessage";
@@ -29,6 +30,16 @@ export default function AuthenticatedLayout() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [textScale, setTextScale] = useState(() => readDisplayPreference("hms-text-scale", ["90", "100", "110"], "100") as DisplayScale);
   const [pageScale, setPageScale] = useState(() => readDisplayPreference("hms-page-scale", ["90", "100", "110"], "100") as DisplayScale);
+  useEffect(() => {
+    // Portalled menus live outside the workspace element.
+    const root = document.documentElement;
+    root.style.setProperty("--hms-text-scale", String(Number(textScale) / 100));
+    root.style.setProperty("--hms-page-scale", String(Number(pageScale) / 100));
+    return () => {
+      root.style.removeProperty("--hms-text-scale");
+      root.style.removeProperty("--hms-page-scale");
+    };
+  }, [textScale, pageScale]);
   const groups = sidebarGroups(user);
   if (!user) return null;
 
@@ -39,6 +50,7 @@ export default function AuthenticatedLayout() {
     [routes.patientSearch]: "Patient search",
     [routes.doctors]: "Doctor setup",
     [routes.myClinicalSetup]: "My practitioner setup",
+    [routes.myClinicSessions]: "My clinic sessions",
     [routes.appointments]: "Appointments", [routes.unauthorized]: "Access restricted",
     [routes.changePassword]: "Password update required",
     [routes.facilities]: "Hospital facilities",
@@ -56,11 +68,11 @@ export default function AuthenticatedLayout() {
     try { window.localStorage.setItem(kind === "text" ? "hms-text-scale" : "hms-page-scale", value); } catch { /* Keep the setting for this session if storage is unavailable. */ }
   }
 
-  async function logout() {
+  function logout() {
     setError(null);
-    try { await signOut(); }
-    catch (reason) { setError(reason instanceof Error ? `Signed out locally; token revocation failed: ${reason.message}` : "Signed out locally; token revocation failed."); }
+    const result = signOut();
     navigate(routes.login, { replace: true });
+    void result.catch(() => toast.error("Signed out on this device. Server session revocation could not be confirmed."));
   }
 
   return <div className={`app-frame ${collapsed ? "sidebar-collapsed" : ""}`} style={displayStyle}>

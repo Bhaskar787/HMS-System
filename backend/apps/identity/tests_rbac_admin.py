@@ -91,6 +91,13 @@ class RBACAdminSecurityTests(TestCase):
                 self.assertEqual(self.client.get(urls["change"]).status_code, 403)
 
     def test_role_assignment_is_facility_scoped_and_mutations_are_denied(self):
+        from django.utils import timezone
+
+        RolePermission.objects.get_or_create(group=self.role, permission=self.permission)
+        RoleAssignment.objects.create(
+            user=self.staff_admin, group=self.role, facility=self.facility,
+            valid_from=timezone.localdate(),
+        )
         self.grant_permissions(
             RoleAssignment, "view_roleassignment", "add_roleassignment",
             "change_roleassignment", "delete_roleassignment",

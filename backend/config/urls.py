@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
+from apps.identity.token_views import SessionLogoutView, SessionRefreshView
 
 from apps.core.views import health_check
 from apps.identity.rbac_views import check_permission, list_modules, role_matrix, toggle_module
@@ -19,27 +19,29 @@ from apps.identity.role_admin_views import (
 )
 from apps.patients.views import patient_registration_options, patient_detail, register_patient, search_patients
 from apps.identity.views import LoginView, me
-from apps.identity.onboarding_views import change_password, create_department, create_staff_password_reset_link, facilities, resend_staff_setup_link, setup_password, staff_account_status, staff_accounts, update_staff_profile
-from apps.identity.clinical_setup_views import clinical_practitioners, clinical_schedules
+from apps.identity.onboarding_views import revoke_staff_sessions, change_password, create_department, create_staff_password_reset_link, facilities, resend_staff_setup_link, setup_password, staff_account_status, staff_accounts, update_staff_profile
+from apps.identity.clinical_setup_views import clinical_practitioners, clinical_schedules, my_clinical_sessions
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/health/", health_check),
     path("api/v1/auth/login/", LoginView.as_view(), name="auth-login"),
-    path("api/v1/auth/refresh/", TokenRefreshView.as_view(), name="auth-refresh"),
-    path("api/v1/auth/logout/", TokenBlacklistView.as_view(), name="auth-logout"),
+    path("api/v1/auth/refresh/", SessionRefreshView.as_view(), name="auth-refresh"),
+    path("api/v1/auth/logout/", SessionLogoutView.as_view(), name="auth-logout"),
     path("api/v1/auth/me/", me, name="auth-me"),
     path("api/v1/auth/password/setup/", setup_password, name="auth-password-setup"),
     path("api/v1/auth/password/change/", change_password, name="auth-password-change"),
     path("api/v1/facilities/", facilities, name="facility-list-create"),
     path("api/v1/departments/create/", create_department, name="department-create"),
     path("api/v1/staff/accounts/", staff_accounts, name="staff-account-list-create"),
+    path("api/v1/staff/accounts/<str:staff_code>/revoke-sessions/", revoke_staff_sessions, name="staff-session-revoke"),
     path("api/v1/staff/accounts/<str:staff_code>/status/", staff_account_status, name="staff-account-status"),
     path("api/v1/staff/accounts/<str:staff_code>/", update_staff_profile, name="staff-account-detail"),
     path("api/v1/staff/accounts/<str:staff_code>/setup-link/", resend_staff_setup_link, name="staff-account-setup-link"),
     path("api/v1/staff/accounts/<str:staff_code>/password-reset-link/", create_staff_password_reset_link, name="staff-account-password-reset-link"),
     path("api/v1/clinical-setup/practitioners/", clinical_practitioners, name="clinical-practitioner-setup"),
     path("api/v1/clinical-setup/schedules/", clinical_schedules, name="clinical-schedule-setup"),
+    path("api/v1/clinical-setup/my-sessions/", my_clinical_sessions, name="my-clinical-sessions"),
     path("api/v1/modules/", list_modules, name="modules-list"),
     path("api/v1/modules/<slug:code>/", toggle_module, name="modules-toggle"),
     path("api/v1/rbac/matrix/", role_matrix, name="rbac-matrix"),

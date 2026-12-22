@@ -1,25 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { Eye, MoreHorizontal, Pencil } from "lucide-react";
+import { PatientStatus } from "../PatientStatus";
+import { patientDate, patientSexLabel } from "../patientFormatting";
 import { useAuth } from "../../auth/AuthProvider";
 import { hasPermission } from "../../auth/access";
 import FeedbackMessage from "../../../shared/components/FeedbackMessage";
-import { Badge, Button, Card, DataTable, EmptyState, LoadingState, PageHeader, SearchField, SelectInput } from "../../../shared/components/ui";
-import { fetchPatientDirectory, type PatientDirectoryFilters, type PatientDirectoryPatient, type PatientDirectoryResponse } from "../api";
+import { Button, Card, DataTable, EmptyState, LoadingState, PageHeader, SearchField, SelectInput } from "../../../shared/components/ui";
+import { fetchPatientDirectory, type PatientDirectoryFilters, type PatientDirectoryResponse } from "../api";
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100];
-
-function formatDate(value: string | null): string {
-  if (!value) return "Not recorded";
-  const dateOnly = value.slice(0, 10);
-  const [year, month, day] = dateOnly.split("-").map(Number);
-  if (!year || !month || !day) return "Not recorded";
-  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kathmandu" })
-    .format(new Date(Date.UTC(year, month - 1, day, 6)));
-}
-
-function sexLabel(value: PatientDirectoryPatient["sex"]): string {
-  return ({ M: "Male", F: "Female", O: "Other", U: "Unknown" } as const)[value];
-}
 
 export default function PatientDirectoryPage() {
   const { user } = useAuth();
@@ -126,14 +117,21 @@ export default function PatientDirectoryPage() {
       <DataTable>
         <thead><tr><th scope="col">UHID</th><th scope="col">Patient name</th><th scope="col">Gender</th><th scope="col">Date of birth</th><th scope="col">Primary contact</th><th scope="col">Registered</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
         <tbody>{result.results.map((patient) => <tr key={patient.id}>
-          <td><strong className="patient-directory-uhid">{patient.uhid}</strong></td>
-          <td><Link to={`/patients/${encodeURIComponent(patient.id)}`} className="patient-directory-name">{patient.name}</Link>{patient.name_local && <small>{patient.name_local}</small>}</td>
-          <td>{sexLabel(patient.sex)}</td>
-          <td>{formatDate(patient.dob)}</td>
-          <td>{patient.primary_contact ? <span aria-label="Masked primary contact">{patient.primary_contact}</span> : "Not recorded"}</td>
-          <td>{formatDate(patient.registered_at)}</td>
-          <td><Badge tone={patient.status === "active" ? "success" : patient.status === "deceased" ? "warning" : "neutral"}>{patient.status}</Badge></td>
-          <td><Link className="patient-directory-view" to={`/patients/${encodeURIComponent(patient.id)}`}>View</Link></td>
+          <td data-label="UHID"><strong className="patient-directory-uhid">{patient.uhid}</strong></td>
+          <td data-label="Patient name"><Link to={`/patients/${encodeURIComponent(patient.id)}`} className="patient-directory-name">{patient.name}</Link>{patient.name_local && <small>{patient.name_local}</small>}</td>
+          <td data-label="Gender">{patientSexLabel(patient.sex)}</td>
+          <td data-label="Date of birth">{patientDate(patient.dob)}</td>
+          <td data-label="Primary contact">{patient.primary_contact ? <span aria-label="Masked primary contact">{patient.primary_contact}</span> : "Not recorded"}</td>
+          <td data-label="Registered">{patientDate(patient.registered_at)}</td>
+          <td data-label="Status"><PatientStatus status={patient.status}/></td>
+          <td data-label="Actions"><DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild><button type="button" className="patient-menu-trigger" aria-label={`Actions for ${patient.name}`}><MoreHorizontal size={20}/></button></DropdownMenu.Trigger>
+            <DropdownMenu.Portal><DropdownMenu.Content className="patient-action-menu" align="end" sideOffset={5}>
+              <DropdownMenu.Label>Patient actions</DropdownMenu.Label>
+              <DropdownMenu.Item asChild><Link to={`/patients/${encodeURIComponent(patient.id)}`}><Eye size={16}/> View profile</Link></DropdownMenu.Item>
+              {canRegister && <DropdownMenu.Item asChild><Link to={`/patients/${encodeURIComponent(patient.id)}?edit=1`}><Pencil size={16}/> Edit profile</Link></DropdownMenu.Item>}
+            </DropdownMenu.Content></DropdownMenu.Portal>
+          </DropdownMenu.Root></td>
         </tr>)}</tbody>
       </DataTable>
       <div className="patient-directory-pagination" aria-label="Patient directory pagination">

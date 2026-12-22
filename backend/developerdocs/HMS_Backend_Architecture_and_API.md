@@ -1,38 +1,46 @@
 # HMS Backend Architecture and API
 
-This document preserves the original architecture/API entry point while correcting implementation drift. For the complete developer guide, start at [README](README.md).
+## Reading the implementation
 
-## Current implementation
+The current API is a Django REST Framework modular monolith backed by PostgreSQL.
+The browser is a separate React and TypeScript client. See the
+[architecture](architecture.md), [database guide](database-guide.md),
+[security](security.md) and [scheduling lifecycle](scheduling-security.md).
 
-The backend is Django 5.2 + Django REST Framework with four apps (`core`, `identity`, `patients`, `scheduling`) and PostgreSQL. It is a modular monolith, not a collection of independently deployed services. The API is under `/api/v1/`; OpenAPI is at `/api/schema/` and Swagger UI at `/api/docs/`.
+:::figure architecture
 
-The scheduling app **is mounted** at `/api/v1/scheduling/` in `config/urls.py`. It exposes department/practitioner choices, free slots and appointment collection/actions. Patient primary keys are UUIDs and scheduling stores real foreign keys to patients, practitioner profiles, facilities and departments. Any older version of this report claiming scheduling is unmounted or that these links are opaque IDs is outdated.
+## API contract
 
-## Backend boundaries
+The versioned API is under /api/v1/. The live schema is at /api/schema/ and
+Swagger at /api/docs/. The [generated OpenAPI contract](reference/openapi.json)
+and [operation index](reference/api-operations.md) describe the current
+implementation. The [API guide](api-reference.md) explains authentication,
+scope, errors and example payloads.
 
-- `core`: facilities, departments, module flags, number series and security audit events.
-- `identity`: users, staff/practitioner profiles, JWT, onboarding, facility access and RBAC.
-- `patients`: UHID, patient registration/search/detail and protected identifiers.
-- `scheduling`: schedules, slots, appointments and status-transition services.
+## Boundaries and data
 
-See [backend guide](backend-guide.md), [architecture](architecture.md) and [database guide](database-guide.md) for model relationships and internal flow.
+The five apps own core configuration, identity, patient records, scheduling and
+portal workflows. Cross-app foreign keys are real PostgreSQL relationships.
+Services enforce mutations and transaction boundaries. Selectors and permissions
+restrict reads. Module switches do not imply that every catalogued module has
+a working API.
 
-## Endpoint groups
+:::figure database
 
-| Group | Paths |
-|---|---|
-| Authentication | `/api/v1/auth/{login,refresh,logout,me}/`; `/api/v1/auth/password/{setup,change}/` |
-| Facility/staff/clinical setup | `/api/v1/facilities/`, `/departments/create/`, `/staff/accounts/…`, `/clinical-setup/{practitioners,schedules}/` |
-| Modules and RBAC | `/api/v1/modules/`, `/api/v1/rbac/{matrix,check}/`, `/staff/`, `/departments/`, `/roles/`, `/permissions/`, `/role-assignments/…`, `/role-permission-changes/`, `/security-events/` |
-| Patients | `GET, POST /api/v1/patients/` (directory/register), `/registration-options/`, `/search/`, `/{patient_uuid}/` |
-| Scheduling | `/api/v1/scheduling/departments/`, `/practitioners/`, `/slots/free/`, `/appointments/` and lifecycle actions |
+## Security and lifecycle
 
-Detailed method, access and payload descriptions are in [API reference](api-reference.md). Access checks combine authentication, permission, enabled module, facility scope and where applicable department/practitioner scope. See [security](security.md).
+Staff and patient JWT audiences are checked separately with session versions.
+Role grants are scoped to facilities and optionally departments. System
+superusers control global role definitions and privileged delegation. Patient
+portal access is bound to verified ownership and the configured facility.
+Django Admin has additional read-only and scope protections.
 
-## Workflow and operations
+:::figure lifecycle
 
-Patient registration is transactional and creates a UHID; scheduling slot booking uses a service and database constraints to prevent conflicts. Scheduling maintenance commands exist (`generate_slots`, `expire_holds`, `mark_no_shows`) but Docker Compose does not run a recurring scheduler. See [workflows](workflows.md) and [backend guide](backend-guide.md).
+## Deployment limitations
 
-## Configuration
-
-Local configuration uses `backend/.env` from `.env.example`. PostgreSQL is configured by `DATABASE_URL`; do not place actual credentials in documentation. See [setup](setup.md).
+The local Compose file provisions PostgreSQL only. Real SMS, payment evidence,
+recurring job orchestration, production monitoring, independent tamper-evident
+audit storage and comprehensive clinical modules require further work.
+SMTP delivery is synchronous after commit. Configure trusted HTTPS URLs,
+secrets, transport and a recovery plan before deployment.

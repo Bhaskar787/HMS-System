@@ -161,7 +161,7 @@ class PatientOutputSerializer(serializers.ModelSerializer):
             "addresses", "relationships", "created_at",
         )
 
-    def get_addresses(self, patient):
+    def get_addresses(self, patient) -> list[dict]:
         return [{
             "kind": address.kind,
             "province_id": address.province_id,
@@ -172,7 +172,7 @@ class PatientOutputSerializer(serializers.ModelSerializer):
             "is_current": address.is_current,
         } for address in patient.addresses.all()]
 
-    def get_relationships(self, patient):
+    def get_relationships(self, patient) -> list[dict]:
         return [{
             "name": relationship.name,
             "phone": relationship.phone,

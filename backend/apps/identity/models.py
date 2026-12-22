@@ -10,6 +10,41 @@ class User(AbstractUser):
     """Login account. Staff details live in StaffProfile, not here."""
 
     must_change_password = models.BooleanField(default=False)
+    session_version = models.PositiveBigIntegerField(default=0)
+    credential_digest = models.CharField(max_length=64, unique=True, null=True, blank=True, editable=False)
+    credential_expires_at = models.DateTimeField(null=True, blank=True, editable=False)
+    credential_purpose = models.CharField(max_length=10, blank=True, editable=False)
+    credential_attempts = models.PositiveSmallIntegerField(default=0, editable=False)
+
+    def save(self, *args, **kwargs):
+        # Serialize security-sensitive changes with credential redemption.
+        fields = kwargs.get("update_fields")
+        if self._state.adding or (fields is not None and not {"password", "is_active"} & set(fields)):
+            return super().save(*args, **kwargs)
+        from django.db import transaction
+        with transaction.atomic():
+            previous = type(self).objects.select_for_update().filter(pk=self.pk).values(
+                "password", "is_active", "session_version", "credential_digest", "credential_expires_at", "credential_purpose"
+            ).first()
+            if previous:
+                changed = any(
+                    (fields is None or field in fields) and getattr(self, field) != previous[field]
+                    for field in ("password", "is_active")
+                )
+                self.session_version = previous["session_version"] + int(changed)
+                if not changed:
+                    for field in ("credential_digest", "credential_expires_at", "credential_purpose"):
+                        setattr(self, field, previous[field])
+                if changed:
+                    self.credential_digest = None
+                    self.credential_expires_at = None
+                    self.credential_purpose = ""
+                    self.credential_attempts = 0
+                if fields is not None:
+                    kwargs["update_fields"] = set(fields) | {
+                        "session_version", "credential_digest", "credential_expires_at", "credential_purpose", "credential_attempts"
+                    }
+            return super().save(*args, **kwargs)
 
 
 class StaffProfile(AuditedModel):
@@ -49,6 +84,19 @@ class StaffProfile(AuditedModel):
                 name="staff_left_after_joined",
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        fields = kwargs.get("update_fields")
+        if self._state.adding or (fields is not None and "status" not in fields):
+            return super().save(*args, **kwargs)
+        from django.db import transaction
+        from .sessions import revoke_user_sessions
+        with transaction.atomic():
+            previous = type(self).objects.select_for_update().filter(pk=self.pk).values_list("status", flat=True).first()
+            result = super().save(*args, **kwargs)
+            if previous != self.status and self.user_id:
+                revoke_user_sessions(self.user_id)
+            return result
 
     def __str__(self):
         return f"{self.staff_code} {self.full_name}"
@@ -187,3 +235,17 @@ class RolePermissionCustomization(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="customized_role_permissions"
     )
     customized_at = models.DateTimeField(auto_now=True)
+
+
+class StaffEmailDelivery(models.Model):
+    """Delivery metadata only. Credentials and email bodies are never stored here."""
+    import uuid
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="staff_email_deliveries")
+    purpose = models.CharField(max_length=10)
+    status = models.CharField(max_length=10, default="pending")
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]

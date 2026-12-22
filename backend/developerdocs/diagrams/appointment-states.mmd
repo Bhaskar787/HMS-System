@@ -1,0 +1,12 @@
+stateDiagram-v2
+  [*] --> booked: counter / phone / walk-in
+  [*] --> held: online
+  held --> booked: approved demo confirmation
+  held --> expired: hold deadline
+  held --> cancelled: cancel
+  booked --> checked_in: same Kathmandu date, before deadline
+  booked --> cancelled: cancel
+  booked --> no_show: session end plus grace
+  booked --> rescheduled: replacement booking
+  checked_in --> in_consultation: assigned doctor
+  in_consultation --> completed: assigned doctor

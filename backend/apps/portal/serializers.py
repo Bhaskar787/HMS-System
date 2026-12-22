@@ -1,5 +1,4 @@
 from django.conf import settings
-from django.contrib.auth.password_validation import validate_password
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -10,50 +9,14 @@ from apps.scheduling.models import Appointment
 from .models import PatientAccount
 
 
-class _PasswordAndConsent(serializers.Serializer):
-    password = serializers.CharField(write_only=True, style={"input_type": "password"})
-    consent = serializers.BooleanField(help_text="Agreed to the privacy notice. Must be true.")
-
-    def validate_password(self, value):
-        validate_password(value)          # Django's rules: length, common passwords, ...
-        return value
-
-    def validate_consent(self, value):
-        if value is not True:
-            raise serializers.ValidationError("You must accept the privacy notice to continue.")
-        return value
 
 
-class PatientRegisterSerializer(_PasswordAndConsent):
-    """New patient. Phone or email (or both) is required."""
+class PortalFreeSlotRangeQuerySerializer(serializers.Serializer):
+    """A bounded forward availability window, interpreted in Nepal time."""
 
-    name = serializers.CharField(max_length=200)
-    sex = serializers.ChoiceField(choices=Patient.Sex.choices)
-    dob = serializers.DateField()
-    phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
-    email = serializers.EmailField(required=False, allow_blank=True)
-
-    def validate_dob(self, value):
-        if value > timezone.localdate():
-            raise serializers.ValidationError("Date of birth cannot be in the future.")
-        return value
-
-    def validate(self, data):
-        if not data.get("phone") and not data.get("email"):
-            raise serializers.ValidationError("Enter a phone number or an email.")
-        return data
-
-
-class PatientLinkSerializer(_PasswordAndConsent):
-    """Already a patient (registered at the desk): UHID + a phone or email on the record."""
-
-    uhid = serializers.CharField(max_length=30)
-    login = serializers.CharField(max_length=120, help_text="Phone number or email")
-
-
-class PatientLoginSerializer(serializers.Serializer):
-    login = serializers.CharField(max_length=120, help_text="Phone number or email")
-    password = serializers.CharField(write_only=True, style={"input_type": "password"})
+    practitioner_id = serializers.IntegerField(min_value=1)
+    date_from = serializers.DateField()
+    days = serializers.IntegerField(min_value=1, max_value=31, default=14)
 
 
 class PatientMeSerializer(serializers.ModelSerializer):
@@ -106,12 +69,19 @@ class PortalAppointmentSerializer(serializers.ModelSerializer):
     doctor = serializers.CharField(source="practitioner.staff.full_name")
     department = serializers.CharField(source="slot.department.name")
     fee_npr = serializers.SerializerMethodField(help_text="Consultation fee in NPR (placeholder for now)")
+    demo_confirmation_enabled = serializers.SerializerMethodField()
+
+    def get_demo_confirmation_enabled(self, obj) -> bool:
+        if not hasattr(self, "_confirmation_available"):
+            from .access import portal_capabilities
+            self._confirmation_available = portal_capabilities()["online_confirmation_available"]
+        return self._confirmation_available
 
     class Meta:
         model = Appointment
         fields = (
             "id", "status", "appointment_date", "start_at", "end_at", "doctor", "department",
-            "channel", "hold_expires_at", "fee_npr", "cancel_reason", "created_at",
+            "channel", "hold_expires_at", "fee_npr", "cancel_reason", "created_at", "demo_confirmation_enabled",
         )
         read_only_fields = fields
 

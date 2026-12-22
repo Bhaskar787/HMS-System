@@ -1,4 +1,4 @@
-import { api } from "../../shared/api/client";
+import { api, publicApi } from "../../shared/api/client";
 import type { ModuleFlag } from "../administration/api";
 
 export { getFacility, isLoggedIn, login, logout, setFacility } from "../../shared/api/client";
@@ -25,10 +25,13 @@ export type Me = {
     valid_to: string | null;
   }[];
   facility: string | null;
+  administration?: { department: string | null; delegatable_roles: string[] } | null;
   permissions: string[];
   modules: ModuleFlag[];
 };
 
 export const fetchMe = () => api<Me>("/api/v1/auth/me/");
-export const setupPassword = (token: string, password: string) => api<void>("/api/v1/auth/password/setup/", { method: "POST", body: JSON.stringify({ token, password }) });
+export type StaffSetupSession = { access: string; refresh: string; facility: string };
+export const setupPassword = (token: string, password: string) => publicApi<StaffSetupSession>(
+  "/api/v1/auth/password/setup/", { method: "POST", body: JSON.stringify({ token, password, sign_in: true }) });
 export const changePassword = (current_password: string, new_password: string) => api<void>("/api/v1/auth/password/change/", { method: "POST", body: JSON.stringify({ current_password, new_password }) });
