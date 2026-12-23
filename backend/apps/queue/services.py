@@ -412,3 +412,18 @@ def ticket_status(ticket, now=None):
         "estimated_wait_minutes": wait_minutes,
         "checked_at": now,
     }
+
+# --- nightly clean-up ---
+
+NO_SHOW_FROM = [WalkInTicket.Status.ISSUED, WalkInTicket.Status.WAITING, WalkInTicket.Status.CALLED]
+
+
+def mark_walk_in_no_shows(now=None):
+    """a ticket still issued, waiting or called after its session day was
+    never seen, so it becomes no-show. Run nightly (after midnight, Nepal time).
+    In-consultation tickets are left alone: the doctor saw the patient and must
+    complete the visit. Returns how many tickets were marked."""
+    today = timezone.localtime(now or timezone.now()).date()
+    return WalkInTicket.objects.filter(session_date__lt=today, status__in=NO_SHOW_FROM).update(
+        status=WalkInTicket.Status.NO_SHOW
+    )
