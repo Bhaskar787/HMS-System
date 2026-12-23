@@ -1,3 +1,5 @@
+"""Walk-in ticket rules. Views only translate HTTP; every rule lives here."""
+
 import datetime as dt
 import secrets
 from dataclasses import dataclass
@@ -5,7 +7,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Max
+from django.db.models import Case, IntegerField, Max, Value, When
 from django.utils import timezone
 
 from apps.patients.models import Patient
@@ -83,7 +85,7 @@ def next_walk_in_session(practitioner_id, facility_id, now=None):
             tickets = WalkInTicket.objects.filter(schedule=schedule, session_date=day)
             used = tickets.exclude(status=WalkInTicket.Status.CANCELLED).count()
             if used >= schedule.walk_in_capacity:
-                continue                                
+                continue                                # full
             highest = tickets.aggregate(n=Max("token_number"))["n"] or 0
             return SessionOpening(
                 schedule=schedule, day=day, start_at=start, end_at=end, cutoff_at=cutoff_at,
@@ -124,7 +126,7 @@ def issue_ticket(patient_id, practitioner_id, facility, issued_by=None, priority
             f"This doctor has no walk-in session with tickets left in the next {LOOKAHEAD_DAYS} days."
         )
 
-    # one place per patient, per doctor, per day.
+    # Decision 10: one place per patient, per doctor, per day.
     if WalkInTicket.objects.filter(
         patient=patient, practitioner_id=practitioner_id, session_date=opening.day,
         status__in=WalkInTicket.ACTIVE,
@@ -142,7 +144,7 @@ def issue_ticket(patient_id, practitioner_id, facility, issued_by=None, priority
                 practitioner=schedule.practitioner, schedule=schedule, patient=patient,
                 session_date=opening.day, session_start_at=opening.start_at, session_end_at=opening.end_at,
                 room=schedule.room, token_number=opening.next_token_number,
-                # same-day tickets are arrived at once; future-day ones check in later.
+                # Decision 11: same-day tickets are arrived at once; future-day ones check in later.
                 status=WalkInTicket.Status.WAITING if same_day else WalkInTicket.Status.ISSUED,
                 arrived_at=now if same_day else None,
                 priority_reason=priority_reason, approx_time=opening.approx_time(now),
@@ -162,7 +164,7 @@ def _locked(ticket_id):
 
 @transaction.atomic
 def check_in(ticket_id, now=None):
-    """The patient has arrived: issued -> waiting, only on the ticket's day
+    """The patient has arrived (decision 11): issued -> waiting, only on the ticket's day
     and before its session ends. Same-day tickets are already waiting."""
     now = timezone.localtime(now or timezone.now())
     ticket = _locked(ticket_id)
@@ -202,6 +204,106 @@ def ticket_for_print(ticket):
     """Only a live ticket that is not yet with the doctor can be (re)printed."""
     if ticket.status not in PRINTABLE:
         raise QueueError(f"Cannot print a ticket that is '{ticket.status}'.")
-    return ticket  
-    
-    
+    return ticket
+
+
+# --- doctor's queue ---
+
+NOW_SERVING = (WalkInTicket.Status.CALLED, WalkInTicket.Status.IN_CONSULTATION)
+
+
+def call_order(queryset):
+    """Order of calling (decision 12): earlier session first; then patients never sent
+    back; then priority (elderly, disabled, pregnant); then token number."""
+    return queryset.annotate(
+        _no_priority=Case(When(priority_reason="", then=Value(1)), default=Value(0), output_field=IntegerField())
+    ).order_by("session_start_at", "recall_count", "_no_priority", "token_number")
+
+
+def doctor_day_tickets(practitioner_id, facility, day):
+    """One doctor's walk-in tickets for one day, inside the patient privacy boundary."""
+    return WalkInTicket.objects.filter(
+        practitioner_id=practitioner_id, facility=facility, session_date=day,
+        patient__in=visible_patient_queryset(facility),
+    ).select_related("patient")
+
+
+def doctor_queue(practitioner_id, facility, now=None):
+    """Today's queue for the doctor's screen."""
+    now = timezone.localtime(now or timezone.now())
+    tickets = doctor_day_tickets(practitioner_id, facility, now.date())
+    counts = {s: 0 for s in WalkInTicket.Status.values}
+    for value in tickets.values_list("status", flat=True):
+        counts[value] += 1
+    return {
+        "date": now.date(),
+        "now_serving": tickets.filter(status__in=NOW_SERVING).order_by("called_at").first(),
+        "waiting": list(call_order(tickets.filter(status=WalkInTicket.Status.WAITING))),
+        "counts": counts,
+    }
+
+
+@transaction.atomic
+def call_next(practitioner_id, facility, now=None):
+    """Call the next arrived patient. Only one patient is with the doctor at a time:
+    the current one must be started-and-finished or sent back first."""
+    now = timezone.localtime(now or timezone.now())
+    _lock_doctor_tickets(practitioner_id)            # two open screens can't call two patients
+    tickets = doctor_day_tickets(practitioner_id, facility, now.date())
+    current = tickets.filter(status__in=NOW_SERVING).first()
+    if current is not None:
+        raise QueueError(
+            f"{current.token} is still {current.get_status_display().lower()}. "
+            "Finish or send them back before calling the next patient."
+        )
+    ticket = call_order(tickets.filter(status=WalkInTicket.Status.WAITING)).first()
+    if ticket is None:
+        raise QueueError("No one is waiting.")
+    ticket = _locked(ticket.pk)
+    ticket.status = WalkInTicket.Status.CALLED
+    ticket.called_at = now
+    ticket.save(update_fields=["status", "called_at"])
+    return ticket
+
+
+def _doctors_ticket(ticket_id, practitioner_id):
+    ticket = _locked(ticket_id)
+    if ticket.practitioner_id != practitioner_id:     # views already hide others; belt and braces
+        raise QueueError("This ticket is in another doctor's queue.")
+    return ticket
+
+
+@transaction.atomic
+def start_consultation(ticket_id, practitioner_id, now=None):
+    """The called patient came in: called -> in consultation."""
+    ticket = _doctors_ticket(ticket_id, practitioner_id)
+    if ticket.status != WalkInTicket.Status.CALLED:
+        raise QueueError(f"Cannot start a consultation for a ticket that is '{ticket.status}'.")
+    ticket.status = WalkInTicket.Status.IN_CONSULTATION
+    ticket.consultation_started_at = timezone.localtime(now or timezone.now())
+    ticket.save(update_fields=["status", "consultation_started_at"])
+    return ticket
+
+
+@transaction.atomic
+def complete(ticket_id, practitioner_id, now=None):
+    """The doctor has finished: in consultation -> completed."""
+    ticket = _doctors_ticket(ticket_id, practitioner_id)
+    if ticket.status != WalkInTicket.Status.IN_CONSULTATION:
+        raise QueueError(f"Cannot complete a ticket that is '{ticket.status}'.")
+    ticket.status = WalkInTicket.Status.COMPLETED
+    ticket.completed_at = timezone.localtime(now or timezone.now())
+    ticket.save(update_fields=["status", "completed_at"])
+    return ticket
+
+
+@transaction.atomic
+def send_back(ticket_id, practitioner_id):
+    """Called but not present: back to waiting, behind everyone not yet sent back."""
+    ticket = _doctors_ticket(ticket_id, practitioner_id)
+    if ticket.status != WalkInTicket.Status.CALLED:
+        raise QueueError(f"Only a called ticket can be sent back, not one that is '{ticket.status}'.")
+    ticket.status = WalkInTicket.Status.WAITING
+    ticket.recall_count += 1
+    ticket.save(update_fields=["status", "recall_count"])
+    return ticket

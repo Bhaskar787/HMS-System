@@ -61,7 +61,8 @@ class WalkInTicketSerializer(serializers.ModelSerializer):
             "public_code", "arrived_at", "issued_by", "created_at",
         ]
         read_only_fields = fields
-        
+
+
 class CancelTicketSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=200)
 
@@ -80,7 +81,7 @@ def _local_hhmm(value):
 
 
 class TicketPrintSerializer(serializers.ModelSerializer):
-    """Exactly what the printed ticket shows. The frontend draws it,
+    """Exactly what the printed ticket shows (decision 13). The frontend draws it,
     prints it, and turns public_code into a QR code later."""
 
     hospital = serializers.CharField(source="facility.name")
@@ -123,4 +124,31 @@ class TicketPrintSerializer(serializers.ModelSerializer):
     def get_note(self, ticket):
         if ticket.status == WalkInTicket.Status.ISSUED:
             return "Please check in at the desk on the day of your visit. The time is approximate."
-        return "The time is approximate. Please wait for your token to be called."       
+        return "The time is approximate. Please wait for your token to be called."
+
+
+class DoctorQueueTicketSerializer(serializers.ModelSerializer):
+    """One line on the doctor's screen."""
+
+    token = serializers.CharField()
+    uhid = serializers.CharField(source="patient.uhid")
+    patient_name = serializers.CharField(source="patient.name")
+    priority = serializers.CharField(source="get_priority_reason_display")
+
+    class Meta:
+        model = WalkInTicket
+        fields = [
+            "id", "token", "status", "uhid", "patient_name", "priority_reason", "priority",
+            "arrived_at", "called_at", "consultation_started_at", "recall_count", "room",
+        ]
+
+
+class DoctorQueueSerializer(serializers.Serializer):
+    doctor_name = serializers.CharField()
+    date = serializers.DateField()
+    now_serving = DoctorQueueTicketSerializer(allow_null=True)
+    waiting = DoctorQueueTicketSerializer(many=True, help_text="In calling order")
+    not_arrived = serializers.IntegerField(help_text="Future-day style tickets still 'issued' today")
+    completed = serializers.IntegerField()
+    cancelled = serializers.IntegerField()
+    no_show = serializers.IntegerField()

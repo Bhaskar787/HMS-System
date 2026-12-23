@@ -11,12 +11,15 @@ from rest_framework.views import APIView
 from apps.core.audit import record_security_event
 from apps.identity.access import department_for_request, facility_for_request
 from apps.identity.permissions import require_module, require_permission
+from apps.identity.selectors import practitioner_for_user
 from apps.patients.selectors import visible_patient_queryset
 
 from . import services
 from .models import WalkInTicket
 from .serializers import (
     CancelTicketSerializer,
+    DoctorQueueSerializer,
+    DoctorQueueTicketSerializer,
     IssueTicketSerializer,
     NextSessionQuerySerializer,
     NextSessionSerializer,
@@ -160,3 +163,93 @@ class WalkInTicketViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, view
         except services.QueueError as error:
             return refused(error)
         return Response(TicketPrintSerializer(ticket).data)
+
+
+# --- doctor's queue ---
+# Doctors only (emr.write, like starting an appointment consultation), and always
+# their own queue: the practitioner comes from the login, never from the request.
+CAN_TREAT = [require_module("queue"), require_permission("emr.write")]
+
+
+class DoctorQueueMixin:
+    permission_classes = CAN_TREAT
+
+    def doctor(self, request):
+        """(facility, practitioner) for the signed-in doctor, or an error Response."""
+        facility = facility_for_request(request)
+        if facility is None:
+            return None, None, no_facility()
+        practitioner = practitioner_for_user(request.user, facility)
+        if practitioner is None:
+            return None, None, Response(
+                {"detail": "Only a doctor with a practitioner profile at this facility has a queue."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return facility, practitioner, None
+
+    def audit(self, request, ticket, what):
+        record_security_event(
+            request=request, actor=request.user, facility=ticket.facility,
+            action=f"walk_in.{what}", result="success", resource_type="walk_in_ticket",
+            resource_id=ticket.pk, metadata={"status": ticket.status, "token": ticket.token},
+        )
+
+
+class DoctorQueueView(DoctorQueueMixin, APIView):
+    @extend_schema(responses=DoctorQueueSerializer)
+    def get(self, request):
+        """Today's walk-in queue of the signed-in doctor: now serving, waiting (calling order), counts."""
+        facility, practitioner, error = self.doctor(request)
+        if error:
+            return error
+        queue = services.doctor_queue(practitioner.pk, facility)
+        counts = queue["counts"]
+        return Response(DoctorQueueSerializer({
+            "doctor_name": practitioner.staff.full_name, "date": queue["date"],
+            "now_serving": queue["now_serving"], "waiting": queue["waiting"],
+            "not_arrived": counts["issued"], "completed": counts["completed"],
+            "cancelled": counts["cancelled"], "no_show": counts["no_show"],
+        }).data)
+
+
+class DoctorCallNextView(DoctorQueueMixin, APIView):
+    @extend_schema(request=None, responses=DoctorQueueTicketSerializer)
+    def post(self, request):
+        """Call the next arrived patient (priority first, then token order)."""
+        facility, practitioner, error = self.doctor(request)
+        if error:
+            return error
+        try:
+            ticket = services.call_next(practitioner.pk, facility)
+        except services.QueueError as problem:
+            return refused(problem)
+        self.audit(request, ticket, "called")
+        return Response(DoctorQueueTicketSerializer(ticket).data)
+
+
+class DoctorTicketActionView(DoctorQueueMixin, APIView):
+    """start / complete / send-back on one ticket in the doctor's own queue."""
+
+    ACTIONS = {
+        "start": (services.start_consultation, "consultation_started"),
+        "complete": (services.complete, "completed"),
+        "send-back": (services.send_back, "sent_back"),
+    }
+
+    @extend_schema(request=None, responses=DoctorQueueTicketSerializer)
+    def post(self, request, ticket_id, action_name):
+        facility, practitioner, error = self.doctor(request)
+        if error:
+            return error
+        if action_name not in self.ACTIONS:
+            return Response({"detail": "Unknown action."}, status=status.HTTP_404_NOT_FOUND)
+        visible = services.doctor_day_tickets(practitioner.pk, facility, timezone.localdate())
+        if not visible.filter(pk=ticket_id).exists():
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        func, what = self.ACTIONS[action_name]
+        try:
+            ticket = func(ticket_id, practitioner.pk)
+        except services.QueueError as problem:
+            return refused(problem)
+        self.audit(request, ticket, what)
+        return Response(DoctorQueueTicketSerializer(ticket).data)

@@ -60,6 +60,12 @@ class WalkInTicket(AuditedModel):
     )
 
     arrived_at = models.DateTimeField(null=True, blank=True)
+    called_at = models.DateTimeField(null=True, blank=True, help_text="Last time the doctor called this token")
+    consultation_started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    recall_count = models.PositiveSmallIntegerField(
+        default=0, help_text="Times sent back to waiting (not present when called); goes behind others",
+    )
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.CharField(max_length=200, blank=True)
 
