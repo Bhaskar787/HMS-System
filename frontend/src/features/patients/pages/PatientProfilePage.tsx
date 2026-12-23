@@ -1,16 +1,18 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ContactRound, FileText, MapPin, Pencil, ShieldCheck, UserRound, UsersRound } from "lucide-react";
 import { toast } from "sonner";
-import { fetchPatient, fetchPatientRegistrationOptions, updatePatient, type PatientDetail, type RegistrationOptions } from "../api";
+import { fetchPatient, fetchPatientRegistrationOptions, type PatientDetail, type RegistrationOptions } from "../api";
 import { PatientStatus } from "../PatientStatus";
 import { patientDate, patientSexLabel } from "../patientFormatting";
 import { useAuth } from "../../auth/AuthProvider";
 import { hasPermission } from "../../auth/access";
 import { isModuleEnabled } from "../../auth/access";
+import { PatientCorrectionPanel, PatientCorrectionHistory } from "../PatientCorrectionPanel";
+import { PatientLifecyclePanel } from "../PatientLifecyclePanel";
 import { PortalRecovery } from "../PortalRecovery";
 import FeedbackMessage from "../../../shared/components/FeedbackMessage";
-import { Button, Card, LoadingState, PageHeader, SelectInput, TextInput } from "../../../shared/components/ui";
+import { Button, Card, LoadingState, PageHeader } from "../../../shared/components/ui";
 
 type Draft = Pick<PatientDetail, "name" | "name_local" | "sex" | "dob" | "dob_is_estimated" | "category_id">;
 const draftFrom = (patient: PatientDetail): Draft => ({
@@ -44,19 +46,39 @@ function PatientProfile({ patientId }: { patientId: string }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [options, setOptions] = useState<RegistrationOptions | null>(null);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
-    void fetchPatient(patientId).then((item) => {
-      if (active) { setPatient(item); setDraft(draftFrom(item)); }
-    }).catch((reason: unknown) => {
-      if (active) setError(reason instanceof Error ? reason.message : "Could not load patient profile.");
-    }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [patientId, retry]);
+    let sequence = 0;
+    const load = () => {
+      if (document.visibilityState === "hidden") return;
+      const id = ++sequence;
+      void fetchPatient(patientId).then((item) => {
+        if (active && id === sequence) {
+          setPatient(item);
+          // Preserve a draft while the user is editing.
+          setDraft(previous => previous ?? draftFrom(item));
+          setError("");
+        }
+      }).catch((reason: unknown) => {
+        if (active && id === sequence) {
+          setPatient(null); setDraft(null);
+          setError(reason instanceof Error ? reason.message : "Could not load patient profile.");
+        }
+      }).finally(() => { if (active && id === sequence) setLoading(false); });
+    };
+    load();
+    const timer = window.setInterval(load, 60_000);
+    window.addEventListener("focus", load);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      active = false; window.clearInterval(timer);
+      window.removeEventListener("focus", load); document.removeEventListener("visibilitychange", load);
+    };
+  }, [patientId, retry, revision]);
 
   useEffect(() => {
     let active = true;
@@ -76,22 +98,6 @@ function PatientProfile({ patientId }: { patientId: string }) {
     setEditing(false);
   }
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (!draft || !draft.name.trim() || saving) return;
-    setSaving(true); setError("");
-    try {
-      const updated = await updatePatient(patientId, {
-        name: draft.name.trim(), name_local: draft.name_local.trim(), sex: draft.sex,
-        dob: draft.dob, dob_is_estimated: draft.dob_is_estimated, category: draft.category_id,
-      });
-      setPatient(updated); setDraft(draftFrom(updated)); setEditing(false);
-      toast.success("Patient profile updated.");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not update patient profile.");
-    } finally { setSaving(false); }
-  }
-
   if (loading) return <LoadingState label="Loading patient profile…"/>;
   if (!patient || !draft) return <div className="page-stack">
     <PageHeader title="Patient profile unavailable"/>
@@ -109,6 +115,9 @@ function PatientProfile({ patientId }: { patientId: string }) {
     <PageHeader eyebrow="Patient record" title={editing ? "Edit patient profile" : "Patient profile"}
       description={editing ? "Update demographic details for this record." : "Review the patient’s registered information."}
       actions={canEdit && !editing ? <Button onClick={() => { setDraft(draftFrom(patient)); setError(""); setEditing(true); }}><Pencil size={16}/> Edit profile</Button> : undefined}/>
+    {!editing && canEdit && <Link className="button button-secondary" to={`/patients/department-access?patient=${encodeURIComponent(patientId)}`}>Request department access</Link>}
+    {!editing && (hasPermission(user, "registration.review_duplicates") || hasPermission(user, "registration.read_merge_history")) &&
+      <Link className="button button-secondary" to={`/patients/duplicates?source=${encodeURIComponent(patientId)}`}>Review duplicates and merge history</Link>}
     {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
     <Card className="patient-profile-identity">
       <span className="patient-profile-avatar" aria-hidden="true"><UserRound size={25}/></span>
@@ -119,26 +128,9 @@ function PatientProfile({ patientId }: { patientId: string }) {
       <PatientStatus status={patient.status}/>
     </Card>
 
-    {editing ? <Card className="patient-profile-section">
-      <div className="patient-section-heading"><span className="patient-section-icon"><Pencil size={18}/></span><h2>Demographic details</h2></div>
-      <p className="patient-section-help">The UHID and clinical record status are managed separately.</p>
-      <form className="patient-profile-form" onSubmit={(event) => void save(event)}>
-        <label>Full name<TextInput required maxLength={200} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })}/></label>
-        <label>Local-language name<TextInput maxLength={200} value={draft.name_local} onChange={(event) => setDraft({ ...draft, name_local: event.target.value })}/></label>
-        <label>Gender<SelectInput value={draft.sex} onChange={(event) => setDraft({ ...draft, sex: event.target.value as Draft["sex"] })}>
-          {(["M", "F", "O", "U"] as const).map((sex) => <option key={sex} value={sex}>{patientSexLabel(sex)}</option>)}
-        </SelectInput></label>
-        <label>Date of birth<TextInput type="date" value={draft.dob ?? ""} onChange={(event) => setDraft({ ...draft, dob: event.target.value || null })}/></label>
-        <label>Category<SelectInput value={draft.category_id ?? ""} disabled={!options} onChange={(event) => setDraft({ ...draft, category_id: event.target.value ? Number(event.target.value) : null })}>
-          <option value="">No category</option>
-          {draft.category_id && !options?.categories.some((item) => item.id === draft.category_id) && <option value={draft.category_id}>{patient.category ?? "Current category"}</option>}
-          {options?.categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </SelectInput></label>
-        <label className="patient-check"><input type="checkbox" checked={draft.dob_is_estimated} onChange={(event) => setDraft({ ...draft, dob_is_estimated: event.target.checked })}/> Estimated date of birth</label>
-        <div className="patient-profile-actions"><Button disabled={saving || !draft.name.trim()}>{saving ? "Saving…" : "Save changes"}</Button>
-          <Button type="button" variant="secondary" disabled={saving} onClick={cancelEdit}>Cancel</Button></div>
-      </form>
-    </Card> : <ProfileSection icon={<UserRound size={18}/>} title="Demographic details">
+    {editing ? <PatientCorrectionPanel patient={patient} options={options}
+      permissions={user?.permissions ?? []}
+      onCancel={cancelEdit} onSaved={updated => { setPatient(updated); setRevision(value => value + 1); setDraft(draftFrom(updated)); setEditing(false); toast.success("Correction saved."); }}/ > : <ProfileSection icon={<UserRound size={18}/>} title="Demographic details">
       <DetailGrid rows={[["Full name", patient.name], ["Local-language name", patient.name_local], ["Gender", patientSexLabel(patient.sex)],
         ["Date of birth", `${patientDate(patient.dob)}${patient.dob && patient.dob_is_estimated ? " (estimated)" : ""}`],
         ["Category", patient.category], ["Registered facility", patient.registered_facility]]}/>
@@ -171,6 +163,8 @@ function PatientProfile({ patientId }: { patientId: string }) {
         </div>) : <p className="patient-section-empty">No relationships recorded.</p>}
       </ProfileSection>
     </div>
+    {!editing && hasPermission(user, "registration.read") && hasPermission(user, "registration.read_correction_history") && <PatientCorrectionHistory key={patientId + revision} patientId={patientId}/>}
+    {!editing && <PatientLifecyclePanel patientId={patientId}/> }
     {!editing && canEdit && hasPermission(user, "portal.recover_account") && isModuleEnabled(user, "portal") &&
       <PortalRecovery patientId={patientId} />}
     <div className="patient-profile-footnote"><FileText size={15}/> Patient record · {patient.uhid}</div>

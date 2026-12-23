@@ -143,6 +143,8 @@ class RBACAdminSecurityTests(TestCase):
         self.assertTrue(RoleAssignment.objects.filter(pk=other_assignment.pk).exists())
 
     def test_role_grants_permission_definitions_and_role_groups_are_immutable(self):
+        self.staff_admin.is_superuser = True
+        self.staff_admin.save(update_fields=["is_superuser"])
         self.grant_permissions(
             RolePermission, "view_rolepermission", "add_rolepermission",
             "change_rolepermission", "delete_rolepermission",
@@ -190,6 +192,8 @@ class RBACAdminSecurityTests(TestCase):
         self.assertTrue(RolePermission.objects.filter(pk=self.grant.pk).exists())
 
     def test_history_and_customization_are_read_only_but_available_to_authorized_users(self):
+        self.staff_admin.is_superuser = True
+        self.staff_admin.save(update_fields=["is_superuser"])
         self.grant_permissions(
             RolePermissionChange, "view_rolepermissionchange", "add_rolepermissionchange",
             "change_rolepermissionchange", "delete_rolepermissionchange",

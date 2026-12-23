@@ -203,9 +203,8 @@ class PatientModelTests(PatientBase):
             )
             foreign_key_settings = cursor.fetchall()
 
-        # Ten existing Patient relationships plus the legacy crosswalk FK,
-        # plus portal.PatientAccount.patient and AssistedVerification.patient.
-        self.assertEqual(len(foreign_key_settings), 13)
+        # Merge and department-access history each add two protected patient FKs.
+        self.assertEqual(len(foreign_key_settings), 18)
         self.assertTrue(all(is_deferrable and initially_deferred for is_deferrable, initially_deferred in foreign_key_settings))
 
     def test_primary_key_is_generated_uuid_and_has_rollback_crosswalk(self):
@@ -499,8 +498,10 @@ class RelationshipAndMergeRecordTests(PatientBase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             self.merge_record(c, b, self.user_a, self.user_b)
         first.unmerged_at = timezone.now()
-        first.save()
-        self.merge_record(c, b, self.user_a, self.user_b)
+        with self.assertRaises(AppendOnlyError):
+            first.save()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.merge_record(c, b, self.user_a, self.user_b)
 
 
 class SeedPatientsTests(TestCase):

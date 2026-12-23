@@ -147,6 +147,7 @@ class MeSerializer(serializers.Serializer):
     facility = serializers.CharField(allow_null=True)
     administration = serializers.JSONField(allow_null=True)
     permissions = serializers.ListField(child=serializers.CharField())
+    facility_permissions = serializers.ListField(child=serializers.CharField())
     modules = ModuleFlagSerializer(many=True)
 
 

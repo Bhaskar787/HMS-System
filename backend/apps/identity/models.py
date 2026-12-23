@@ -4,6 +4,21 @@ from django.db import models
 from django.db.models import F, Q
 
 from apps.core.models import AuditedModel, Department, Facility, ImmutableAuditQuerySet
+from apps.core.errors import AppendOnlyError
+
+
+class RoleAssignmentQuerySet(models.QuerySet):
+    def delete(self):
+        raise AppendOnlyError("Role assignments must be revoked and retained.")
+
+    def update(self, **kwargs):
+        raise AppendOnlyError("Change role assignments through the delegation service.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise AppendOnlyError("Role assignments cannot be bulk updated.")
+
+    def bulk_create(self, objs, *args, **kwargs):
+        raise AppendOnlyError("Create role assignments individually.")
 
 
 class User(AbstractUser):
@@ -53,6 +68,7 @@ class StaffProfile(AuditedModel):
 
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
+        SUSPENDED = "suspended", "Suspended"
         ON_LEAVE = "on_leave", "On leave"
         LEFT = "left", "Left"
 
@@ -61,7 +77,7 @@ class StaffProfile(AuditedModel):
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         related_name="staff_profile",
     )
     full_name = models.CharField(max_length=200)
@@ -111,7 +127,7 @@ class PractitionerProfile(AuditedModel):
         NHPC = "NHPC", "Nepal Health Professional Council"
         NPC = "NPC", "Nepal Pharmacy Council"
 
-    staff = models.OneToOneField(StaffProfile, on_delete=models.CASCADE, related_name="practitioner")
+    staff = models.OneToOneField(StaffProfile, on_delete=models.PROTECT, related_name="practitioner")
     specialty = models.CharField(max_length=100, blank=True)
     council = models.CharField(max_length=5, choices=Council.choices)
     registration_no = models.CharField(max_length=50)
@@ -130,7 +146,7 @@ class RoleAssignment(AuditedModel):
     """A role (Django Group) held by a user at a facility, optionally
     narrowed to one department and a date range."""
 
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="role_assignments")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="role_assignments")
     group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name="+")
     facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="+")
     department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
@@ -141,9 +157,29 @@ class RoleAssignment(AuditedModel):
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         related_name="revoked_role_assignments",
     )
+    objects = RoleAssignmentQuerySet.as_manager()
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError("Role assignments must be revoked and retained.")
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            old = type(self).objects.filter(pk=self.pk).values(
+                "user_id", "group_id", "facility_id", "department_id", "valid_from",
+                "revoked_at", "revoked_by_id",
+            ).first()
+            if old and any(getattr(self, key) != old[key] for key in (
+                "user_id", "group_id", "facility_id", "department_id", "valid_from",
+            )):
+                raise AppendOnlyError("Create a new assignment to change its identity or scope.")
+            if old and old["revoked_at"] and (
+                self.revoked_at != old["revoked_at"] or self.revoked_by_id != old["revoked_by_id"]
+            ):
+                raise AppendOnlyError("Revoked assignments cannot be restored in place.")
+        return super().save(*args, **kwargs)
 
     class Meta:
         constraints = [
@@ -174,7 +210,7 @@ class ModulePermission(models.Model):
 
     code = models.CharField(max_length=80, unique=True)
     module = models.ForeignKey("core.Module", on_delete=models.CASCADE, related_name="permissions")
-    action = models.CharField(max_length=20)
+    action = models.CharField(max_length=40)
     name = models.CharField(max_length=120)
 
     class Meta:

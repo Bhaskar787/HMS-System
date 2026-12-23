@@ -10,7 +10,13 @@ from .rbac_catalog import ROLES, all_permission_codes, permission_code, permissi
 
 
 ACTION_LABELS = {"read": "Read", "write": "Create and update", "approve": "Approve or authorise"}
-PERMISSION_NAMES = {"appointments.manage_own_setup": "Manage own practitioner setup",
+PERMISSION_NAMES = {"registration.correct_patient": "Correct sensitive patient identity",
+                    "registration.correct_patient_identifier": "Correct patient identifiers",
+                    "registration.read_correction_history": "Read patient correction history",
+                    "registration.correct_patient_contact": "Correct patient contacts", "portal.manage_account_status": "Manage patient portal account status",
+                    "registration.manage_consent": "Manage patient consent", "appointments.manage_own_setup": "Manage own practitioner setup",
+                    "appointments.manage_schedule_lifecycle": "Manage clinical schedule lifecycle",
+                    "appointments.manage_own_schedule_lifecycle": "Manage own schedule lifecycle",
                     "portal.recover_account": "Authorize in-person patient portal recovery"}
 
 

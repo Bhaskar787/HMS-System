@@ -71,13 +71,13 @@ def _scoped_assignments(user, facility: Facility | None, department: Department 
     return qs
 
 
-def granted_permission_codes(user, *, facility=None, department=None) -> set[str]:
+def granted_permission_codes(user, *, facility=None, department=None, explicit_only=False) -> set[str]:
     """Permissions from today's role assignments, ignoring module switches."""
     if not getattr(user, "is_authenticated", False):
         return set()
     if not getattr(user, "is_active", False):
         return set()
-    if getattr(user, "is_superuser", False):
+    if getattr(user, "is_superuser", False) and not explicit_only:
         staff = staff_profile_for(user)
         if staff is not None and (
             staff.status != StaffProfile.Status.ACTIVE or not staff.facility.is_active

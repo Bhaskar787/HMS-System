@@ -38,6 +38,7 @@ StaffAccountResponse = response_shape("StaffAccountResponse", **{
     "can_manage": serializers.BooleanField(), "must_change_password": serializers.BooleanField(),
     "account_state": string(), "delivery_status": string(True), "delivery_id": string(True), "delivery_purpose": string(True),
     "resend_available_at": string(True),
+    "lifecycle_actions": serializers.ListField(child=serializers.ChoiceField(choices=("suspend", "reactivate", "depart"))),
     "roles": StaffRole(many=True),
 })
 SetupLink = response_shape("SetupLink", staff_code=string(), username=string(), setup_token=string(), expires_in=number())
@@ -51,7 +52,8 @@ PractitionerReadiness = response_shape("PractitionerReadiness", staff_code=strin
 ClinicalSchedule = response_shape("ClinicalSchedule", id=number(), staff_code=string(), practitioner_name=string(),
     department_code=string(), department_name=string(), weekday=number(), weekday_name=string(),
     start_time=string(), end_time=string(), slot_minutes=number(), valid_from=string(), valid_to=string(True),
-    is_active=serializers.BooleanField(), upcoming_slot_count=number(), next_slot_date=string(True), next_slot_time=string(True))
+    is_active=serializers.BooleanField(), upcoming_slot_count=number(), next_slot_date=string(True), next_slot_time=string(True),
+    lifecycle_actions=serializers.ListField(child=serializers.CharField()))
 class ClinicalScheduleSaved(ClinicalSchedule):
     slots_created = serializers.IntegerField()
     already_existed = serializers.BooleanField()

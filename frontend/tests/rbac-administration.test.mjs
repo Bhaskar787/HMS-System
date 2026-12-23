@@ -135,7 +135,7 @@ test("RBAC history screen is behind the existing admin read route guard", async 
 
 test("RBAC history and revocation clients use existing API contracts", async () => {
   const url = new URL("../src/features/administration/api.ts", import.meta.url);
-  const source = (await readFile(url, "utf8")).replace('import { api } from "../../shared/api/client";', "const api = (...args) => globalThis.__rbacApiMock(...args);");
+  const source = (await readFile(url, "utf8")).replace('import { api, facilityApi } from "../../shared/api/client";', "const api = (...args) => globalThis.__rbacApiMock(...args); const facilityApi = api;");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   const api = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
   const calls = [];

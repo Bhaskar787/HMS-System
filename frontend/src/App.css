@@ -926,6 +926,9 @@ label { color: #52627a; font-size: calc(10px * var(--hms-text-scale, 1)); font-w
 .dialog > p { margin: 0 0 15px; color: #77859a; font-size: calc(11px * var(--hms-text-scale, 1)); }
 .dialog-field { display: grid; gap: 7px; margin: 14px 0; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.lifecycle-dialog-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(13, 27, 47, .38); }
+.lifecycle-dialog { position: fixed; z-index: 101; top: 50%; left: 50%; transform: translate(-50%, -50%); max-height: 85svh; overflow: auto; }
+.lifecycle-dialog input, .lifecycle-dialog textarea { width: 100%; border: 1px solid #d4deea; border-radius: 8px; padding: 9px; }
 .shell { max-width: 100%; padding: 0; }
 .hint { color: #7c899c; font-size: calc(10px * var(--hms-text-scale, 1)); }
 td.grant, .badge { color: #386ba9; }
@@ -1679,3 +1682,26 @@ label { color: #3d506a; }
 }
 .setup-back:hover { background: transparent; color: #254d7f; }
 .setup-back:focus-visible { outline: 3px solid rgba(64,111,170,.3); outline-offset: 3px; }
+
+/* Slot management keeps the controls visible while the table scrolls. */
+.slot-dialog {
+  width: min(960px, calc(100vw - 32px));
+  max-height: min(90dvh, 900px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  gap: 14px;
+}
+.slot-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.slot-dialog-header > div { min-width: 0; }
+.slot-dialog-header p { margin: 4px 0 0; }
+.slot-dialog-table { min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.slot-dialog-table table { min-width: 620px; }
+.slot-dialog-table td { vertical-align: middle; }
+.slot-dialog-table td small { display: block; }
+.slot-action-help { color: #64748b; font-size: calc(10px * var(--hms-text-scale, 1) * var(--hms-page-scale, 1)); }
+.slot-dialog .dialog-actions { flex-shrink: 0; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .slot-dialog { width: calc(100vw - 16px); max-height: 94dvh; padding: 12px; }
+  .slot-dialog-header { gap: 8px; }
+}

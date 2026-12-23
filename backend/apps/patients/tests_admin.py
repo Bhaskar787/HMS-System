@@ -298,6 +298,11 @@ class PatientAdminSecurityTests(TestCase):
         self.assertTrue(Consent.objects.filter(pk=self.consent.pk).exists())
 
         merge_urls = self.urls("patientmerge", self.merge.pk)
+        self.assertEqual(self.client.get(merge_urls["list"]).status_code, 403)
+        RoleAssignment.objects.create(
+            user=self.user, group=Group.objects.get(name="Hospital administrator"),
+            facility=self.facility, valid_from=timezone.localdate(),
+        )
         merge_list = self.client.get(merge_urls["list"])
         merge_detail = self.client.get(merge_urls["change"])
         self.assertEqual(merge_list.status_code, 200)

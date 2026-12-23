@@ -36,6 +36,9 @@ RolePermissionChange retain security history.
 
 ## Deletion and migrations
 
+Historical relationship protection and the limits of Django deletion
+controls are described in [the lifecycle policy](record-lifecycle.md).
+
 PROTECT relationships prevent deletion of referenced rows. CASCADE and SET_NULL
 are used on specific dependent or optional links. Review the generated inventory
 and model definitions before any change. Preserve historical records and use
@@ -57,3 +60,59 @@ Run `python manage.py showmigrations` and `python manage.py migrate --plan`
 against the intended environment. Use `python manage.py makemigrations --check
 --dry-run` for drift detection. Back up and verify restore before applying
 approved migrations. Do not use a development database for automated tests.
+
+## B3N2 lifecycle migration
+
+Identity migration 0012 changes the staff status choices to include suspended.
+It does not rewrite existing records. B3N1 migrations and 0012 must be applied
+only through the normal approved deployment process. Rehearse both fresh and
+upgrade migrations on disposable PostgreSQL databases before deployment.
+
+## B3N3 schedule lifecycle
+
+Identity migration 0013 widens ModulePermission.action from 20 to 40 characters
+for the approved lifecycle actions. Existing permissions and records are
+preserved. Run the normal migration and `python manage.py sync_rbac` during an
+authorized deployment. Customized role grants are retained for manual review.
+Schedule activity and manual slot blocks use existing fields. No schedule,
+appointment or audit history is deleted.
+
+## Patient correction storage
+
+PatientCorrectionHistory stores protected patient, actor and scope references,
+a per-patient version and encrypted evidence. A unique constraint protects
+version ordering. PatientContact.is_current retains superseded contacts.
+PatientAccount.contact_reverification_required blocks ownership after a login
+contact correction. Apply the new patient and portal migrations only through
+the normal reviewed deployment process.
+
+## Patient merge relationships
+
+Migration 0008 adds immutable merge requests and a nullable one-to-one link
+from the existing merge record to its request. Both patient references and
+staff references use protected foreign keys. Existing merge rows remain intact.
+The dependency fingerprint contains no raw patient values. Run migrations and
+RBAC synchronization through the approved deployment process.
+
+
+## B3N5 integration audit
+
+See the [B3N5 integration audit](phase-b3n5-integration-audit.md) for observed scope, lifecycle, confirmation, dependency and frontend limitations. The audit is historical. See the subsequent B3N5B and B3N5C sections for approved corrections.
+
+## B3N5C access history
+
+Patient migration 0009 adds protected patient department request and grant
+tables. A partial unique constraint permits one open grant per patient and
+department. Checks constrain expiry to 30 days and enforce closure consistency.
+Cross-table facility and eligibility checks run in transactional services.
+No data migration or automatic grant backfill is included.
+
+## B3N8 local provisioning
+
+The approved local example adds one StaffProfile and one facility-wide
+RoleAssignment to an existing user, plus two append-only security audit events.
+It does not change the user, role definitions or patient records. The initial
+association and assignment must be transactional. The standard invitation
+workflow creates a new user and cannot attach an existing one. See
+[security](security.md) for prerequisites and [B3N8 readiness](phase-b3n8-local-readiness.md)
+for verification. No schema change is required.

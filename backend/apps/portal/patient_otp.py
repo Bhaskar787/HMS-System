@@ -31,7 +31,7 @@ def ticket_digest(ticket):
 
 
 def exclusive_self_contact(patient, phone, *, verified=False):
-    contacts = PatientContact.objects.filter(kind="mobile", value_normalized=phone)
+    contacts = PatientContact.objects.filter(kind="mobile", value_normalized=phone, is_current=True)
     if contacts.exclude(patient=patient).exists():
         return False
     return contacts.filter(patient=patient, belongs_to="self",
@@ -39,7 +39,7 @@ def exclusive_self_contact(patient, phone, *, verified=False):
 
 
 def phone_conflicts(phone, patient=None, account=None):
-    contacts = PatientContact.objects.filter(kind="mobile", value_normalized=phone)
+    contacts = PatientContact.objects.filter(kind="mobile", value_normalized=phone, is_current=True)
     accounts = PatientAccount.objects.filter(phone=phone)
     if patient:
         contacts = contacts.exclude(patient=patient)
@@ -61,18 +61,30 @@ def verified_account_for_phone(phone):
     ).first()
     if not account or not eligible_patient(account.patient):
         return None
+    if not ownership_valid(account) or not portal_consent_valid(account.patient_id):
+        return None
+    return account
+
+
+def portal_consent_valid(patient_id):
+    from .lifecycle_services import consent_allows_portal
+    return consent_allows_portal(patient_id)
+
+
+def ownership_valid(account):
+    """Check ownership independently of the administrative active flag."""
+    phone = account.phone
+    if account.contact_reverification_required or not phone:
+        return False
     provenance = SyntheticPortalProvenance.objects.filter(account=account).first()
     if provenance:
         from .otp import keyed
         import hmac
-        if not (local_provider_enabled() and local_otp_configuration_valid() and allowed_phone(phone)
+        return bool(local_provider_enabled() and local_otp_configuration_valid() and allowed_phone(phone)
                 and hmac.compare_digest(provenance.phone_digest, keyed("synthetic-provenance", phone))
-                and exclusive_self_contact(account.patient, phone)):
-            return None
-    elif (local_provider_enabled() or not account.is_verified or not account.phone_verified_at
-          or not exclusive_self_contact(account.patient, phone, verified=True)):
-        return None
-    return account
+                and exclusive_self_contact(account.patient, phone))
+    return bool(not local_provider_enabled() and account.is_verified and account.phone_verified_at
+                and exclusive_self_contact(account.patient, phone, verified=True))
 
 
 def link_candidate(uhid, phone, ticket=""):
@@ -81,7 +93,7 @@ def link_candidate(uhid, phone, ticket=""):
         return None
     account = PatientAccount.objects.filter(patient=patient).first()
     if account and (not account.is_active or not account.user.is_active or account.user.is_superuser
-                    or hasattr(account.user, "staff_profile") or account.phone_verified_at):
+                    or hasattr(account, "synthetic_provenance") or hasattr(account.user, "staff_profile") or account.phone_verified_at):
         return None
     if phone_conflicts(phone, patient, account):
         return None
@@ -138,6 +150,11 @@ def complete_registration(payload):
                 "text_version": payload["consent_version"]}],
         })
         account = _new_account(patient, phone, payload.get("email") or None)
+        consent = Consent.objects.create(patient=patient, kind=Consent.Kind.PORTAL_LINK,
+            text_version=payload["consent_version"], granted_at=timezone.now())
+        record_security_event(request=None, actor=account.user, facility=facility,
+            action="patient.consent.recorded", result="success", resource_type=Consent._meta.label_lower,
+            resource_id=consent.pk, metadata={"kind": consent.kind, "new": "active"})
     except (DuplicatePatientError, IntegrityError, ValidationError):
         raise OTPError("Please contact the hospital to complete registration.", 409) from None
     return _tokens(account)
@@ -171,15 +188,18 @@ def complete_link(payload, request):
         raise OTPError("Please contact the hospital for assistance.")
     try:
         if account:
+            if hasattr(account, "synthetic_provenance"):
+                raise OTPError("Please contact the hospital for assistance.")
+            account.contact_reverification_required = False
             account.phone = phone
             account.is_verified = True
             account.phone_verified_at = timezone.now()
-            account.save(update_fields=["phone", "is_verified", "phone_verified_at"])
+            account.save(update_fields=["phone", "is_verified", "phone_verified_at", "contact_reverification_required"])
             revoke_user_sessions(account.user_id)
             account.user.refresh_from_db()
         else:
             account = _new_account(patient, phone)
-        contact = PatientContact.objects.filter(patient=patient, kind="mobile", belongs_to="self",
+        contact = PatientContact.objects.filter(patient=patient, kind="mobile", belongs_to="self", is_current=True,
                                                 value_normalized=phone).first()
         if contact:
             contact.is_verified = True
@@ -201,10 +221,17 @@ def complete_link(payload, request):
 def complete_login(payload):
     from .access import portal_facility
     portal_facility(lock=True)
-    account = verified_account_for_phone(payload["phone"])
-    if not account or account.pk != payload.get("account_id"):
+    account_id = payload.get("account_id")
+    # Serialize OTP completion with account suspension and bind challenges to the
+    # session generation, so a pre-suspension code cannot work after restoration.
+    account = PatientAccount.objects.select_for_update().filter(pk=account_id).first() if account_id else None
+    if account:
+        get_user_model().objects.select_for_update().get(pk=account.user_id)
+    verified = verified_account_for_phone(payload["phone"]) if account else None
+    if (not verified or verified.pk != account_id
+            or payload.get("session_version") != verified.user.session_version):
         raise OTPError()
-    return _tokens(account)
+    return _tokens(verified)
 
 
 @transaction.atomic

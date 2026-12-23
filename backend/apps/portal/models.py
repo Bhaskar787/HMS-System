@@ -34,6 +34,7 @@ class PatientAccount(AuditedModel):
         default=False, help_text="Phone confirmed (used when OTP is added).",
     )
     phone_verified_at = models.DateTimeField(null=True, blank=True, editable=False)
+    contact_reverification_required = models.BooleanField(default=False, editable=False)
     consent_at = models.DateTimeField(
         help_text="When the patient agreed to the privacy notice (Privacy Act 2075).",
     )

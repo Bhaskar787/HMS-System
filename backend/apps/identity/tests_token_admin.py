@@ -15,7 +15,7 @@ class SimpleJWTAdminSecurityTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="token-owner", password="TokenPass#2026")
         self.staff_admin = User.objects.create_user(
-            username="token-admin", password="AdminPass#2026", is_staff=True
+            username="token-admin", password="AdminPass#2026", is_staff=True, is_superuser=True
         )
         self.admin_client = self.client
 

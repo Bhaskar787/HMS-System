@@ -219,7 +219,8 @@ def _bookable_slots(queryset):
     return queryset.filter(pk__in=available_slots().values("pk"))
 
 
-def _schedule_data(schedule):
+def _schedule_data(schedule, request=None):
+    from apps.scheduling.lifecycle_services import allowed_actions
     available = _bookable_slots(Slot.objects.filter(schedule=schedule)).order_by("start_at")
     next_slot = available.first()
     return {
@@ -236,6 +237,7 @@ def _schedule_data(schedule):
         "valid_from": schedule.valid_from.isoformat(),
         "valid_to": schedule.valid_to.isoformat() if schedule.valid_to else None,
         "is_active": schedule.is_active,
+        "lifecycle_actions": allowed_actions(request, schedule, "schedule"),
         "upcoming_slot_count": available.count(),
         "next_slot_date": timezone.localtime(next_slot.start_at).date().isoformat() if next_slot else None,
         "next_slot_time": timezone.localtime(next_slot.start_at).strftime("%H:%M") if next_slot else None,
@@ -253,7 +255,7 @@ def my_clinical_sessions(request):
     schedules = DoctorSchedule.objects.filter(
         facility=facility, practitioner__staff__user=request.user,
     ).select_related("department", "practitioner__staff").order_by("weekday", "start_time")
-    return Response([_schedule_data(schedule) for schedule in schedules])
+    return Response([_schedule_data(schedule, request) for schedule in schedules])
 
 
 @extend_schema(methods=["GET"], responses=shapes.PractitionerReadiness(many=True))
@@ -309,7 +311,7 @@ def clinical_schedules(request):
             schedules = schedules.filter(department=scope.department, practitioner__staff__department=scope.department)
         if getattr(request, "clinical_setup_scope", "facility") == "self":
             schedules = schedules.filter(practitioner__staff__user=request.user)
-        return Response([_schedule_data(schedule) for schedule in schedules])
+        return Response([_schedule_data(schedule, request) for schedule in schedules])
 
     payload = ScheduleSetupSerializer(data=request.data)
     payload.is_valid(raise_exception=True)
@@ -322,6 +324,11 @@ def clinical_schedules(request):
                 raise serializers.ValidationError({"staff_code": "Add the practitioner registration details before creating a schedule."})
             # Serialize creation and generation with booking and other setup requests.
             PractitionerProfile.objects.select_for_update().get(pk=profile.pk)
+            from .lifecycle_services import lock_active_scope
+            lock_active_scope(facility)
+            staff.refresh_from_db()
+            if staff.status != StaffProfile.Status.ACTIVE or not staff.user_id or not staff.user.is_active:
+                raise serializers.ValidationError({"staff_code": "An active practitioner is required."})
             if profile.valid_until and profile.valid_until < data["valid_from"]:
                 raise serializers.ValidationError({"valid_from": "The practitioner registration expires before this schedule starts."})
             department = staff.department
@@ -330,6 +337,7 @@ def clinical_schedules(request):
                 department = get_object_or_404(Department, facility=facility, code=requested_code, is_active=True)
             if department is None:
                 raise serializers.ValidationError({"department_code": "Choose an active department for this practitioner."})
+            lock_active_scope(facility, department)
             if staff.department_id and department.pk != staff.department_id:
                 raise serializers.ValidationError({"department_code": "The selected department must match the staff record's department."})
             schedule, created = DoctorSchedule.objects.get_or_create(
@@ -339,8 +347,20 @@ def clinical_schedules(request):
                 defaults={"is_active": True},
             )
             if not schedule.is_active:
-                schedule.is_active = True
-                schedule.save(update_fields=["is_active"])
+                return Response({"detail": "Use the authorized lifecycle restoration workflow."},
+                                status=status.HTTP_409_CONFLICT)
+            if created:
+                from apps.core.lifecycle import LifecycleConflict
+                from django.db.models import Q
+                previous = DoctorSchedule.objects.filter(
+                    practitioner=profile, facility=facility, department=department, is_active=False,
+                    weekday=schedule.weekday, start_time__lt=schedule.end_time,
+                    end_time__gt=schedule.start_time,
+                ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=schedule.valid_from))
+                if schedule.valid_to:
+                    previous = previous.filter(valid_from__lte=schedule.valid_to)
+                if previous.exists():
+                    raise LifecycleConflict("Restore the existing inactive session through its lifecycle workflow.")
             scheduling_services.validate_no_overlapping_schedules(
                 schedule, schedule.valid_from, schedule.valid_to or date.max)
             generation_end = min(data["valid_to"] or (timezone.localdate() + timedelta(days=30)), timezone.localdate() + timedelta(days=30))

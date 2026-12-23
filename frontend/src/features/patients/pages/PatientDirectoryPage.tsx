@@ -29,6 +29,20 @@ export default function PatientDirectoryPage() {
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
+    const revalidate = () => {
+      if (document.visibilityState !== "hidden") setRetry(value => value + 1);
+    };
+    const timer = window.setInterval(revalidate, 60_000);
+    window.addEventListener("focus", revalidate);
+    document.addEventListener("visibilitychange", revalidate);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", revalidate);
+      document.removeEventListener("visibilitychange", revalidate);
+    };
+  }, []);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => setSettledSearch(search.trim()), 300);
     return () => window.clearTimeout(timer);
   }, [search]);
@@ -87,7 +101,9 @@ export default function PatientDirectoryPage() {
       eyebrow="Patient management"
       title="Patients"
       description="Search and review patient records available to your facility."
-      actions={canRegister ? <Link className="button button-primary" to="/patients/register">Register patient</Link> : undefined}
+      actions={<div className="patient-profile-actions">{(hasPermission(user, "registration.review_duplicates") || hasPermission(user, "registration.merge_patient") || hasPermission(user, "registration.read_merge_history")) &&
+        <Link className="button button-secondary" to="/patients/duplicates">Duplicate review</Link>}
+        {canRegister && <Link className="button button-primary" to="/patients/register">Register patient</Link>}</div>}
     />
 
     <Card className="patient-directory-filter-card">

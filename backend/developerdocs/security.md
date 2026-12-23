@@ -1,5 +1,8 @@
 # Authentication, authorization and security
 
+Record retention, global diagnostics and lifecycle confirmation rules are
+documented in [the lifecycle policy](record-lifecycle.md).
+
 ## Authentication
 
 The API uses SimpleJWT 5.5.1 with the custom `AuditJWTAuthentication`. Current settings configure 15-minute access tokens, 1-day refresh tokens, refresh rotation and blacklisting of rotated tokens. Login is `/api/v1/auth/login/`; `/refresh/` rotates/refreshes; `/logout/` blacklists the submitted refresh token; `/me/` returns authenticated identity and access context. New staff exchange an eight-digit invitation code for short-lived setup authorization and set their own password. `must_change_password` gates normal application access when required.
@@ -72,3 +75,95 @@ HTTPS before deployment.
 ## Phase B3C patient authentication
 
 See [Patient portal mobile verification](patient-portal-otp.md) for OTP controls, explicit assisted-recovery permissions, migration consequences and SMS deployment requirements.
+
+## B3N2 lifecycle authorization
+
+Facility lifecycle requires an active system superuser. Department lifecycle
+requires facility-wide admin.write. Staff lifecycle uses B3A delegation and
+protects self, superusers, privileged, patient-linked and externally associated
+accounts. The service checks current scope and dependencies again when applying
+a single-use confirmation. Facility and departure actions additionally require
+password reauthentication with throttling. See [record lifecycle](record-lifecycle.md).
+
+## B3N4A lifecycle security
+
+Portal status changes and portal-link withdrawal revoke sessions. OTP login
+completion checks the current session generation and ownership. Consent history
+is append-only apart from withdrawal timestamps. Lifecycle confirmations
+expire after five minutes and are single-use. Reauthentication attempts are
+throttled at the API. See record-lifecycle.md for the approved policy.
+
+## Patient correction security
+
+Patient correction mutations use explicit field allowlists, scoped permissions
+and immutable encrypted history. Sensitive changes require a state-bound,
+single-use confirmation and password reauthentication. Admin has no mutation
+surface for correction history. Raw identifiers and contacts are excluded from
+security audit metadata. Direct database access remains outside application
+immutability controls.
+
+## B3N4C merge authorization
+
+Both requester and approver require current facility-wide explicit merge grants
+and separate password reauthentication. Superuser status alone grants no merge
+authority. Expiring single-use confirmations bind the review to current records
+and dependencies. Source portal accounts and unresolved appointments block
+merging. Audit events contain references and outcomes only. Encrypted request
+reasons and immutable merge decisions remain available to authorized history
+reviewers. Privileged direct SQL can bypass application-level immutability.
+
+
+## B3N5 integration audit
+
+See the [B3N5 integration audit](phase-b3n5-integration-audit.md) for observed scope, lifecycle, confirmation, dependency and frontend limitations. The audit is historical. See the subsequent B3N5B and B3N5C sections for approved corrections.
+
+## B3N5A patient access and RBAC
+
+Department-only grants do not authorize general patient access. Facility-wide grants and the operation-specific permissions remain required. See [Patient authorization](patient-authorization.md) for the implemented explicit grant workflow. No RBAC catalog or default grants changed.
+
+## B3N5C patient access
+
+General department access requires a live explicit grant plus operation-specific
+RBAC. Independent approval, password reauthentication, expiring single-use
+confirmations, row locks and audit events protect issuance and revocation.
+Restricted and merged patients remain excluded. No automatic grant backfill.
+
+## B3N8 system and hospital administration
+
+A Django System Super Admin controls global system configuration and role
+definitions. Django `is_staff` permits Django Admin entry, subject to model
+permissions and HMS read-only restrictions. Neither flag creates an HMS staff
+profile or a facility role assignment. Hospital operations require the active
+StaffProfile, selected facility, enabled module and the relevant scoped
+permissions. Role assignments are effective only while active, unrevoked and
+within their validity dates.
+
+The existing permission resolver synthesizes catalog permissions for active
+superusers. Schedule lifecycle, merge and department grant approval also
+require explicit scoped grants. Do not treat a superuser's `auth/me` permission
+list as proof of those grants. Consent management uses the current permission
+resolver, while assisted portal recovery requires an explicit facility-wide
+`portal.recover_account` grant. No new global bypass is needed.
+
+### Provisioning an existing system administrator
+
+1. Obtain authorization for the person, facility and scope. Verify the existing
+   user is active, the facility is active, and the user has no StaffProfile.
+   Check staff code uniqueness and existing assignments. Preserve the user,
+   password, email, Django flags and existing role definitions.
+2. The standard staff invitation endpoint creates a new user. It cannot link an
+   existing one, and Django Admin is read-only. Use a separately reviewed,
+   authorized provisioning operation for the initial association.
+3. In one transaction, lock the existing user and active facility, create the
+   active StaffProfile linked to that user, and record the association using
+   the shared security audit writer. Use the existing role-assignment service
+   to create the approved facility-wide Hospital administrator assignment with
+   no department. Roll back if any validation or audit fails.
+4. Confirm the account is unchanged, the assignment is active and the audit
+   events exist. Review effective and explicit grants separately. Sign out and
+   back in to refresh the client context.
+
+The local example is recorded in [B3N8 readiness](phase-b3n8-local-readiness.md).
+It is a development example, and production provisioning needs its own
+identity verification and change approval. Do not grant extra permissions
+through a shared role to resolve a missing profile.

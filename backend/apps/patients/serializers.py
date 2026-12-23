@@ -135,21 +135,21 @@ class PatientRegistrationSerializer(serializers.Serializer):
 class PatientContactOutputSerializer(serializers.ModelSerializer):
     class Meta:
         model = PatientContact
-        fields = ("kind", "value", "belongs_to", "is_primary", "is_verified")
+        fields = ("id", "kind", "value", "belongs_to", "is_primary", "is_verified", "is_current")
 
 
 class PatientIdentifierOutputSerializer(serializers.ModelSerializer):
     class Meta:
         model = PatientIdentifier
-        fields = ("kind", "issuer", "value_last4", "is_active")
+        fields = ("id", "kind", "issuer", "value_last4", "is_active")
 
 
 class PatientOutputSerializer(serializers.ModelSerializer):
     registered_facility = serializers.CharField(source="registered_facility.code")
     category = serializers.CharField(source="category.name", allow_null=True)
     category_id = serializers.IntegerField(read_only=True, allow_null=True)
-    contacts = PatientContactOutputSerializer(many=True, read_only=True)
-    identifiers = PatientIdentifierOutputSerializer(many=True, read_only=True)
+    contacts = serializers.SerializerMethodField()
+    identifiers = serializers.SerializerMethodField()
     addresses = serializers.SerializerMethodField()
     relationships = serializers.SerializerMethodField()
 
@@ -161,6 +161,14 @@ class PatientOutputSerializer(serializers.ModelSerializer):
             "addresses", "relationships", "created_at",
         )
 
+    @extend_schema_field(PatientContactOutputSerializer(many=True))
+    def get_contacts(self, patient):
+        return PatientContactOutputSerializer([c for c in patient.contacts.all() if c.is_current], many=True).data
+
+    @extend_schema_field(PatientIdentifierOutputSerializer(many=True))
+    def get_identifiers(self, patient):
+        return PatientIdentifierOutputSerializer([i for i in patient.identifiers.all() if i.is_active], many=True).data
+
     def get_addresses(self, patient) -> list[dict]:
         return [{
             "kind": address.kind,
@@ -170,7 +178,7 @@ class PatientOutputSerializer(serializers.ModelSerializer):
             "ward_no": address.ward_no,
             "street": address.street,
             "is_current": address.is_current,
-        } for address in patient.addresses.all()]
+        } for address in patient.addresses.all() if address.is_current]
 
     def get_relationships(self, patient) -> list[dict]:
         return [{

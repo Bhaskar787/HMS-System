@@ -48,3 +48,34 @@ SMS or payment gateway is bundled. Scheduled jobs need an external scheduler.
 The stakeholder architecture report describes a wider target system. Queue
 management, full EMR, laboratory, pharmacy, billing and external interoperability
 remain future work on this branch. Catalog entries alone do not implement them.
+
+## Patient identity and merge boundary
+
+The patient module owns duplicate review and the two-person merge service.
+The source and canonical patient rows are locked in UUID order. The existing
+lifecycle confirmation service binds the review to a dependency fingerprint,
+actor and scope. Scheduling locks and rechecks the patient before booking.
+Clinical, consent and correction foreign keys remain attached to their original
+patient. See [record lifecycle](record-lifecycle.md) for the approved policy.
+
+## B3N5C explicit patient department access
+
+Facility-level patient identities use a separate request and grant history.
+Shared selectors enforce live grants alongside operation permissions. Services
+use scoped locks, independent approval and the existing lifecycle confirmation
+and audit mechanisms. See patient-authorization.md.
+
+## System and operational administrator boundaries
+
+Django `is_superuser` identifies a global system administrator. Django
+`is_staff` permits entry to Django Admin subject to model and HMS controls.
+An HMS StaffProfile links the existing user to one facility and records
+employment status and an optional home department. RoleAssignment supplies
+facility scope, an optional department and validity dates.
+
+The current permission resolver synthesizes catalog permissions for active
+superusers, subject to module and account checks. Sensitive operational services
+also check active staff and, for example, explicit role grants for schedule
+lifecycle, merge and department access approval. A superuser flag cannot replace
+these checks. See [security](security.md) for provisioning and
+[B3N8 readiness](phase-b3n8-local-readiness.md) for local evidence.

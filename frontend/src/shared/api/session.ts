@@ -63,7 +63,7 @@ function endpoint(path: string): string {
 
 type Tokens = { access: string; refresh: string };
 type Options = { accessKey: string; refreshKey: string; expiredEvent: string; contextHeaders?: () => HeadersInit; allowsPath?: (path: string) => boolean };
-type RequestOptions = { public?: boolean; retry?: boolean };
+type RequestOptions = { public?: boolean; retry?: boolean; facilityWide?: boolean };
 
 async function send(path: string, init: RequestInit): Promise<Response> {
   try {
@@ -141,6 +141,7 @@ export function createSessionClient(options: Options) {
       headers.delete("X-Department-Code");
       if (!isPublic) {
         new Headers(options.contextHeaders?.()).forEach((value, key) => headers.set(key, value));
+        if (config.facilityWide) headers.delete("X-Department-Code");
         headers.set("Authorization", `Bearer ${token}`);
       }
       if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");

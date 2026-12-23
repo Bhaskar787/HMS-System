@@ -32,6 +32,7 @@ from .sessions import credential_hash, issue_password_credential, revoke_user_se
 from .throttling import PasswordCredentialThrottle
 from .staff_email import queue_staff_email
 from .sessions import account_eligible
+from .lifecycle_views import LifecycleInput
 
 SETUP_MAX_AGE = 24 * 60 * 60
 User = get_user_model()
@@ -103,6 +104,10 @@ class AccountStatusSerializer(serializers.Serializer):
     is_active = serializers.BooleanField()
 
 
+class ConfirmedAccountStatusSerializer(LifecycleInput):
+    is_active = serializers.BooleanField()
+
+
 class StaffProfileUpdateSerializer(serializers.Serializer):
     """Editable staff directory fields; login identity and staff code stay stable."""
     full_name = serializers.CharField(max_length=200, required=False)
@@ -123,7 +128,7 @@ class StaffProfileUpdateSerializer(serializers.Serializer):
 @permission_classes([IsAuthenticated, IsSystemSuperuser])
 def facilities(request):
     if request.method == "GET":
-        return Response(FacilitySerializer(Facility.objects.filter(is_active=True), many=True).data)
+        return Response(FacilitySerializer(Facility.objects.all(), many=True).data)
     payload = FacilitySerializer(data=request.data)
     payload.is_valid(raise_exception=True)
     with transaction.atomic():
@@ -147,10 +152,13 @@ def create_department(request):
         raise PermissionDenied("Department creation requires facility-wide access.")
     payload = DepartmentCreateSerializer(data=request.data)
     payload.is_valid(raise_exception=True)
-    department = Department.objects.create(facility=facility, **payload.validated_data)
-    record_security_event(request=request, actor=request.user, facility=facility,
-        action="department.created", result="success", resource_type="department",
-        resource_id=department.code, metadata={})
+    from .lifecycle_services import lock_active_scope
+    with transaction.atomic():
+        lock_active_scope(facility)
+        department = Department.objects.create(facility=facility, **payload.validated_data)
+        record_security_event(request=request, actor=request.user, facility=facility,
+            action="department.created", result="success", resource_type="department",
+            resource_id=department.code, metadata={})
     return Response({"id": department.id, "code": department.code, "name": department.name}, status=201)
 
 
@@ -173,11 +181,12 @@ def staff_accounts(request):
         if scope.department:
             assignments = assignments.filter(department=scope.department)
         def can_manage(row):
+            from .lifecycle_services import protected_staff
             try:
                 require_staff_management(request, scope, row)
             except PermissionDenied:
                 return False
-            return True
+            return not protected_staff(row, facility, request.user)
         roles_by_user = {}
         today = timezone.localdate()
         for assignment in assignments:
@@ -196,6 +205,9 @@ def staff_accounts(request):
             })
         return Response([{
             "staff_code": row.staff_code, "can_manage": can_manage(row), "username": row.user.username,
+            "lifecycle_actions": (["suspend", "depart"] if row.status == StaffProfile.Status.ACTIVE else
+                ["reactivate", "depart"] if row.status in (StaffProfile.Status.SUSPENDED, StaffProfile.Status.ON_LEAVE)
+                else []) if can_manage(row) else [],
             "email": row.email, "full_name": row.full_name,
             "designation": row.designation, "phone": row.phone,
             "department": row.department.code if row.department else None,
@@ -217,6 +229,8 @@ def staff_accounts(request):
         raise serializers.ValidationError({"email_confirmed": "Confirm the staff work email before sending an invitation."})
     group = get_object_or_404(Group, name=data["role"])
     with transaction.atomic():
+        from .lifecycle_services import lock_active_scope
+        lock_active_scope(facility, department)
         user = User.objects.create_user(username=data["username"], email=data["email"], is_active=True)
         user.set_unusable_password()
         user.must_change_password = True
@@ -236,26 +250,25 @@ def staff_accounts(request):
             resource_id=staff.staff_code, metadata={"role": group.name})
     return Response(delivery_response(delivery, staff, user), status=status.HTTP_201_CREATED)
 
-@extend_schema(request=AccountStatusSerializer, responses=shapes.StaffStatus)
+@extend_schema(request=ConfirmedAccountStatusSerializer, responses=shapes.StaffStatus)
 @api_view(["PATCH"])
 @permission_classes([require_module("admin"), require_permission("admin.write")])
 def staff_account_status(request, staff_code):
     facility = facility_for_request(request)
-    payload = AccountStatusSerializer(data=request.data)
-    payload.is_valid(raise_exception=True)
     with transaction.atomic():
         staff = get_object_or_404(
-            StaffProfile.objects.select_for_update().select_related("user"),
+            StaffProfile.objects.select_related("user"),
             facility=facility, staff_code=staff_code, user__isnull=False,
         )
         require_staff_management(request, management_scope(request), staff)
-        staff.user.is_active = payload.validated_data["is_active"]
-        staff.user.save(update_fields=["is_active"])
-        staff.status = StaffProfile.Status.ACTIVE if staff.user.is_active else StaffProfile.Status.ON_LEAVE
-        staff.save(update_fields=["status"])
-        record_security_event(request=request, actor=request.user, facility=facility,
-            action="staff.account.status_changed", result="success", resource_type="staff",
-            resource_id=staff.staff_code, metadata={"is_active": staff.user.is_active})
+        from . import lifecycle_services
+        status_payload = AccountStatusSerializer(data=request.data)
+        status_payload.is_valid(raise_exception=True)
+        payload = LifecycleInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        lifecycle_services.apply(request, "staff", staff.pk,
+            "reactivate" if status_payload.validated_data["is_active"] else "suspend", **payload.validated_data)
+        staff.refresh_from_db()
     return Response({"staff_code": staff.staff_code, "is_active": staff.user.is_active, "status": staff.status})
 
 

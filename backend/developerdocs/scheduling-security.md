@@ -55,3 +55,72 @@ Run `python manage.py hms_job generate_slots`, `expire_holds`,
 `mark_no_shows` and `cleanup` through an external scheduler. See
 [operations](operations-b3g.md) for cadence and monitoring. Session advisory locks
 require a direct PostgreSQL session. Appointment transitions record audit events.
+
+## B3N3 schedule lifecycle
+
+Hospital administrators with `appointments.manage_schedule_lifecycle` can
+manage schedules and slots within their authorized facility and department.
+Doctors with `appointments.manage_own_schedule_lifecycle` can manage only their
+own practitioner records. Active staff, current assignments and the enabled
+appointments module are required. Read access to a session does not grant
+lifecycle authority.
+
+A schedule can be deactivated or restored through the lifecycle service.
+A manually blocked slot can be unblocked only if its schedule and practitioner
+remain eligible and its time still matches the schedule. Blocking also requires
+an eligible future slot. Active bookings, consultations, check-ins and holds
+block the operation. Expired holds require the existing expiry workflow.
+The clinical setup endpoint rejects overlapping recreation of an inactive
+session. Restore the existing session through the lifecycle workflow.
+
+Booking, generation and lifecycle changes serialize on the practitioner row
+in PostgreSQL. Lifecycle operations lock the affected record and recheck
+authorization and dependency state when consuming the confirmation. Competing
+changes invalidate stale confirmations. Manual blocks are stored separately from
+schedule activity and are retained on restoration.
+
+Audit actions are `clinical.schedule.deactivated`, `clinical.schedule.restored`,
+`scheduling.slot.blocked` and `scheduling.slot.unblocked`. Audit metadata contains
+the previous and new states, department and approved reason code.
+
+## Patient merges
+
+Active appointments and booking holds on either patient block a merge.
+Historical appointments keep their original patient references. Booking locks
+and rechecks the patient status; merge execution locks the same patient rows.
+No appointment is cancelled or moved by a merge.
+
+
+## B3N5 integration audit
+
+See the [B3N5 integration audit](phase-b3n5-integration-audit.md) for observed scope, lifecycle, confirmation, dependency and frontend limitations. The audit is historical. See the subsequent B3N5B and B3N5C sections for approved corrections.
+
+## B3N5C integration
+
+General patient department grants do not replace practitioner assignment or
+ownership checks for scheduling and consultation. Expiry and revocation do not
+change appointments or session deadlines. Encounter and referral access remain
+separate future policies.
+
+## B3N6 scheduling interface verification
+
+The synthetic browser walkthrough covered schedule deactivation and restoration
+and slot blocking and unblocking with refreshed state. Dependency and booking
+restrictions remain enforced by the scheduling service. No leave or holiday
+workflow was introduced. See [B3N6 acceptance](phase-b3n6-frontend-acceptance.md).
+
+## B3N8 slot dialog and authorization
+
+The generated slots dialog uses a responsive wide layout, a scrollable table
+and a visible close control. Block and Unblock appear only when the server
+returns the corresponding lifecycle action. Facility managers with
+`appointments.manage_schedule_lifecycle` use facility-wide request context;
+doctors require `appointments.manage_own_schedule_lifecycle` and ownership.
+The backend rechecks the target scope, future slot eligibility, dependencies
+and confirmation before mutation. A manually blocked slot remains blocked
+when its schedule is restored.
+
+For missing actions, check the selected facility, active StaffProfile, current
+role assignment, module and target department. Past slots cannot be changed.
+Bookings and holds can block confirmation even when an action is offered.
+Sign out and back in after role changes to refresh the displayed permissions.

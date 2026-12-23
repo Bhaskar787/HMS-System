@@ -153,7 +153,8 @@ def login(request):
         phone = mobile_number(data.validated_data["phone"])
         account = verified_account_for_phone(phone)
         return reply(start_challenge(purpose="login", phone=phone,
-            payload={"phone": phone, "facility_id": facility.pk, "account_id": account.pk if account else None},
+            payload={"phone": phone, "facility_id": facility.pk, "account_id": account.pk if account else None,
+                     "session_version": account.user.session_version if account else None},
             deliverable=bool(account), request=request), 202)
     except OTPError as error:
         return failure(error)

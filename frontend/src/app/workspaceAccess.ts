@@ -1,4 +1,4 @@
-import { canAccessOwnPractitionerSetup, canViewOwnClinicSessions, hasPermission, isModuleEnabled } from "../features/auth/access";
+import { canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -58,7 +58,9 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   const care: NavigationItem[] = [];
   const canReadRegistration = isModuleEnabled(user, "registration") && hasPermission(user, "registration.read");
   if (canReadRegistration && hasPermission(user, "registration.write")) care.push({ label: "Register patient", to: routes.patientRegister, icon: "patients" });
-  if (canReadRegistration) care.push({ label: "Patients", to: routes.patientDirectory, icon: "search" });
+  if (canManagePatientAccess(user))
+    care.push({ label: "Department access", to: routes.patientAccess, icon: "shield" });
+  if (canReadRegistration) care.push({ label: "Patients", to: routes.patientDirectory, icon: "search", end: true });
   if (isModuleEnabled(user, "appointments") && hasPermission(user, "appointments.read")) care.push({ label: "Appointments", to: routes.appointments, icon: "calendar" });
   if (canViewOwnClinicSessions(user)) care.push({ label: "My clinic sessions", to: routes.myClinicSessions, icon: "calendar" });
   if (canAccessOwnPractitionerSetup(user)) care.push({ label: "My practitioner setup", to: routes.myClinicalSetup, icon: "calendar" });
@@ -75,7 +77,10 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
 
 
   const groups: NavigationGroup[] = [
-    { title: "Workspace", items: [{ label: "Overview", to: routes.home, icon: "home", end: true }, { label: "My access", to: routes.access, icon: "shield" }] },
+    { title: "Workspace", items: [
+      { label: "Overview", to: routes.home, icon: "home", end: true },
+      ...(user.is_superuser ? [{ label: "My access", to: routes.access, icon: "shield" as const }] : []),
+    ] },
     ...(care.length ? [{ title: "Patient care", items: care }] : []),
     ...(administration.length ? [{ title: "Administration", items: administration }] : []),
     ...(user.is_superuser ? [{ title: "System", items: [{ label: "Hospital facilities", to: routes.facilities, icon: "settings" as const }] }] : []),

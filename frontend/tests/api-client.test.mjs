@@ -119,3 +119,21 @@ test("the shared login client loads server-provided superuser and staff context"
   const profileRequests = requests.filter((request) => request.url.endsWith("/auth/me/"));
   assert.deepEqual(profileRequests.map((request) => new Headers(request.init.headers).get("X-Facility-Code")), ["A01", "B02"]);
 });
+
+test("facility-wide portal management omits department without changing ordinary requests", async () => {
+  globalThis.sessionStorage = storageMock();
+  sessionStorage.setItem("hms.access", "access");
+  sessionStorage.setItem("hms.facility", "B31");
+  const client = await loadClient();
+  client.setStaffDepartment("MED");
+  const seen = [];
+  globalThis.fetch = async (_url, init) => {
+    seen.push(new Headers(init.headers));
+    return Response.json({});
+  };
+  await client.facilityApi("/api/v1/portal/accounts/1/lifecycle/suspend/");
+  await client.api("/api/v1/portal/consents/1/withdraw/");
+  assert.equal(seen[0].get("X-Facility-Code"), "B31");
+  assert.equal(seen[0].has("X-Department-Code"), false);
+  assert.equal(seen[1].get("X-Department-Code"), "MED");
+});

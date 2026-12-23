@@ -40,7 +40,8 @@ def _audit_appointment(request, account, action, result, appointment=None, previ
     record_security_event(request=request, actor=account.user,
         facility=account.patient.registered_facility, action=f"appointment.{action}", result=result,
         resource_type="appointment", resource_id=appointment.pk if appointment else "",
-        metadata={"source": "portal", "from": previous, "to": appointment.status if appointment else None})
+        metadata={"source": "portal", "from": previous if result == "success" else None,
+                  "to": appointment.status if appointment and result == "success" else None})
 
 
 @extend_schema(responses=inline_serializer(name="PortalCapabilities", fields={

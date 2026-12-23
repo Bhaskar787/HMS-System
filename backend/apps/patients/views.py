@@ -32,6 +32,7 @@ from .serializers import (
 )
 
 from .services import DuplicateIdentifierError, DuplicatePatientError, register_patient as register_patient_service
+from .correction_serializers import CorrectionInput
 from .models import PatientCategory
 
 
@@ -44,9 +45,13 @@ class PatientCollectionPermission(BasePermission):
             return False
         facility = facility_for_request(request)
         code = "registration.read" if request.method in ("GET", "HEAD", "OPTIONS") else "registration.write"
-        return facility is not None and user_has_permission(
+        if facility is None or not user_has_permission(
             request.user, code, facility=facility, department=department_for_request(request)
-        )
+        ):
+            return False
+        if request.method in ("GET", "HEAD", "PATCH") and not user_has_permission(request.user, code, facility=facility):
+            return selectors.authorized_patients(request, facility, (code,)).exists()
+        return True
 
 
 class PatientReadWritePermission(PatientCollectionPermission):
@@ -73,6 +78,7 @@ def _patient_query_response(request, facility):
     query = PatientSearchQuerySerializer(data=request.query_params)
     query.is_valid(raise_exception=True)
     patients, kind = selectors.search_patients(query.validated_data["q"], facility=facility)
+    patients = patients.filter(pk__in=selectors.authorized_patients(request, facility).values("pk"))
     paginator = PatientSearchPagination()
     page = paginator.paginate_queryset(patients, request)
     data = PatientSearchResultSerializer(page, many=True).data
@@ -88,6 +94,7 @@ def _patient_directory_response(request, facility):
     query = PatientDirectoryQuerySerializer(data=request.query_params)
     query.is_valid(raise_exception=True)
     patients, search_kind = selectors.directory_patients(facility=facility, filters=query.validated_data)
+    patients = patients.filter(pk__in=selectors.authorized_patients(request, facility).values("pk"))
     paginator = PatientSearchPagination()
     page = paginator.paginate_queryset(patients, request)
     data = PatientDirectoryResultSerializer(page, many=True).data
@@ -189,31 +196,24 @@ def patient_registration_options(request):
 
 
 @extend_schema(methods=["GET"], responses=PatientOutputSerializer)
-@extend_schema(methods=["PATCH"], request=PatientUpdateSerializer, responses=PatientOutputSerializer)
+@extend_schema(methods=["PATCH"], request=CorrectionInput, responses=PatientOutputSerializer)
 @api_view(["GET", "PATCH"])
 @permission_classes([require_module("registration"), PatientReadWritePermission])
 def patient_detail(request, patient_id):
     facility = facility_for_request(request)
     if facility is None:
         return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
-    patient = _visible_patients(facility).filter(pk=patient_id).first()
+    code = "registration.write" if request.method == "PATCH" else "registration.read"
+    patient = _visible_patients(facility).filter(
+        pk__in=selectors.authorized_patients(request, facility, (code,)).values("pk"), pk=patient_id
+    ).first()
     if patient is None:
         return Response({"detail": "Patient not found."}, status=status.HTTP_404_NOT_FOUND)
-    if request.method == "GET":
+    if request.method in ("GET", "HEAD"):
         record_security_event(request=request, actor=request.user, facility=facility,
             action="patient.viewed", result="success", resource_type="patient", resource_id=patient.pk, metadata={})
         return Response(PatientOutputSerializer(patient).data)
 
-    payload = PatientUpdateSerializer(patient, data=request.data, partial=True)
-    payload.is_valid(raise_exception=True)
-    try:
-        with transaction.atomic():
-            patient = payload.save()
-            record_security_event(request=request, actor=request.user, facility=facility,
-                action="patient.updated", result="success", resource_type="patient", resource_id=patient.pk,
-                metadata={"fields": sorted(payload.validated_data.keys())})
-    except DjangoValidationError as exc:
-        raise ValidationError(exc.message_dict if hasattr(exc, "message_dict") else exc.messages) from exc
-    patient.refresh_from_db()
-    patient = _visible_patients(facility).get(pk=patient.pk)
-    return Response(PatientOutputSerializer(patient).data)
+    from .correction_views import correct_patient, throttle_correction
+    throttle_correction(request)
+    return correct_patient(request, patient_id)

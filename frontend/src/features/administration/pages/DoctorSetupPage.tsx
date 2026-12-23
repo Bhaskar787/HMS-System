@@ -1,3 +1,4 @@
+import { matchesLifecycleFilter, scheduleLifecycleMenu } from "../../../shared/components/lifecyclePresentation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -7,7 +8,9 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { routes } from "../../../app/routePaths";
 import { useAuth } from "../../auth/AuthProvider";
 import { Badge, Button, Card, PageHeader, TextInput } from "../../../shared/components/ui";
-import { createClinicalSchedule, fetchClinicalSchedules, fetchDepartments, fetchDoctorSetup, registerPractitioner, type ClinicalSchedule, type DepartmentChoice, type DoctorSetup } from "../api";
+import { createClinicalSchedule, fetchClinicalSchedules, fetchDepartments, fetchDoctorSetup, registerPractitioner, type ClinicalSchedule, type DepartmentChoice, type DoctorSetup, type LifecycleTarget } from "../api";
+import { LifecycleActionDialog } from "../components/LifecycleActionDialog";
+import { ScheduleSlotDialog } from "../components/ScheduleSlotDialog";
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 function nepalToday() {
@@ -65,6 +68,11 @@ export default function DoctorSetupPage({ scope = "facility" }: { scope?: "facil
   const [busy, setBusy] = useState(false);
   const [sessionDoctor, setSessionDoctor] = useState("");
   const [sessionDetail, setSessionDetail] = useState<ClinicalSchedule | null>(null);
+  const [lifecycleTarget, setLifecycleTarget] = useState<LifecycleTarget | null>(null);
+  const [slotSchedule, setSlotSchedule] = useState<number | null>(null);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const visibleSchedules = schedules.filter(schedule => (!sessionDoctor || schedule.staff_code === sessionDoctor)
+    && (matchesLifecycleFilter(schedule.is_active, statusFilter)));
   const sessionReturnFocus = useRef<HTMLButtonElement | null>(null);
   const scheduleDoctors = useMemo(() => doctors.filter((doctor) => doctor.practitioner_id && doctor.setup_state !== "registration_expired"), [doctors]);
 
@@ -198,22 +206,31 @@ export default function DoctorSetupPage({ scope = "facility" }: { scope?: "facil
         {sessionDoctor && <Button variant="secondary" type="button" onClick={() => setSessionDoctor("")}>Show all sessions</Button>}
       </div>
       {sessionDoctor && <p className="doctor-session-filter">Showing sessions for {doctors.find((doctor) => doctor.staff_code === sessionDoctor)?.full_name ?? sessionDoctor}</p>}
-      {schedules.filter((schedule) => !sessionDoctor || schedule.staff_code === sessionDoctor).length ? <div className="table-wrap">
+      <label>Schedule status <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+        <option value="all">All</option><option value="active">Active</option><option value="inactive">Inactive</option>
+      </select></label>
+      {visibleSchedules.length ? <div className="table-wrap">
         <table className="data-table clinical-schedule-table"><thead><tr>{!isSelf && <th>Practitioner</th>}<th>Department</th><th>Weekly clinic hours</th><th>Rule effective</th><th>Next bookable slot</th><th>Free slots ahead</th><th><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>{schedules.filter((schedule) => !sessionDoctor || schedule.staff_code === sessionDoctor).map((schedule) => <tr key={schedule.id}>
+          <tbody>{visibleSchedules.map((schedule) => <tr key={schedule.id}>
             {!isSelf && <td><strong>{schedule.practitioner_name}</strong><small>{schedule.staff_code}</small></td>}
-            <td>{schedule.department_name}</td><td><strong>{schedule.weekday_name}</strong><small>{schedule.start_time}–{schedule.end_time} · {schedule.slot_minutes} minutes</small></td>
+            <td>{schedule.department_name}</td><td><strong>{schedule.weekday_name}</strong><small>{schedule.start_time}–{schedule.end_time} · {schedule.slot_minutes} minutes · {schedule.is_active ? "Active" : "Inactive"}</small></td>
             <td><strong>{displayDate(schedule.valid_from)}</strong>{schedule.valid_to && <small>Through {displayDate(schedule.valid_to)}</small>}</td>
             <td>{schedule.next_slot_date ? <><strong>{displayDate(schedule.next_slot_date)}</strong><small>{schedule.next_slot_time} Nepal time</small></> : "No free future slot"}</td>
             <td><strong>{schedule.upcoming_slot_count}</strong></td>
             <td><ActionMenu label={`Session actions for ${schedule.practitioner_name}, ${schedule.weekday_name} ${schedule.start_time}`} onOpen={(trigger) => { sessionReturnFocus.current = trigger; }}>
               <DropdownMenu.Item onSelect={() => window.setTimeout(() => setSessionDetail(schedule), 0)}><FileText size={15}/> View session details</DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => window.setTimeout(() => setSlotSchedule(schedule.id), 0)}><Clock3 size={15}/> View generated slots</DropdownMenu.Item>
+              {scheduleLifecycleMenu("schedule", schedule.lifecycle_actions).map(action => <DropdownMenu.Item key={action} onSelect={() => window.setTimeout(() => setLifecycleTarget({
+                kind: "schedule", id: schedule.id, action, label: `${schedule.practitioner_name} · ${schedule.weekday_name}`
+              }), 0)}>{action === "deactivate" ? "Deactivate…" : "Restore…"}</DropdownMenu.Item>)}
               {scheduleDoctors.some((doctor) => doctor.staff_code === schedule.staff_code) && <DropdownMenu.Item onSelect={() => openWorkflow("schedule", schedule.staff_code)}><CalendarPlus size={15}/> Add another session</DropdownMenu.Item>}
             </ActionMenu></td>
           </tr>)}</tbody>
         </table>
       </div> : <p className="hint">No clinic sessions found{sessionDoctor ? " for this doctor" : " for this facility"}.</p>}
     </Card>}
+    {slotSchedule !== null && <ScheduleSlotDialog scheduleId={slotSchedule} onClose={() => { setSlotSchedule(null); void load().catch((error: Error) => toast.error(error.message)); }}/>}
+    {lifecycleTarget && <LifecycleActionDialog target={lifecycleTarget} onClose={() => setLifecycleTarget(null)} onComplete={load}/>}
     <Dialog.Root open={Boolean(sessionDetail)} onOpenChange={(open) => { if (!open) setSessionDetail(null); }}>
       <Dialog.Portal><Dialog.Overlay className="doctor-dialog-overlay"/>
         <Dialog.Content className="doctor-session-dialog" onCloseAutoFocus={(event) => {

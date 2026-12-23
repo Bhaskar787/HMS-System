@@ -72,3 +72,100 @@ The operation index is a source-informed summary. Review view permissions and
 service checks for exact behavior. Do not treat a documented action as permission
 to invoke it. Production payment confirmation is unavailable without an approved
 payment-evidence integration.
+
+## B3N2 lifecycle actions
+
+| Endpoint | Actions |
+|---|---|
+| /api/v1/facilities/{id}/lifecycle/{action}/ | deactivate, restore |
+| /api/v1/departments/{id}/lifecycle/{action}/ | deactivate, restore |
+| /api/v1/staff/accounts/{staff_code}/lifecycle/{action}/ | suspend, reactivate, depart |
+
+GET returns dependencies, blockers and a nullable confirmation. POST requires
+confirmation, reason and confirmed, plus password for facility actions and
+departure. A stale or consumed confirmation returns 409. The legacy staff status
+PATCH also requires the lifecycle confirmation fields. Department listing accepts
+include_inactive=true for facility-wide administrators.
+
+## B3N3 schedule lifecycle
+
+| Endpoint | Methods and actions |
+|---|---|
+| `/api/v1/scheduling/schedules/{id}/lifecycle/{action}/` | GET preview, POST deactivate or restore |
+| `/api/v1/scheduling/slots/{id}/lifecycle/{action}/` | GET preview, POST block or unblock |
+| `/api/v1/scheduling/schedules/{id}/slots/` | GET paginated managed slots |
+
+Preview returns dependencies, blockers and a nullable confirmation. POST requires
+confirmation, reason and confirmed set to true. Approved reason codes are
+operational_change, security_concern, administrative_correction and
+availability_change. A changed, expired or consumed confirmation returns 409.
+Schedule and managed slot responses include lifecycle_actions for the current
+actor. The service independently authorizes every request. The clinical setup
+POST cannot restore inactive schedules.
+
+## Portal lifecycle administration
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/portal/patients/{patient_id}/account-status/` | Scoped portal status |
+| GET, POST | `/api/v1/portal/accounts/{pk}/lifecycle/{action}/` | Preview and confirm suspend or restore |
+| GET, POST | `/api/v1/portal/patients/{patient_id}/consents/` | History and attested capture |
+| GET, POST | `/api/v1/portal/consents/{pk}/withdraw/` | Preview and confirm withdrawal |
+
+Confirmation requires `confirmation`, `reason`, `confirmed` and `password`.
+Consent capture requires `kind` and `attested`. Responses are not cacheable.
+
+## Patient correction API
+
+- PATCH /api/v1/patients/{uuid}/ accepts `changes`, `reason` and, for sensitive changes, `confirmation` and `password`.
+- POST /api/v1/patients/{uuid}/correction-preview/ accepts `changes` and `reason` and returns a five-minute confirmation, reviewed values and consequences.
+- GET /api/v1/patients/{uuid}/corrections/ returns authorized, masked correction history.
+
+Submit address, contact and identifier changes separately. Contact takes a current
+contact ID and replacement value. Identifier takes kind, issuer, value and an
+optional existing ID. A conflict requires a fresh review.
+
+## Patient duplicate management
+
+All routes require authenticated staff, the registration module and explicit
+scoped permissions. Responses are private and not cacheable.
+
+- `GET /api/v1/patients/{id}/duplicates/` returns possible matches.
+- `POST /api/v1/patients/{id}/merge-preview/` accepts `canonical_id` and
+  `reason` and returns conflicts, dependencies and a short-lived confirmation.
+- `POST /api/v1/patients/{id}/merge-requests/` accepts the same fields,
+  `confirmation` and `password`.
+- `GET /api/v1/patients/merge-requests/` lists pending requests by other staff.
+- `POST /api/v1/patients/merge-requests/{id}/preview/` reviews a request.
+- `POST /api/v1/patients/merge-requests/{id}/approve/` accepts
+  `confirmation` and `password`.
+- `GET /api/v1/patients/{id}/merge-history/` returns authorized decisions
+- `GET /api/v1/patients/merge-history/lookup/?uhid={original_uhid}` resolves a merged UHID to its canonical record for facility-wide merge-history readers. Restricted and cross-facility records remain unavailable.
+  for either identity, including canonical navigation identifiers.
+
+A stale or expired confirmation returns 409. No reversal route is available.
+
+## Patient department access
+
+Under /api/v1/patient-access/ use GET departments/, requests/ and grants/.
+POST requests/preview/ then requests/create/ with the same patient, department,
+purpose and expires_at plus confirmation, password and confirmed. POST
+requests/{id}/preview/ then requests/{id}/decide/ with action, reason and
+confirmation fields. POST grants/{id}/preview/ then grants/{id}/revoke/ with
+reason and confirmation fields. Request and grant lists are paginated.
+Responses are private and non-cacheable. See patient-authorization.md for scope.
+
+## B3N8 authorization context
+
+Send `X-Facility-Code` for the selected facility. Facility-wide slot requests
+omit `X-Department-Code` only when the actor has facility-wide lifecycle
+authority. Department-specific requests retain the department context.
+The server reauthorizes preview and mutation. The managed slots response
+contains `lifecycle_actions` for presentation.
+
+Department access uses the three GET routes under
+`/api/v1/patient-access/`. HTTP 403 means the current context is unauthorized.
+An empty successful list is distinct from a denial or service failure. Refresh
+the session after a role assignment. Role creation uses
+`POST /api/v1/role-assignments/create/` with staff code, role, optional
+department and validity dates. It requires an existing active staff profile.

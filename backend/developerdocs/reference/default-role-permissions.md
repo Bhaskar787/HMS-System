@@ -17,5 +17,25 @@ Use the RBAC matrix API to inspect current grants.
 | Cashier / billing | `appointments.read`, `billing.read`, `billing.write`, `cashier.read`, `cashier.write`, `claims.read`, `claims.write`, `deposits.read`, `deposits.write`, `queue.read`, `registration.read`, `reports.read` |
 | Insurance officer | `billing.read`, `claims.read`, `claims.write`, `emr.read`, `laboratory.read`, `pharmacy.read`, `radiology.read`, `registration.read`, `reports.read` |
 | Accounts manager | `billing.approve`, `billing.read`, `cashier.read`, `claims.read`, `deposits.approve`, `deposits.read`, `finance.read`, `finance.write`, `reports.read`, `stores.read` |
-| Hospital administrator | `admin.read`, `admin.write`, `ambulance.read`, `ambulance.write`, `appointments.read`, `billing.approve`, `billing.read`, `biomedical.read`, `biomedical.write`, `call_centre.read`, `claims.approve`, `claims.read`, `cssd.read`, `cssd.write`, `dietary.read`, `feedback.read`, `feedback.write`, `finance.read`, `housekeeping.read`, `housekeeping.write`, `hr.read`, `hr.write`, `mrd.read`, `mrd.write`, `portal.read`, `portal.write`, `registration.read`, `reports.read`, `stores.approve`, `stores.read` |
+| Hospital administrator | `admin.read`, `admin.write`, `ambulance.read`, `ambulance.write`, `appointments.read`, `billing.approve`, `billing.read`, `biomedical.read`, `biomedical.write`, `call_centre.read`, `claims.approve`, `claims.read`, `cssd.read`, `cssd.write`, `dietary.read`, `feedback.read`, `feedback.write`, `finance.read`, `housekeeping.read`, `housekeeping.write`, `hr.read`, `hr.write`, `mrd.read`, `mrd.write`, `portal.read`, `portal.write`, `registration.read`, `registration.write`, `reports.read`, `stores.approve`, `stores.read` |
 | IT administrator | `admin.read`, `admin.write` |
+# Patient access scope
+
+Department-only role assignments do not grant general patient directory access.
+Facility-wide registration permissions and action-specific permissions remain
+required. Explicit patient department grants are proposed for separate approval.
+See [Patient authorization](../patient-authorization.md). No default role grants
+were changed in B3N5A.
+
+## B3N5C department access
+
+The default Hospital administrator role adds registration.grant_patient_access
+and registration.revoke_patient_access. Both require explicit facility-wide
+assignments and registration.read. No other default role changes. Customized
+role grants are preserved by synchronization. See patient-authorization.md.
+
+## B3N6 frontend alignment
+
+No permission codes or default grants changed. Navigation and direct department
+access routes use the same shared gate. Backend checks remain authoritative for
+facility-wide approval and department-scoped requests.

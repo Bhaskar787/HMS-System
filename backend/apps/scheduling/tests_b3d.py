@@ -86,7 +86,9 @@ class SchedulingSecurityTests(TestCase):
 
     def test_revoked_staff_grant_rechecked_in_service(self):
         scope = self.scope()
-        RoleAssignment.objects.filter(user=self.users[0]).update(revoked_at=timezone.now())
+        assignment = RoleAssignment.objects.get(user=self.users[0])
+        assignment.revoked_at = timezone.now()
+        assignment.save(update_fields=["revoked_at"])
         with self.assertRaises(PermissionDenied):
             self.book(scope=scope)
 
@@ -133,7 +135,9 @@ class SchedulingSecurityTests(TestCase):
 
     def test_inactive_staff_and_revoked_doctor_are_not_discoverable_or_bookable(self):
         doctor = self.doctors[0]
-        RoleAssignment.objects.filter(user=doctor.staff.user).update(revoked_at=timezone.now())
+        assignment = RoleAssignment.objects.get(user=doctor.staff.user)
+        assignment.revoked_at = timezone.now()
+        assignment.save(update_fields=["revoked_at"])
         self.assertFalse(eligible_slots().filter(pk=self.slots[0][0].pk).exists())
         self.assertNotIn(doctor.pk, bookable_doctors(facility_id=self.facility.pk).values_list("pk", flat=True))
         with self.assertRaises(services.BookingError):

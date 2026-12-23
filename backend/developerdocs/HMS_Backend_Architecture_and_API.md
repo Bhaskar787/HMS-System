@@ -44,3 +44,22 @@ recurring job orchestration, production monitoring, independent tamper-evident
 audit storage and comprehensive clinical modules require further work.
 SMTP delivery is synchronous after commit. Configure trusted HTTPS URLs,
 secrets, transport and a recovery plan before deployment.
+
+### B3N4C implementation note
+
+Patient duplicate management uses explicit facility-scoped authorization and
+independent password-reauthenticated approval. The source identity is retained
+as a merged record, with historical references preserved. Portal account
+transfer and executable merge reversal are deferred. See
+[record lifecycle](record-lifecycle.md) for the current policy and constraints.
+
+### B3N8 operational authorization
+
+Django system superusers retain global administration. HMS operational
+lifecycle services additionally require active facility staff and, where
+specified, explicit current role grants. Django `is_staff` controls access to
+Django Admin and does not create an HMS StaffProfile. The local provisioning
+example and verification boundaries are in [B3N8 readiness](phase-b3n8-local-readiness.md).
+The slot dialog uses facility-wide context only for eligible facility managers.
+Department access remains independently approved. See [security](security.md)
+and [patient authorization](patient-authorization.md).

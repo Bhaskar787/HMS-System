@@ -8,6 +8,7 @@
 | Django apps and services | [Backend](backend-guide.md) |
 | Data model and migrations | [Database](database-guide.md) |
 | Authorization and privacy | [Security](security.md) |
+| Record lifecycle | [Lifecycle policy](record-lifecycle.md) |
 | Seed permissions | [Role matrix](reference/default-role-permissions.md) |
 | API contract | [API guide](api-reference.md) and [operation index](reference/api-operations.md) |
 | Browser integration | [Frontend](frontend-integration.md) |
@@ -16,7 +17,7 @@
 | Local OTP | [Development modes](local-otp-development.md) |
 | Staff email | [Onboarding and SMTP](staff-onboarding-email.md) |
 | Scheduling | [Lifecycle](scheduling-security.md) and [operations](operations-b3g.md) |
-| Verification | [Testing](testing.md) and [B3M audit](phase-b3m-documentation-audit.md) |
+| Verification | [Testing](testing.md), [B3N8 readiness](phase-b3n8-local-readiness.md) and [B3M audit](phase-b3m-documentation-audit.md) |
 | Roadmap | [Progress](development-progress.md) and [limitations](known-limitations.md) |
 
 ## Printable guides
@@ -41,3 +42,17 @@ Implementation is determined from source. Historical audit reports retain the
 results and limitations of their original runs. Current live grants can differ
 from the default role catalog. A passing schema check does not establish
 production readiness.
+
+For the B3N4C permission matrix, merge limitations and operations, see
+[record lifecycle](record-lifecycle.md) and [API reference](api-reference.md).
+
+For frontend lifecycle integration, role verification and remaining browser
+coverage, see [B3N6 acceptance](phase-b3n6-frontend-acceptance.md).
+
+## Operational administrator access
+
+For the distinction between system and hospital administration, see
+[security](security.md). The [B3N8 readiness report](phase-b3n8-local-readiness.md)
+records local provisioning, verification evidence and the acceptance checklist.
+Use [setup](setup.md) for startup and [local OTP](local-otp-development.md) for
+synthetic codes.

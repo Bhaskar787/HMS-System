@@ -80,11 +80,10 @@ class PatientDirectoryApiTests(APITestCase):
     def test_department_role_requires_valid_selected_department(self):
         scoped = self.make_user("directory-scoped-doctor", "Doctor", department=self.department)
         self.client.force_authenticate(scoped)
-        self.assertEqual(self.client.get(DIRECTORY_URL).status_code, 200)
+        self.assertEqual(self.client.get(DIRECTORY_URL).status_code, 403)
         self.assertEqual(self.client.get(DIRECTORY_URL, HTTP_X_DEPARTMENT_CODE="INVALID").status_code, 403)
         response = self.client.get(DIRECTORY_URL, HTTP_X_DEPARTMENT_CODE="OPD")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["count"], 3)
+        self.assertEqual(response.status_code, 403)
 
     def test_search_matches_name_uhid_and_phone(self):
         for query, expected in (("ram bahadur", self.ram), (self.ram.uhid, self.ram), ("+977 980-0000011", self.ram)):

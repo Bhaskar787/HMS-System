@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from apps.identity.models import RoleAssignment
 from apps.portal.models import PatientAccount
+from apps.patients.models import PatientContact
 from .scope import SchedulingScope, patient_scope
 
 
@@ -33,6 +34,9 @@ def online_scope(patient):
         phone = f"98{PatientAccount.objects.count() + 1:08d}"
         account = PatientAccount.objects.create(user=user, patient=patient, phone=phone,
             is_verified=True, phone_verified_at=timezone.now(), consent_at=timezone.now())
+    PatientContact.objects.get_or_create(patient=patient, kind=PatientContact.Kind.MOBILE,
+        value_normalized=account.phone, defaults={"value": account.phone,
+        "belongs_to": PatientContact.BelongsTo.SELF, "is_current": True, "is_verified": True})
     return patient_scope(account)
 
 

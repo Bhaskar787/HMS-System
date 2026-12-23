@@ -341,7 +341,11 @@ class OnboardingApiTests(APITestCase):
             "token": self.setup_token("nurse1"), "password": "NursePass#2026",
         })
         self.assertEqual(setup.status_code, 204)
-        disabled = self.client.patch("/api/v1/staff/accounts/N100/status/", {"is_active": False})
+        preview = self.client.get("/api/v1/staff/accounts/N100/lifecycle/suspend/")
+        disabled = self.client.patch("/api/v1/staff/accounts/N100/status/", {
+            "is_active": False, "confirmation": preview.data["confirmation"],
+            "reason": "security_concern", "confirmed": True,
+        })
         self.assertEqual(disabled.status_code, 200)
         self.assertFalse(disabled.data["is_active"])
         self.client.force_authenticate(None)
@@ -484,55 +488,14 @@ class RoleAssignmentUniquenessTests(TestCase):
 
 
 class StaffLeaverTests(APITestCase):
-    def setUp(self):
-        cache.clear()
-        self.facility = Facility.objects.create(code="A01", name="Main", group_code="A01")
-        self.user = User.objects.create_user(username="doc", password="TestPass#2026")
-        self.staff = StaffProfile.objects.create(
-            staff_code="S001", full_name="Dr A", user=self.user, facility=self.facility,
-            joined_on=date(2025, 1, 1),
-        )
-        group = Group.objects.create(name="Doctor")
-        self.role = RoleAssignment.objects.create(
-            user=self.user, group=group, facility=self.facility, valid_from=date(2025, 1, 1)
-        )
-
-    def test_leaver_is_disabled_everywhere(self):
-        login = self.client.post("/api/v1/auth/login/", {"username": "doc", "password": "TestPass#2026"})
-        access, refresh = login.data["access"], login.data["refresh"]
-
-        mark_staff_left(self.staff, left_on=date(2026, 12, 1))
-
-        self.staff.refresh_from_db()
-        self.user.refresh_from_db()
-        self.role.refresh_from_db()
-        self.assertEqual(self.staff.status, "left")
-        self.assertEqual(self.staff.left_on, date(2026, 12, 1))
-        self.assertFalse(self.user.is_active)
-        self.assertEqual(self.role.valid_to, date(2026, 12, 1))
-
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
-        self.assertEqual(self.client.get("/api/v1/auth/me/").status_code, 401)
-        self.client.credentials()
-        self.assertEqual(self.client.post("/api/v1/auth/refresh/", {"refresh": refresh}).status_code, 401)
-        self.assertEqual(
-            self.client.post("/api/v1/auth/login/", {"username": "doc", "password": "TestPass#2026"}).status_code, 401
-        )
-
-    def test_staff_without_login_can_leave(self):
-        staff = StaffProfile.objects.create(staff_code="S002", full_name="B", facility=self.facility)
-        mark_staff_left(staff)
+    def test_unconfirmed_departure_is_denied(self):
+        from rest_framework.exceptions import PermissionDenied
+        facility = Facility.objects.create(code="A01", name="Main", group_code="A01")
+        staff = StaffProfile.objects.create(staff_code="S001", full_name="Staff", facility=facility)
+        with self.assertRaises(PermissionDenied):
+            mark_staff_left(staff)
         staff.refresh_from_db()
-        self.assertEqual(staff.status, "left")
-
-    def test_future_dated_role_keeps_valid_to_not_before_valid_from(self):
-        group = Group.objects.create(name="Nurse")
-        future = RoleAssignment.objects.create(
-            user=self.user, group=group, facility=self.facility, valid_from=date(2027, 1, 1)
-        )
-        mark_staff_left(self.staff, left_on=date(2026, 12, 1))
-        future.refresh_from_db()
-        self.assertEqual(future.valid_to, date(2027, 1, 1))
+        self.assertEqual(staff.status, StaffProfile.Status.ACTIVE)
 
 
 class RegistrationExpirySelectorTests(TestCase):

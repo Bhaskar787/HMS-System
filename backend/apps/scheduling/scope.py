@@ -61,13 +61,12 @@ def validate_scope(scope, *, facility_id, department_id, practitioner_id, patien
     if scope.patient_id is not None and str(scope.patient_id) != str(patient_id):
         raise PermissionDenied("Appointment is outside your authorized patient scope.")
     if scope.permission == "patient":
-        from django.conf import settings
-        allowed = PatientAccount.objects.filter(user=scope.actor, patient_id=patient_id,
-            is_active=True, is_verified=True, phone_verified_at__isnull=False,
-            user__is_active=True, user__is_superuser=False, user__staff_profile__isnull=True,
-            patient__registered_facility_id=facility_id, patient__status=Patient.Status.ACTIVE,
-            patient__is_restricted=False, patient__registered_facility__is_active=True,
-            patient__registered_facility__code=settings.PORTAL_FACILITY_CODE).exists()
+        from apps.portal.patient_otp import verified_account_for_phone
+        account = PatientAccount.objects.filter(user=scope.actor, patient_id=patient_id).first()
+        verified = verified_account_for_phone(account.phone) if account and account.phone else None
+        allowed = bool(verified and verified.pk == account.pk
+            and verified.patient.registered_facility_id == facility_id
+            and verified.user.session_version == scope.actor.session_version)
     elif scope.actor is not None:
         from django.contrib.auth import get_user_model
         actor = get_user_model().objects.filter(pk=scope.actor.pk, is_active=True).first()

@@ -113,14 +113,17 @@ class DelegationSecurityTests(APITestCase):
 
     def test_expired_and_revoked_grants_do_not_authorize(self):
         assignment = RoleAssignment.objects.get(user=self.dept_admin)
-        assignment.valid_from = timezone.localdate() - timedelta(days=5)
-        assignment.valid_to = timezone.localdate() - timedelta(days=1)
-        assignment.save()
-        self.client.force_authenticate(self.dept_admin)
-        self.assertEqual(self.client.get("/api/v1/staff/").status_code, 403)
-        assignment.valid_to = None
         assignment.revoked_at = timezone.now()
         assignment.save()
+        expired = RoleAssignment.objects.create(
+            user=self.dept_admin, group=assignment.group, facility=assignment.facility,
+            department=assignment.department, valid_from=timezone.localdate() - timedelta(days=5),
+            valid_to=timezone.localdate() - timedelta(days=1),
+        )
+        self.client.force_authenticate(self.dept_admin)
+        self.assertEqual(self.client.get("/api/v1/staff/").status_code, 403)
+        expired.revoked_at = timezone.now()
+        expired.save()
         self.assertEqual(self.client.get("/api/v1/staff/").status_code, 403)
 
     def test_sync_preserves_customizations_and_reconciles_defaults(self):

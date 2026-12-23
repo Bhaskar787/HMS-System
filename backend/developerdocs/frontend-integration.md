@@ -64,3 +64,28 @@ Display validation, unavailable service, conflict and rate-limit errors in
 the relevant form. Refresh available slots after a conflict. Browser storage
 may be unavailable, in which case booking intent fallback is in memory.
 Run pnpm test, pnpm lint and pnpm build from frontend.
+
+
+## B3N5 integration audit
+
+See the [B3N5 integration audit](phase-b3n5-integration-audit.md) for observed scope, lifecycle, confirmation, dependency and frontend limitations. Its recommendations await approval and do not change the current policy.
+
+## B3N5B request scope
+
+Use the shared `facilityApi` helper for explicitly facility-wide portal account
+status and lifecycle preview/confirmation requests. It keeps the facility header
+and omits the department header for that request. Ordinary `api` requests retain
+the selected department. The server independently checks facility-wide grants;
+omitting a header never grants access. Context changes still cancel pending
+requests. Correction controls require registration write and the applicable
+correction permissions.
+
+## B3N6 lifecycle integration
+
+The shared authorization scope resets workspace state and pending staff requests
+when account, facility, department, roles, permissions or modules change. The
+staff profile is revalidated on focus and every 60 seconds while visible.
+Patient directory and profile views revalidate access and clear data on denial.
+The shared confirmation dialog clears passwords on expiry or stale review and
+requires a new preview. Backend authorization and expiry remain authoritative.
+See [B3N6 acceptance](phase-b3n6-frontend-acceptance.md).

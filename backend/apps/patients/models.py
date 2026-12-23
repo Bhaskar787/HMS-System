@@ -1,11 +1,12 @@
 from contextvars import ContextVar
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.postgres.functions import RandomUUID
 from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator
-from django.db import models
+from django.db import models, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
@@ -69,6 +70,9 @@ class PatientQuerySet(models.QuerySet):
             raise ValueError("A patient's UUID primary key is immutable.")
         if ("name" in kwargs or "name_normalized" in kwargs) and not _internal_name_write.get():
             raise ValueError("Change a patient's name with save() so name_normalized stays in step.")
+        if {"is_restricted", "status"}.intersection(kwargs):
+            if PatientDepartmentAccessGrant.objects.filter(patient_id__in=self.values("pk"), closed_at__isnull=True).exists():
+                raise ValueError("Use patient save to invalidate department access.")
         return super().update(**kwargs)
 
 
@@ -171,6 +175,7 @@ class Patient(AuditedModel):
             raise ValidationError(errors)
         self._check_merge_target()
 
+    @transaction.atomic
     def save(self, *args, **kwargs):
         loaded_pk = getattr(self, "_loaded_pk", None)
         if loaded_pk is not None and self.pk != loaded_pk:
@@ -178,11 +183,21 @@ class Patient(AuditedModel):
         update_fields = kwargs.get("update_fields")
         if update_fields is not None and {"id", "pk"}.intersection(update_fields):
             raise ValidationError({"id": "A patient's UUID primary key is immutable."})
+        previous = None
+        if not self._state.adding:
+            previous = Patient.objects.select_for_update().filter(pk=self.pk).values("is_restricted", "status").first()
         self.name_normalized = normalize_name(self.name)
         if update_fields is not None and "name" in update_fields:
             kwargs["update_fields"] = {*update_fields, "name_normalized"}
         self._check_merge_target()
         super().save(*args, **kwargs)
+        if previous:
+            current = Patient.objects.filter(pk=self.pk).values("is_restricted", "status").get()
+            if ((current["is_restricted"] and not previous["is_restricted"])
+                    or (current["status"] == self.Status.MERGED and previous["status"] != self.Status.MERGED)):
+                from .access_services import invalidate_access
+                invalidate_access(request=None, facility=self.registered_facility, patient=self,
+                                  reason="patient_restricted" if current["is_restricted"] else "patient_merged")
         self._loaded_pk = self.pk
 
     def __str__(self):
@@ -221,7 +236,7 @@ class PatientIdentifier(AuditedModel):
         CORPORATE = "corporate", "Corporate employee ID"
         LEGACY = "legacy", "Legacy hospital ID"
 
-    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="identifiers")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="identifiers")
     kind = models.CharField(max_length=20, choices=Kind.choices)
     issuer = models.CharField(
         max_length=50, blank=True, default="",
@@ -257,12 +272,13 @@ class PatientContact(AuditedModel):
         FAMILY = "family", "Family member"
         OTHER = "other", "Other"
 
-    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="contacts")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="contacts")
     kind = models.CharField(max_length=10, choices=Kind.choices)
     value = models.CharField(max_length=120)
     value_normalized = models.CharField(max_length=120, editable=False, default="")
     belongs_to = models.CharField(max_length=10, choices=BelongsTo.choices, default=BelongsTo.SELF)
     is_primary = models.BooleanField(default=False)
+    is_current = models.BooleanField(default=True)
     is_verified = models.BooleanField(default=False)
 
     class Meta:
@@ -302,7 +318,7 @@ class PatientAddress(AuditedModel):
         PERMANENT = "permanent", "Permanent"
         TEMPORARY = "temporary", "Temporary"
 
-    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="addresses")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="addresses")
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.PERMANENT)
     province = models.ForeignKey(Province, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     district = models.ForeignKey(District, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
@@ -319,13 +335,13 @@ class PatientRelationship(AuditedModel):
     """Guardian, emergency contact or family link. related_patient links two
     registered patients so one phone can manage several family members."""
 
-    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="relationships")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="relationships")
     name = models.CharField(max_length=200)
     phone = models.CharField(max_length=20, blank=True)
     relation = models.CharField(max_length=50)
     is_guardian = models.BooleanField(default=False)
     is_emergency_contact = models.BooleanField(default=False)
-    related_patient = models.ForeignKey(Patient, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    related_patient = models.ForeignKey(Patient, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
 
     class Meta:
         constraints = [
@@ -337,6 +353,15 @@ class PatientRelationship(AuditedModel):
 
 
 class ConsentQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise AppendOnlyError("Use the consent withdrawal service to change consent.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise AppendOnlyError("Consent records cannot be bulk updated.")
+
+    def bulk_create(self, objs, *args, **kwargs):
+        raise AppendOnlyError("Create consent records individually.")
+
     def delete(self):
         raise AppendOnlyError("Consent records are append-only and cannot be deleted.")
 
@@ -350,12 +375,12 @@ class Consent(AuditedModel):
         TREATMENT_AND_DATA = "treatment_and_data", "Treatment and data processing"
         PORTAL_LINK = "portal_link", "Patient portal account linking"
 
-    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="consents")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="consents")
     kind = models.CharField(max_length=30, choices=Kind.choices)
     text_version = models.CharField(max_length=20)
     granted_at = models.DateTimeField()
     withdrawn_at = models.DateTimeField(null=True, blank=True)
-    captured_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    captured_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
 
     objects = ConsentQuerySet.as_manager()
 
@@ -376,9 +401,11 @@ class Consent(AuditedModel):
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
-            original = Consent.objects.filter(pk=self.pk).values(*self._IMMUTABLE).first()
+            original = Consent.objects.filter(pk=self.pk).values(*self._IMMUTABLE, "withdrawn_at").first()
             if original is not None and any(original[f] != getattr(self, f) for f in self._IMMUTABLE):
                 raise AppendOnlyError("Consent records are append-only; only withdrawn_at may change.")
+            if original and original["withdrawn_at"] and self.withdrawn_at != original["withdrawn_at"]:
+                raise AppendOnlyError("A withdrawn consent cannot be restored in place.")
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
@@ -387,6 +414,20 @@ class Consent(AuditedModel):
     def withdraw(self, when=None):
         self.withdrawn_at = when or timezone.now()
         self.save(update_fields=["withdrawn_at"])
+
+
+class MergeRecordQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise AppendOnlyError("Merge history is immutable.")
+
+    def delete(self):
+        raise AppendOnlyError("Merge history is immutable.")
+
+    def bulk_update(self, *args, **kwargs):
+        raise AppendOnlyError("Merge history is immutable.")
+
+    def bulk_create(self, *args, **kwargs):
+        raise AppendOnlyError("Create merge history individually.")
 
 
 class PatientMerge(AuditedModel):
@@ -402,6 +443,17 @@ class PatientMerge(AuditedModel):
     snapshot = models.JSONField(default=dict)
     unmerged_at = models.DateTimeField(null=True, blank=True)
     unmerged_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    request = models.OneToOneField("PatientMergeRequest", null=True, blank=True, on_delete=models.PROTECT, related_name="execution")
+    objects = MergeRecordQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise AppendOnlyError("Merge history is immutable.")
+        kwargs["force_insert"] = True
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError("Merge history is immutable.")
 
     class Meta:
         constraints = [
@@ -424,3 +476,185 @@ class PatientMerge(AuditedModel):
                 name="one_active_merge_per_patient",
             ),
         ]
+
+
+class PatientMergeRequest(models.Model):
+    """Immutable, expiring request. Execution is recorded separately in PatientMerge."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    source = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="merge_requests_as_source")
+    canonical = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="merge_requests_as_canonical")
+    requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT)
+    reason_encrypted = models.TextField(editable=False)
+    state_digest = models.CharField(max_length=64, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    objects = MergeRecordQuerySet.as_manager()
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=~Q(source=F("canonical")), name="merge_request_distinct_patients")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise AppendOnlyError("Merge requests are immutable.")
+        kwargs["force_insert"] = True
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError("Merge requests are immutable.")
+
+
+class CorrectionHistoryQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise AppendOnlyError("Correction history is immutable.")
+
+    def delete(self):
+        raise AppendOnlyError("Correction history is immutable.")
+
+    def bulk_update(self, *args, **kwargs):
+        raise AppendOnlyError("Correction history is immutable.")
+
+    def bulk_create(self, *args, **kwargs):
+        raise AppendOnlyError("Create correction history individually.")
+
+
+class PatientCorrectionHistory(models.Model):
+    """Append-only, encrypted correction evidence. Never display ciphertext in Admin."""
+
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="correction_history")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT)
+    department = models.ForeignKey("core.Department", null=True, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField()
+    fields = models.JSONField(default=list)
+    evidence_encrypted = models.TextField(editable=False)
+    outcome = models.CharField(max_length=16, default="applied")
+    created_at = models.DateTimeField(auto_now_add=True)
+    objects = CorrectionHistoryQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["-version"]
+        constraints = [models.UniqueConstraint(fields=["patient", "version"], name="unique_patient_correction_version")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise AppendOnlyError("Correction history is immutable.")
+        kwargs["force_insert"] = True
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError("Correction history is immutable.")
+
+
+class DepartmentAccessHistoryQuerySet(models.QuerySet):
+    def delete(self):
+        raise AppendOnlyError("Access history cannot be deleted.")
+
+    def update(self, **kwargs):
+        raise AppendOnlyError("Use the access lifecycle service.")
+
+    def bulk_update(self, *args, **kwargs):
+        raise AppendOnlyError("Access history cannot be bulk updated.")
+
+    def bulk_create(self, *args, **kwargs):
+        raise AppendOnlyError("Access history cannot be bulk created.")
+
+
+class DepartmentAccessHistory(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="+")
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="+")
+    department = models.ForeignKey("core.Department", on_delete=models.PROTECT, related_name="+")
+    objects = DepartmentAccessHistoryQuerySet.as_manager()
+
+    class Meta:
+        abstract = True
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError("Access history cannot be deleted.")
+
+
+class PatientDepartmentAccessRequest(DepartmentAccessHistory):
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        APPROVED = "approved"
+        REJECTED = "rejected"
+        EXPIRED = "expired"
+
+    class Purpose(models.TextChoices):
+        CARE_COORDINATION = "care_coordination"
+        REGISTRATION_REFERRAL = "registration_referral"
+        CONTINUING_CARE = "continuing_care"
+
+    requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    purpose = models.CharField(max_length=40, choices=Purpose.choices)
+    requested_expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    expires_at = models.DateTimeField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    decided_at = models.DateTimeField(null=True)
+    decision_reason = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(expires_at__gt=F("created_at")), name="pda_request_expiry"),
+            models.CheckConstraint(condition=(
+                Q(status="pending", decided_by__isnull=True, decided_at__isnull=True, decision_reason="")
+                | Q(status__in=["approved", "rejected", "expired"], decided_at__isnull=False)
+            ), name="pda_request_decision"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            old = type(self).objects.get(pk=self.pk)
+            fixed = ("patient_id", "facility_id", "department_id", "requester_id", "purpose",
+                     "requested_expires_at", "created_at", "expires_at")
+            if old.status != self.Status.PENDING or any(getattr(old, f) != getattr(self, f) for f in fixed):
+                raise AppendOnlyError("Access request history is immutable.")
+            if self.status not in (self.Status.APPROVED, self.Status.REJECTED, self.Status.EXPIRED):
+                raise AppendOnlyError("Invalid access request transition.")
+        super().save(*args, **kwargs)
+
+
+class PatientDepartmentAccessGrant(DepartmentAccessHistory):
+    class Closure(models.TextChoices):
+        EXPIRED = "expired"
+        REVOKED = "revoked"
+        INVALIDATED = "invalidated"
+        SUPERSEDED = "superseded"
+
+    request = models.OneToOneField(PatientDepartmentAccessRequest, on_delete=models.PROTECT, related_name="grant")
+    issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    issued_at = models.DateTimeField(default=timezone.now, editable=False)
+    expires_at = models.DateTimeField()
+    purpose = models.CharField(max_length=40, choices=PatientDepartmentAccessRequest.Purpose.choices)
+    closed_at = models.DateTimeField(null=True)
+    closure = models.CharField(max_length=12, choices=Closure.choices, blank=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    closure_reason = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["patient", "department"], condition=Q(closed_at__isnull=True),
+                                    name="pda_one_open_grant"),
+            models.CheckConstraint(condition=Q(expires_at__gt=F("issued_at")), name="pda_grant_expiry"),
+            models.CheckConstraint(condition=Q(expires_at__lte=F("issued_at") + timedelta(days=30)),
+                                   name="pda_grant_max_duration"),
+            models.CheckConstraint(condition=(
+                Q(closed_at__isnull=True, closure="", closed_by__isnull=True, closure_reason="")
+                | Q(closed_at__isnull=False, closure="expired", closed_by__isnull=True, closure_reason="")
+                | Q(closed_at__isnull=False, closure="revoked", closed_by__isnull=False)
+                | Q(closed_at__isnull=False, closure="invalidated")
+                | Q(closed_at__isnull=False, closure="superseded", closed_by__isnull=False)
+            ), name="pda_grant_closure"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            old = type(self).objects.get(pk=self.pk)
+            fixed = ("patient_id", "facility_id", "department_id", "request_id", "issued_by_id",
+                     "issued_at", "expires_at", "purpose")
+            if old.closed_at or not self.closed_at or any(getattr(old, f) != getattr(self, f) for f in fixed):
+                raise AppendOnlyError("Access grant history is immutable.")
+        super().save(*args, **kwargs)

@@ -15,6 +15,7 @@ export const routes = {
   myClinicSessions: "/my-clinic-sessions",
   myClinicalSetupWorkflow: "/my-clinical-setup/:workflow",
   access: "/administration/access",
+  patientAccess: "/patients/department-access",
   patientRegister: "/patients/register",
   patientDirectory: "/patients",
   patientSearch: "/patients/search",

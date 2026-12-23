@@ -19,8 +19,8 @@ from reportlab.platypus.tableofcontents import TableOfContents
 from reportlab.graphics.shapes import Drawing, Rect, String, Line
 
 DOCS = Path(__file__).resolve().parents[1]
-VERSION = "B3M | 1.0"
-DATE = "22 December 2026"
+VERSION = "B3N8 | 1.0"
+DATE = "23 December 2026"
 BLUE = colors.HexColor("#173b62")
 TEAL = colors.HexColor("#087e86")
 INK = colors.HexColor("#23374b")
@@ -258,10 +258,11 @@ def generate(title, filename, sources):
 if __name__ == "__main__":
     generate("HMS Developer Guide", "HMS_Developer_Guide.pdf", [
         "setup.md", "environment.md", "architecture.md", "backend-guide.md",
-        "database-guide.md", "security.md", "workflows.md", "scheduling-security.md",
+        "database-guide.md", "security.md", "record-lifecycle.md", "patient-authorization.md",
+        "api-reference.md", "workflows.md", "scheduling-security.md",
         "patient-portal-otp.md", "portal-authorization.md", "local-otp-development.md",
         "staff-onboarding-email.md", "frontend-integration.md", "testing.md",
-        "operations-b3g.md", "development-progress.md", "known-limitations.md"])
+        "operations-b3g.md", "development-progress.md", "phase-b3n8-local-readiness.md", "known-limitations.md"])
     generate("HMS Backend Architecture and API", "HMS_Backend_Architecture_and_API.pdf", [
         "HMS_Backend_Architecture_and_API.md", "architecture.md", "database-guide.md",
         "security.md", "reference/default-role-permissions.md", "scheduling-security.md", "portal-authorization.md",

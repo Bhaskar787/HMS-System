@@ -35,3 +35,20 @@ Portal migration 0002 adds challenge, abuse-counter and assisted-verification ta
 ## Testing and limitations
 
 Run the portal, identity, patients, scheduling and full backend suites on disposable PostgreSQL. Tests capture SMS in memory. Run pnpm build, pnpm lint and pnpm test in frontend. No real SMS is sent by tests. The hospital must supply an in-person identity-check procedure and a production SMS provider. Operational retention and cleanup of expired challenge and abuse-counter rows must be scheduled according to hospital policy. See [portal authorization](portal-authorization.md) for facility and module enforcement.
+
+## B3N4A account lifecycle
+
+Suspension and portal-link withdrawal revoke existing sessions. Login OTP
+challenges carry the session generation and cannot be used after suspension,
+restoration or withdrawal. Restoration requires valid existing ownership and
+fresh OTP authentication. Local synthetic provenance remains local-only and
+cannot establish real mobile ownership.
+
+## Contact corrections
+
+Staff contact correction never verifies a replacement mobile or transfers a
+portal account. An affected login contact sets a reverification flag, clears
+verification, revokes sessions and invalidates pending OTP and assisted recovery
+credentials. Replacement ownership requires the existing authorized in-person
+recovery and trusted OTP flow. Synthetic provenance is never rewritten, and
+synthetic accounts cannot be converted into real accounts by recovery.

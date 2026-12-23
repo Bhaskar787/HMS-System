@@ -4,6 +4,7 @@ import { fetchMe, getFacility, isLoggedIn, login, logout, setupPassword, setFaci
 import { setStaffDepartment, staffSession } from "../../shared/api/client";
 import { ApiError, SessionChangedError } from "../../shared/api/session";
 import { switchFacilityContext } from "./facilityContext";
+import { authorizationScope } from "./access";
 
 type AuthContextValue = {
   user: Me | null;
@@ -22,10 +23,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthContextValue["status"]>(() => isLoggedIn() ? "loading" : "anonymous");
   const [facility, setFacility] = useState(getFacility);
   const facilitySwitchInFlight = useRef(false);
+  const scope = useRef("");
 
   const applyUser = useCallback((profile: Me | null) => {
+    const next = authorizationScope(profile);
+    if (scope.current !== next) {
+      scope.current = next;
+      staffSession.resetRequests();
+    }
     setStaffDepartment(profile?.staff?.facility === profile?.facility ? profile?.staff?.department ?? null : null);
-    setUser(profile);
+    setUser(previous => JSON.stringify(previous) === JSON.stringify(profile) ? previous : profile);
   }, []);
 
   const reloadUser = useCallback(async () => {
@@ -66,6 +73,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener("hms:session-expired", expire);
     return () => window.removeEventListener("hms:session-expired", expire);
   }, [applyUser]);
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    let active = true;
+    let checking = false;
+    const revalidate = async () => {
+      if (checking || document.visibilityState === "hidden") return;
+      checking = true;
+      const version = staffSession.version();
+      try { await reloadUser(); }
+      catch (error) {
+        if (active && version === staffSession.version() && !(error instanceof SessionChangedError) &&
+            !(error instanceof Error && error.name === "AbortError")) {
+          applyUser(null);
+          setStatus("unavailable");
+        }
+      } finally { checking = false; }
+    };
+    const check = () => { void revalidate(); };
+    const timer = window.setInterval(check, 60_000);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [status, reloadUser, applyUser]);
 
   const signIn = useCallback(async (username: string, password: string, facilityCode: string) => {
     const setupAuthorization = await login(username, password, facilityCode);

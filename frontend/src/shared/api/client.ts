@@ -1,4 +1,5 @@
 import { createSessionClient, SessionChangedError } from "./session";
+import { isStaffApiPath } from "./staffApiPaths";
 
 const FACILITY = "hms.facility";
 let department: string | null = null;
@@ -15,12 +16,15 @@ export function setStaffDepartment(code: string | null): void {
 export const staffSession = createSessionClient({
   accessKey: "hms.access", refreshKey: "hms.refresh", expiredEvent: "hms:session-expired",
   contextHeaders: () => ({ "X-Facility-Code": getFacility(), ...(department ? { "X-Department-Code": department } : {}) }),
-  allowsPath: path => !path.startsWith("/api/v1/portal/") || /^\/api\/v1\/portal\/recovery\/[0-9a-f-]+\/$/i.test(path),
+  allowsPath: isStaffApiPath,
 });
 export const isLoggedIn = staffSession.hasSession;
 export const logout = staffSession.logout;
 export function api<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   return staffSession.request<T>(path, init, { retry });
+}
+export function facilityApi<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return staffSession.request<T>(path, init, { facilityWide: true });
 }
 export function publicApi<T>(path: string, init: RequestInit = {}): Promise<T> {
   return staffSession.request<T>(path, init, { public: true });

@@ -6,7 +6,7 @@ from rest_framework_simplejwt.token_blacklist.admin import (
 )
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
-from apps.core.admin_security import FacilityScopedReadOnlyAdmin
+from apps.core.admin_security import FacilityScopedReadOnlyAdmin, SystemDiagnosticAdminMixin
 
 from .models import (
     ModulePermission,
@@ -43,13 +43,16 @@ class SafeUserAdmin(FacilityScopedReadOnlyAdmin):
     list_select_related = ("staff_profile", "staff_profile__facility", "staff_profile__department")
 
 
-class SafeOutstandingTokenAdmin(SimpleJWTOutstandingTokenAdmin):
+class SafeOutstandingTokenAdmin(SystemDiagnosticAdminMixin, SimpleJWTOutstandingTokenAdmin):
     """Expose token metadata without ever rendering the stored credential."""
 
     fields = ("jti", "user", "created_at", "expires_at")
     readonly_fields = fields
     exclude = ("token",)
     actions = None
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
     def get_readonly_fields(self, request, obj=None):
         # SimpleJWT's default returns every model field, including ``token``.
@@ -58,7 +61,7 @@ class SafeOutstandingTokenAdmin(SimpleJWTOutstandingTokenAdmin):
         return self.fields
 
 
-class ReadOnlyBlacklistedTokenAdmin(SimpleJWTBlacklistedTokenAdmin):
+class ReadOnlyBlacklistedTokenAdmin(SystemDiagnosticAdminMixin, SimpleJWTBlacklistedTokenAdmin):
     """Allow diagnostics while keeping blacklist entries immutable in admin."""
 
     fields = (
@@ -90,7 +93,7 @@ admin.site.register(OutstandingToken, SafeOutstandingTokenAdmin)
 admin.site.register(BlacklistedToken, ReadOnlyBlacklistedTokenAdmin)
 
 
-class ReadOnlyRBACAdmin(admin.ModelAdmin):
+class ReadOnlyRBACAdmin(SystemDiagnosticAdminMixin, admin.ModelAdmin):
     """Keep diagnostics available while routing all RBAC changes through APIs."""
 
     actions = None

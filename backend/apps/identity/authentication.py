@@ -19,7 +19,13 @@ class AuditJWTAuthentication(JWTAuthentication):
         staff_recovery = (request.method == "POST" and match is not None
                           and match.url_name == "portal-recovery"
                           and request.path.startswith("/api/v1/portal/recovery/"))
-        audience = "patient" if request.path.startswith("/api/v1/portal/") and not staff_recovery else "staff"
+        staff_lifecycle = (match is not None and request.path.startswith("/api/v1/portal/")
+                           and match.url_name in {
+                               "portal-account-status", "portal-account-lifecycle",
+                               "portal-consent-history", "portal-consent-withdraw",
+                           })
+        audience = "patient" if (request.path.startswith("/api/v1/portal/")
+                                 and not staff_recovery and not staff_lifecycle) else "staff"
         validate_session(user, token, audience, request=request)
         if user.must_change_password and request.path not in (
             "/api/v1/auth/me/", "/api/v1/auth/password/change/",

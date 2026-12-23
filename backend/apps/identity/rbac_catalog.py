@@ -146,7 +146,7 @@ ROLE_MATRIX = {
         "finance": "write",
     },
     "Hospital administrator": {
-        "registration": "read",
+        "registration": "write",
         "appointments": "read",
         "stores": "approve",
         "billing": "approve",
@@ -173,11 +173,21 @@ ROLE_MATRIX = {
 
 # These grants are independent of clinical record and desk booking permissions.
 EXTRA_ROLE_PERMISSIONS = {
-    "Doctor": {"appointments.manage_own_setup"},
+    "Front office": {"registration.manage_consent", "registration.review_duplicates"},
+    "Doctor": {"appointments.manage_own_setup", "appointments.manage_own_schedule_lifecycle"},
+    "Hospital administrator": {"registration.review_duplicates", "registration.merge_patient", "registration.read_merge_history", "appointments.manage_schedule_lifecycle", "portal.manage_account_status", "registration.correct_patient", "registration.correct_patient_identifier",
+                                "registration.read_correction_history", "registration.correct_patient_contact",
+                                "registration.grant_patient_access", "registration.revoke_patient_access"},
 }
-EXTRA_PERMISSION_PAIRS = {("appointments", "manage_own_setup"), ("portal", "recover_account")}
+EXTRA_PERMISSION_PAIRS = {("registration", "grant_patient_access"), ("registration", "revoke_patient_access"), ("registration", "review_duplicates"), ("registration", "merge_patient"),
+                          ("registration", "reverse_patient_merge"), ("registration", "read_merge_history"),
+                          ("registration", "correct_patient"), ("registration", "correct_patient_identifier"),
+                          ("registration", "read_correction_history"), ("registration", "correct_patient_contact"), ("portal", "manage_account_status"), ("registration", "manage_consent"), ("appointments", "manage_own_setup"), ("portal", "recover_account"),
+                          ("appointments", "manage_schedule_lifecycle"),
+                          ("appointments", "manage_own_schedule_lifecycle")}
 
-ACTIONS = ("read", "write", "approve", "manage_own_setup", "recover_account")
+ACTIONS = ("review_duplicates", "merge_patient", "reverse_patient_merge", "read_merge_history", "manage_account_status", "manage_consent", "read", "write", "approve", "manage_own_setup", "recover_account",
+           "manage_schedule_lifecycle", "manage_own_schedule_lifecycle")
 ACTION_RANK = {"read": 1, "write": 2, "approve": 3}
 
 

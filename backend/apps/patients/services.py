@@ -45,12 +45,14 @@ def register_patient(*, facility, data, registered_by):
     """
     # Serialize registrations within the facility group so simultaneous branch
     # requests cannot create duplicate MPI entries for the same patient.
-    list(
+    locked_facilities = list(
         Facility.objects.select_for_update()
         .filter(group_code=facility.group_code)
         .order_by("pk")
-        .values_list("pk", flat=True)
     )
+    facility = next((row for row in locked_facilities if row.pk == facility.pk), None)
+    if facility is None or not facility.is_active:
+        raise DjangoValidationError("Registration is unavailable at this facility.")
     name_normalized = normalize_name(data["name"])
     candidate = (
         Patient.objects.select_for_update()
@@ -60,7 +62,6 @@ def register_patient(*, facility, data, registered_by):
             dob=data["dob"],
             sex=data["sex"],
         )
-        .exclude(status=Patient.Status.MERGED)
         .first()
     )
     if candidate is not None:

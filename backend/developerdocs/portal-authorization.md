@@ -46,3 +46,40 @@ Existing OTP contact and IP counters remain database-backed. Portal API throttle
 Set PORTAL_FACILITY_CODE and configure a trusted SMSProvider and a dedicated PORTAL_OTP_HMAC_KEY of at least 32 characters. Missing provider configuration fails closed. Keep secrets in the server environment. HMS_ENVIRONMENT defaults to production. Demo confirmation requires an explicit development/test environment, DEBUG, demo payment mode and PORTAL_DEMO_CONFIRMATION_ENABLED. Run manage.py check --deploy and check the portal findings before deployment. Run the deployment check with --database default to validate the configured facility and module switches as well. Runtime requests recheck them.
 
 Security events record authorization failures and existing OTP and appointment transitions without codes, tokens or contact values. Audit retention, gateway integration, device binding and full audit automation require separate operational work. The architecture report's family accounts and other future portal features remain outside this phase.
+
+## Staff lifecycle access
+
+`portal.manage_account_status` requires a facility-wide grant and active staff.
+`registration.manage_consent` also requires registration write and the
+patient's authorized facility and department scope. The portal and registration
+module switches remain enforced. No permission grants access to restricted or
+merged patient records through these endpoints.
+
+## Patient merge boundaries
+
+Merges never transfer portal accounts, credentials, consent, verified contacts
+or synthetic provenance. A source portal account blocks the merge. Pending
+source recovery tickets and unshared contact challenges are invalidated when
+the merge executes. Shared contacts never prove ownership. The merged patient
+cannot authenticate; any replacement ownership requires the existing assisted
+verification and trusted OTP workflow.
+
+
+## B3N5 integration audit
+
+See the [B3N5 integration audit](phase-b3n5-integration-audit.md) for observed scope, lifecycle, confirmation, dependency and frontend limitations. Its recommendations await approval and do not change the current policy.
+
+## B3N5A cancellation ordering
+
+Cancellation locks the patient account before revalidating ownership, consent, facility and session generation. Consent withdrawal locks the same account. Whichever obtains the lock first completes first. A withdrawal that commits first denies the stale cancellation. See [Patient authorization](patient-authorization.md) for department restrictions.
+
+## B3N5B facility context
+
+Portal account status and suspension/restoration require an explicit
+facility-wide `portal.manage_account_status` grant. A valid selected department
+may accompany the request without narrowing or widening that grant. Invalid or
+conflicting scope values are rejected. The frontend uses facility context for
+these actions and retains department context for consent operations. Confirmations
+are bound to the effective scope and current authorization is checked again.
+The new default registration write grant alone does not authorize recovery or
+consent management.

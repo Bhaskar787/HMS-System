@@ -26,3 +26,38 @@ export function canAccessOwnPractitionerSetup(user: Me | null): boolean {
 export function canViewOwnClinicSessions(user: Me | null): boolean {
   return isOwnFacilityDoctor(user) && hasPermission(user, "appointments.read");
 }
+
+export function hasFacilityPermission(user: Me | null, permission: string): boolean {
+  return Boolean(user?.staff && user.staff.facility === user.facility && user.facility_permissions?.includes(permission));
+}
+
+export function hasStaffInFacility(user: Me | null): boolean {
+  return Boolean(user?.facility && user.staff?.facility === user.facility);
+}
+
+export function canManageFacilityScheduleLifecycle(user: Me | null): boolean {
+  return isModuleEnabled(user, "appointments") &&
+    hasFacilityPermission(user, "appointments.manage_schedule_lifecycle");
+}
+
+export function canManagePatientAccess(user: Me | null): boolean {
+  return hasStaffInFacility(user) && isModuleEnabled(user, "registration") && (
+    (hasPermission(user, "registration.read") && hasPermission(user, "registration.write")) ||
+    (hasFacilityPermission(user, "registration.read") &&
+      (hasFacilityPermission(user, "registration.grant_patient_access") ||
+       hasFacilityPermission(user, "registration.revoke_patient_access")))
+  );
+}
+
+/** Changes to authorization invalidate data loaded under the previous scope. */
+export function authorizationScope(user: Me | null): string {
+  if (!user) return "";
+  return JSON.stringify([
+    user.id, user.facility, user.staff?.staff_code, user.staff?.facility, user.staff?.department,
+    user.is_superuser, user.must_change_password, user.permissions.slice().sort(),
+    (user.facility_permissions ?? []).slice().sort(),
+    user.modules.map(m => [m.code, m.is_enabled]).sort(),
+    user.roles.map(r => [r.role, r.facility, r.department, r.valid_from, r.valid_to]).sort(),
+    user.administration?.department, (user.administration?.delegatable_roles ?? []).slice().sort(),
+  ]);
+}

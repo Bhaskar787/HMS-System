@@ -135,7 +135,12 @@ class PortalAdminSecurityTests(TestCase):
         # Isolate the admin grant so portal and registration remain facility-wide.
         admin_only = Group.objects.create(name="Department admin reader")
         RolePermission.objects.create(group=admin_only, permission=ModulePermission.objects.get(code="admin.read"))
-        RoleAssignment.objects.filter(user=user, group=self.role).update(group=admin_only)
+        assignment = RoleAssignment.objects.get(user=user, group=self.role)
+        assignment.revoked_at = timezone.now()
+        assignment.save(update_fields=["revoked_at"])
+        RoleAssignment.objects.create(user=user, group=admin_only, facility=self.facility,
+                                      department=self.department,
+                                      valid_from=timezone.localdate())
         self.grant_model(user, "view")
         self.client.force_login(user)
         self.assertEqual(self.client.get(self.url("changelist"), **self.headers).status_code, 403)

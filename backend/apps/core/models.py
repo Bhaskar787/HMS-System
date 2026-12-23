@@ -28,7 +28,7 @@ class AuditedModel(TimeStampedModel):
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         related_name="+",
         editable=False,
     )
@@ -36,7 +36,7 @@ class AuditedModel(TimeStampedModel):
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         related_name="+",
         editable=False,
     )
@@ -228,6 +228,9 @@ class FacilityModule(AuditedModel):
 
 
 class ImmutableAuditQuerySet(models.QuerySet):
+    def bulk_create(self, objs, *args, **kwargs):
+        raise ValueError("Audit records must be created individually.")
+
     def update(self, **kwargs):
         raise ValueError("Security audit records are immutable.")
 
@@ -275,3 +278,20 @@ class SecurityAuditEvent(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Security audit records cannot be deleted.")
+
+
+class LifecycleConfirmation(models.Model):
+    """Short lived authorization for a specifically approved lifecycle policy."""
+
+    token_digest = models.CharField(max_length=64, unique=True, editable=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, null=True)
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, null=True)
+    action = models.CharField(max_length=80)
+    resource_type = models.CharField(max_length=80)
+    resource_id = models.CharField(max_length=100)
+    state_digest = models.CharField(max_length=64)
+    reason_digest = models.CharField(max_length=64)
+    authenticated_at = models.DateTimeField()
+    expires_at = models.DateTimeField(db_index=True)
+    consumed_at = models.DateTimeField(null=True)

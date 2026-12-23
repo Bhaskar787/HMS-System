@@ -174,6 +174,14 @@ def me_access_payload(request):
     )
     if not department_scope_is_valid(request):
         permissions = []
+    # Patient merge operations require explicit role grants even for superusers.
+    from .access import granted_permission_codes
+    explicit_wide = granted_permission_codes(request.user, facility=facility, explicit_only=True) if facility else set()
+    explicit_scoped = granted_permission_codes(request.user, facility=facility,
+        department=department_for_request(request), explicit_only=True) if facility else set()
+    merge_codes = {"registration.review_duplicates", "registration.merge_patient", "registration.read_merge_history"}
+    permissions = [p for p in permissions if p not in merge_codes or
+        p in (explicit_scoped if p == "registration.review_duplicates" else explicit_wide)]
     from rest_framework.exceptions import PermissionDenied
     administration = None
     if facility:
@@ -190,5 +198,8 @@ def me_access_payload(request):
         "administration": administration,
         "facility": facility.code if facility else None,
         "permissions": permissions,
+        "facility_permissions": sorted(p for p in effective_permission_codes(request.user, facility=facility)
+            if p not in {"registration.grant_patient_access", "registration.revoke_patient_access"}
+            or p in explicit_wide) if facility and department_scope_is_valid(request) else [],
         "modules": modules,
     }

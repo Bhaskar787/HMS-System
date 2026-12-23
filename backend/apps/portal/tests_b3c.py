@@ -57,6 +57,14 @@ class PatientOTPTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         return response.data
 
+    def test_registration_otp_cannot_complete_after_facility_deactivation(self):
+        challenge = self.start()
+        Facility.objects.filter(pk=self.facility.pk).update(is_active=False)
+        self.assertEqual(self.verify(challenge).status_code, 503)
+        self.assertFalse(Patient.objects.exists())
+        self.assertFalse(PatientAccount.objects.exists())
+        self.assertFalse(SecurityAuditEvent.objects.filter(action="portal.account.activated").exists())
+
     def desk(self, phone="9811111111", verified=True, name="Ram Thapa"):
         return register_patient(facility=self.facility, registered_by=None, data={
             "name": name, "sex": "M", "dob": date(1980, 1, 2),
@@ -89,7 +97,8 @@ class PatientOTPTests(TestCase):
         self.assertTrue(account.is_verified and account.phone_verified_at)
         self.assertFalse(account.user.has_usable_password())
         self.assertTrue(account.patient.uhid.startswith("A01-"))
-        self.assertEqual(account.patient.consents.get().text_version, "2026-12")
+        self.assertEqual(account.patient.consents.get(kind="treatment_and_data").text_version, "2026-12")
+        self.assertEqual(account.patient.consents.get(kind="portal_link").text_version, "2026-12")
         self.assertEqual(self.verify(challenge).status_code, 400)
 
     def test_consent_and_mobile_required(self):

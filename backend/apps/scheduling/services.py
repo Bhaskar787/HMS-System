@@ -45,7 +45,7 @@ def weekday_of(day):
 
 @transaction.atomic
 def generate_slots(from_date, to_date, *, facility_id=None, department_id=None,
-                   practitioner_id=None, schedule_id=None):
+                   practitioner_id=None, schedule_id=None, future_only=False):
     """Create slots from active schedules for each day from from_date to to_date.
     Exact existing slots are reused; conflicting slots abort the whole generation."""
     if from_date > to_date:
@@ -98,6 +98,9 @@ def generate_slots(from_date, to_date, *, facility_id=None, department_id=None,
 
                 while start + step <= session_end:
                     expected_end = start + step
+                    if future_only and start <= timezone.now():
+                        start += step
+                        continue
                     slot, was_created = Slot.objects.get_or_create(
                         practitioner=schedule.practitioner,
                         start_at=start,
@@ -199,6 +202,26 @@ def validate_slot_scope(slot):
         raise ValidationError("Practitioner's staff facility must match the slot facility.")
     if staff.department_id and staff.department_id != slot.department_id:
         raise ValidationError("Practitioner's staff department must match the slot department.")
+
+
+def slot_matches_schedule(slot):
+    """Check the local grid without changing a manual block or historical slot."""
+    schedule = slot.schedule
+    tz = ZoneInfo("Asia/Kathmandu")
+    start = timezone.localtime(slot.start_at, tz)
+    end = timezone.localtime(slot.end_at, tz)
+    day = start.date()
+    opening = dt.datetime.combine(day, schedule.start_time, tzinfo=tz)
+    closing = dt.datetime.combine(day, schedule.end_time, tzinfo=tz)
+    step = dt.timedelta(minutes=schedule.slot_minutes)
+    return (schedule.valid_from <= day and (not schedule.valid_to or day <= schedule.valid_to)
+        and (not schedule.practitioner.valid_until or day <= schedule.practitioner.valid_until)
+        and weekday_of(day) == schedule.weekday and opening <= start and end <= closing
+        and end - start == step and (start - opening) % step == dt.timedelta(0)
+        and RoleAssignment.objects.filter(user_id=schedule.practitioner.staff.user_id,
+            facility_id=schedule.facility_id, group__name="Doctor", revoked_at__isnull=True,
+            valid_from__lte=day).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=day))
+            .filter(Q(department__isnull=True) | Q(department_id=schedule.department_id)).exists())
 
 
 class BookingError(Exception):
@@ -393,6 +416,18 @@ def expire_holds():
 @transaction.atomic
 def cancel(appointment_id, reason, *, scope):
     _portal_mutation_gate(scope)
+    if scope and scope.permission == "patient":
+        # Consent withdrawal and contact/account changes lock this same row.
+        # Hold it until cancellation commits, then revalidate in validate_scope.
+        from django.contrib.auth import get_user_model
+        from apps.portal.models import PatientAccount
+        account = PatientAccount.objects.select_for_update().filter(
+            user=scope.actor, patient_id=scope.patient_id
+        ).first()
+        if account is None:
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Scheduling authorization is no longer valid.")
+        _share_lock(get_user_model(), account.user_id)
     appt = _lock_appointment(appointment_id)
     _authorize_appointment(scope, appt)
     if appt.status not in ("held", "booked"):

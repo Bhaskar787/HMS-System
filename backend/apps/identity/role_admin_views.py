@@ -77,7 +77,7 @@ class RolePermissionsSerializer(serializers.Serializer):
 class DepartmentChoiceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Department
-        fields = ("id", "code", "name")
+        fields = ("id", "code", "name", "is_active")
 
 
 ADMIN_READ = [require_module("admin"), require_permission("admin.read")]
@@ -138,6 +138,8 @@ def create_role_assignment(request):
     data = payload.validated_data
     scope = management_scope(request)
     with transaction.atomic():
+        from .lifecycle_services import lock_active_scope
+        lock_active_scope(facility)
         staff = get_object_or_404(
             StaffProfile.objects.select_for_update(of=("self",)).select_related("user"),
             staff_code=data["staff_code"], facility=facility, status=StaffProfile.Status.ACTIVE,
@@ -147,6 +149,7 @@ def create_role_assignment(request):
         department = None
         if data["department"]:
             department = get_object_or_404(Department, facility=facility, code=data["department"], is_active=True)
+            lock_active_scope(facility, department)
             if staff.department_id != department.id:
                 raise serializers.ValidationError({
                     "department": "Staff can only receive a department assignment for their active department."
@@ -302,7 +305,9 @@ def list_security_events(request):
 def list_departments(request):
     facility = facility_for_request(request)
     scope = management_scope(request, "admin.read")
-    rows = Department.objects.filter(facility=facility, is_active=True)
+    rows = Department.objects.filter(facility=facility)
+    if request.query_params.get("include_inactive") != "true" or scope.department:
+        rows = rows.filter(is_active=True)
     if scope.department:
         rows = rows.filter(pk=scope.department.pk)
     return Response(DepartmentChoiceSerializer(rows, many=True).data)

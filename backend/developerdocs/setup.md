@@ -28,6 +28,7 @@ installation, retain its encryption and hashing keys and back up before changes.
 python manage.py migrate
 python manage.py seed_initial
 python manage.py sync_rbac
+# Fresh installation only, if no system administrator exists
 python manage.py createsuperuser
 python manage.py runserver 127.0.0.1:8001
 ```
@@ -77,3 +78,37 @@ and named development database modes.
   invitations, verify the address and transport, then use authorized resend.
 - An incorrect facility selection can deny a staff login or action. Check the
   active role assignment and facility before changing permissions.
+
+## B3N8 existing local installation
+
+Use Docker Desktop with the Compose file above. For an existing installation,
+keep the private environment and encryption keys. Review the target and
+migration plan before applying changes. Synchronization preserves customized
+roles. The following inspection commands do not apply migrations
+
+```sh
+cd backend
+source .venv/bin/activate
+python manage.py shell -c 'from django.conf import settings; d=settings.DATABASES["default"]; print(d["NAME"], d["HOST"], d["PORT"])'
+python manage.py showmigrations
+python manage.py migrate --plan
+```
+
+After backup and approval, run `python manage.py migrate` and
+`python manage.py sync_rbac` against the verified local target. Do not create
+another superuser for an existing installation. Provision operational access
+as described in [security](security.md). Start the backend with
+`python manage.py runserver 127.0.0.1:8001` and start Vite on port 5173 as above.
+
+For synthetic OTP retrieval, load the same private environment in both
+terminals and request a code in the UI before running
+`python manage.py retrieve_local_otp --phone <approved-synthetic-number>`
+in an interactive terminal. Codes expire and are consumed on retrieval.
+See [local OTP](local-otp-development.md) for isolated and named database modes.
+For staff email, configure local encrypted delivery or private SMTP settings
+as described in [staff onboarding](staff-onboarding-email.md). Never print
+credentials or share outbox contents.
+
+After role provisioning, sign out and back in. Check the selected facility,
+active staff record and role assignment in the authorized staff directory.
+Use the [B3N8 checklist](phase-b3n8-local-readiness.md) for acceptance.

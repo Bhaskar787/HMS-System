@@ -7,6 +7,8 @@ from apps.identity.access import (
     user_has_permission,
 )
 
+from .selectors import patients_in_department
+
 from .models import (
     Consent,
     Patient,
@@ -67,6 +69,10 @@ class PatientReadOnlyAdmin(admin.ModelAdmin):
         )
         if not include_merged:
             patients = patients.exclude(status=Patient.Status.MERGED)
+        if not user_has_permission(request.user, "registration.read", facility=facility):
+            patients = patients_in_department(
+                patients, facility=facility, department=department_for_request(request)
+            )
         return patients
 
     def get_queryset(self, request):
@@ -138,7 +144,7 @@ class PatientIdentifierAdmin(PatientReadOnlyAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).filter(
-            patient__in=self.visible_patients(request)
+            patient__in=self.visible_patients(request), is_active=True
         ).select_related("patient", "created_by", "updated_by")
 
 
@@ -180,6 +186,7 @@ class PatientMergeAdmin(PatientReadOnlyAdmin):
         "unmerged_at",
     )
     list_filter = ("unmerged_at",)
+    search_fields = ()
     fields = (
         "survivor",
         "merged_patient",
@@ -194,13 +201,23 @@ class PatientMergeAdmin(PatientReadOnlyAdmin):
         "updated_by",
     )
 
-    def get_queryset(self, request):
-        visible = self.visible_patients(request)
+    def has_view_permission(self, request, obj=None):
+        from .merge_services import granted
         facility = self.authorized_facility(request)
-        if facility is None:
+        return bool(
+            facility and super().has_view_permission(request, obj)
+            and request.user.has_perm("patients.view_patientmerge")
+            and granted(request.user, facility, "registration.read_merge_history")
+            and granted(request.user, facility, "registration.read")
+        )
+
+    def get_queryset(self, request):
+        facility = self.authorized_facility(request)
+        if facility is None or not self.has_view_permission(request):
             return super().get_queryset(request).none()
         return super().get_queryset(request).filter(
-            survivor__in=visible,
+            survivor__registered_facility=facility,
+            survivor__is_restricted=False,
             merged_patient__registered_facility=facility,
             merged_patient__is_restricted=False,
         ).select_related(

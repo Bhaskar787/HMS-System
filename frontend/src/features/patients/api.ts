@@ -48,8 +48,8 @@ export type RegistrationOptions = {
 };
 export type PatientDetail = PatientSearchResult & {
   registered_facility: string; dob_is_estimated: boolean; category: string | null; category_id: number | null;
-  contacts: { kind: string; value: string; belongs_to: string; is_primary: boolean; is_verified: boolean }[];
-  identifiers: { kind: string; issuer: string; value_last4: string; is_active: boolean }[];
+  contacts: { id: number; kind: string; value: string; belongs_to: string; is_primary: boolean; is_verified: boolean; is_current: boolean }[];
+  identifiers: { id: number; kind: string; issuer: string; value_last4: string; is_active: boolean }[];
   addresses: { kind: string; province_id: number | null; district_id: number | null; local_level_id: number | null; ward_no: number | null; street: string; is_current: boolean }[];
   relationships: { name: string; phone: string; relation: string; is_guardian: boolean; is_emergency_contact: boolean; related_uhid: string | null }[];
 };
@@ -81,3 +81,13 @@ export const fetchPatientRegistrationOptions = () => api<RegistrationOptions>("/
 export const fetchPatient = (id: string) => api<PatientDetail>(`/api/v1/patients/${encodeURIComponent(id)}/`);
 export const updatePatient = (id: string, data: Partial<Pick<PatientRegistrationPayload, "name" | "name_local" | "sex" | "dob_is_estimated" | "category">> & { dob?: string | null }) =>
   api<PatientDetail>(`/api/v1/patients/${encodeURIComponent(id)}/`, { method: "PATCH", body: JSON.stringify(data) });
+
+export type CorrectionChanges = Record<string, unknown>;
+export type CorrectionPreview = { patient_uhid: string; values: Record<string, { previous: unknown; proposed: unknown }>; confirmation: string | null; blockers: string[]; dependencies: string[] };
+export type CorrectionHistory = { version: number; fields: string[]; changes: Record<string, unknown>; reason: string; actor: string; created_at: string; outcome: string };
+export const previewCorrection = (id: string, changes: CorrectionChanges, reason: string) =>
+  api<CorrectionPreview>(`/api/v1/patients/${encodeURIComponent(id)}/correction-preview/`, { method: "POST", body: JSON.stringify({ changes, reason }) });
+export const applyCorrection = (id: string, changes: CorrectionChanges, reason: string, confirmation?: string, password?: string) =>
+  api<PatientDetail>(`/api/v1/patients/${encodeURIComponent(id)}/`, { method: "PATCH", body: JSON.stringify({ changes, reason, confirmation, password }) });
+export const fetchCorrectionHistory = (id: string) =>
+  api<CorrectionHistory[]>(`/api/v1/patients/${encodeURIComponent(id)}/corrections/`);
