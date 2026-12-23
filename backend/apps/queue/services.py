@@ -81,11 +81,11 @@ def next_walk_in_session(practitioner_id, facility_id, now=None):
             start, end = _bounds(schedule, day)
             cutoff_at = end - dt.timedelta(minutes=schedule.walk_in_cutoff_minutes)
             if now >= cutoff_at:
-                continue                                # no new tickets near the end
+                continue                                # decision 3: no new tickets near the end
             tickets = WalkInTicket.objects.filter(schedule=schedule, session_date=day)
             used = tickets.exclude(status=WalkInTicket.Status.CANCELLED).count()
             if used >= schedule.walk_in_capacity:
-                continue                                # full
+                continue                                # decision 4: full
             highest = tickets.aggregate(n=Max("token_number"))["n"] or 0
             return SessionOpening(
                 schedule=schedule, day=day, start_at=start, end_at=end, cutoff_at=cutoff_at,
@@ -126,7 +126,7 @@ def issue_ticket(patient_id, practitioner_id, facility, issued_by=None, priority
             f"This doctor has no walk-in session with tickets left in the next {LOOKAHEAD_DAYS} days."
         )
 
-    # Decision 10: one place per patient, per doctor, per day.
+    # one place per patient, per doctor, per day.
     if WalkInTicket.objects.filter(
         patient=patient, practitioner_id=practitioner_id, session_date=opening.day,
         status__in=WalkInTicket.ACTIVE,
@@ -207,7 +207,7 @@ def ticket_for_print(ticket):
     return ticket
 
 
-# --- doctor's queue ---
+# --- doctor's queue (step 4) ---
 
 NOW_SERVING = (WalkInTicket.Status.CALLED, WalkInTicket.Status.IN_CONSULTATION)
 
@@ -307,3 +307,69 @@ def send_back(ticket_id, practitioner_id):
     ticket.recall_count += 1
     ticket.save(update_fields=["status", "recall_count"])
     return ticket
+
+
+# --- waiting-hall board ---
+
+BOARD_NEXT_TOKENS = 5          # how many upcoming walk-in tokens each doctor's row shows
+BOARD_REFRESH_SECONDS = 10     # the screen asks again this often
+
+
+def new_board_code():
+    return secrets.token_urlsafe(18)                   # 24 characters, impossible to guess
+
+
+def _pick_room(sessions, now):
+    """The room of the session running now, else the next one today, else the last one."""
+    running = [s for s in sessions if s["start"] <= now < s["end"]]
+    upcoming = [s for s in sessions if s["start"] > now]
+    chosen = (running or upcoming or sessions[-1:])[0]
+    return chosen["room"]
+
+
+def board_data(board, now=None):
+    """Everything one board shows: per doctor with a session today, who is being seen now
+    and the next walk-in tokens. Tokens and slot times only; never names or UHIDs."""
+    now = timezone.localtime(now or timezone.now())
+    day = now.date()
+    doctors = {}
+    for schedule in scheduling.sessions_on(board.department_id, day):
+        start, end = _bounds(schedule, day)
+        row = doctors.setdefault(schedule.practitioner_id, {
+            "doctor_name": schedule.practitioner.staff.full_name, "sessions": [],
+            "now_serving": None, "next_walk_in": [], "walk_in_waiting": 0, "appointments_waiting": 0,
+        })
+        row["sessions"].append({"type": schedule.session_type, "start": start, "end": end, "room": schedule.room})
+
+    tickets = WalkInTicket.objects.filter(
+        department_id=board.department_id, session_date=day,
+        status__in=[WalkInTicket.Status.WAITING, *NOW_SERVING],
+    )
+    for ticket in tickets.filter(status__in=NOW_SERVING).order_by("called_at"):
+        if ticket.practitioner_id in doctors:
+            doctors[ticket.practitioner_id]["now_serving"] = {"label": ticket.token, "kind": "walk_in"}
+    for ticket in call_order(tickets.filter(status=WalkInTicket.Status.WAITING)):
+        row = doctors.get(ticket.practitioner_id)
+        if row is not None:
+            row["walk_in_waiting"] += 1
+            if len(row["next_walk_in"]) < BOARD_NEXT_TOKENS:
+                row["next_walk_in"].append(ticket.token)
+
+    for appt in scheduling.board_appointments(board.department_id, day):
+        row = doctors.get(appt["practitioner_id"])
+        if row is None:
+            continue
+        if appt["status"] == "in_consultation" and row["now_serving"] is None:
+            label = "A " + timezone.localtime(appt["slot__start_at"]).strftime("%H:%M")
+            row["now_serving"] = {"label": label, "kind": "appointment"}
+        elif appt["status"] == "checked_in":
+            row["appointments_waiting"] += 1
+
+    rows = []
+    for row in doctors.values():
+        row["room"] = _pick_room(row.pop("sessions"), now)
+        rows.append(row)
+    return {
+        "board": board.name, "facility": board.facility.name, "department": board.department.name,
+        "generated_at": now, "refresh_seconds": BOARD_REFRESH_SECONDS, "doctors": rows,
+    }

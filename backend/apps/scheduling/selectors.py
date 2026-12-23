@@ -63,3 +63,29 @@ def has_active_appointment(patient_id, practitioner_id, day):
         .filter(Q(status__in=[s for s in Appointment.ACTIVE if s != Appointment.Status.HELD]) | live_hold)
         .exists()
     )
+
+def sessions_on(department_id, day):
+    """Active sessions of both types that run in one department on one day, with the
+    doctor (used by the waiting-hall board)."""
+    return (
+        DoctorSchedule.objects.filter(
+            department_id=department_id, is_active=True, weekday=(day.weekday() + 1) % 7,
+            valid_from__lte=day, practitioner__staff__status=StaffProfile.Status.ACTIVE,
+        )
+        .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=day))
+        .select_related("practitioner__staff")
+        .order_by("practitioner__staff__full_name", "start_time")
+    )
+
+
+def board_appointments(department_id, day):
+    """Arrived and in-consultation appointments in one department on one day, as plain
+    values with no patient data at all (for the public waiting-hall board)."""
+    return (
+        Appointment.objects.filter(
+            slot__department_id=department_id, appointment_date=day,
+            status__in=[Appointment.Status.CHECKED_IN, Appointment.Status.IN_CONSULTATION],
+        )
+        .order_by("slot__start_at")
+        .values("practitioner_id", "status", "slot__start_at")
+    )

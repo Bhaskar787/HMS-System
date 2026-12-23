@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import WalkInTicket
+from .models import DisplayBoard, WalkInTicket
 
 
 class IssueTicketSerializer(serializers.Serializer):
@@ -152,3 +152,47 @@ class DoctorQueueSerializer(serializers.Serializer):
     completed = serializers.IntegerField()
     cancelled = serializers.IntegerField()
     no_show = serializers.IntegerField()
+
+
+class DisplayBoardSerializer(serializers.ModelSerializer):
+    """Managing boards (hospital or IT administrator)."""
+
+    department_code = serializers.CharField(write_only=True)
+    department_name = serializers.CharField(source="department.name", read_only=True)
+    board_path = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DisplayBoard
+        fields = ["id", "name", "department_code", "department_name", "code", "is_active", "board_path"]
+        read_only_fields = ["code"]
+
+    def get_board_path(self, board):
+        return f"/api/v1/queue/board/{board.code}/"
+
+    def validate(self, attrs):
+        if self.instance is not None:
+            attrs.pop("department_code", None)        # a board stays in its department
+        return attrs
+
+
+class BoardServingSerializer(serializers.Serializer):
+    label = serializers.CharField(help_text="W-003 for a walk-in, 'A 09:15' for an appointment")
+    kind = serializers.ChoiceField(choices=["walk_in", "appointment"])
+
+
+class BoardDoctorSerializer(serializers.Serializer):
+    doctor_name = serializers.CharField()
+    room = serializers.CharField()
+    now_serving = BoardServingSerializer(allow_null=True)
+    next_walk_in = serializers.ListField(child=serializers.CharField())
+    walk_in_waiting = serializers.IntegerField()
+    appointments_waiting = serializers.IntegerField()
+
+
+class BoardDataSerializer(serializers.Serializer):
+    board = serializers.CharField()
+    facility = serializers.CharField()
+    department = serializers.CharField()
+    generated_at = serializers.DateTimeField()
+    refresh_seconds = serializers.IntegerField()
+    doctors = BoardDoctorSerializer(many=True)

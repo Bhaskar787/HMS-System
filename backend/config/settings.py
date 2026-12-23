@@ -111,6 +111,7 @@ REST_FRAMEWORK = {
         "login": "10/min",
         "login_ip": "60/min",
         "portal_auth": "20/min",       # patient register / link / login, per IP
+        "queue_board": "120/min",      # public waiting-hall board page, per IP
     },
 }
 

@@ -5,20 +5,26 @@ from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.audit import record_security_event
+from apps.core.models import Department
+from apps.core.modules import is_module_enabled
 from apps.identity.access import department_for_request, facility_for_request
 from apps.identity.permissions import require_module, require_permission
 from apps.identity.selectors import practitioner_for_user
 from apps.patients.selectors import visible_patient_queryset
 
 from . import services
-from .models import WalkInTicket
+from .models import DisplayBoard, WalkInTicket
 from .serializers import (
+    BoardDataSerializer,
     CancelTicketSerializer,
     DoctorQueueSerializer,
+    DisplayBoardSerializer,
     DoctorQueueTicketSerializer,
     IssueTicketSerializer,
     NextSessionQuerySerializer,
@@ -27,6 +33,7 @@ from .serializers import (
     TicketPrintSerializer,
     WalkInTicketSerializer,
 )
+from .throttling import BoardThrottle
 
 # The "queue" module must be on for the facility; Front office has queue.write,
 # doctors and nurses queue.read.
@@ -253,3 +260,67 @@ class DoctorTicketActionView(DoctorQueueMixin, APIView):
             return refused(problem)
         self.audit(request, ticket, what)
         return Response(DoctorQueueTicketSerializer(ticket).data)
+
+
+# --- waiting-hall board ---
+
+ADMIN_BOARDS = [require_module("queue"), require_permission("admin.write")]
+
+
+class DisplayBoardViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.RetrieveModelMixin,
+                          mixins.UpdateModelMixin, viewsets.GenericViewSet):
+    """Boards of this facility: create, rename, switch off, or give a new secret link.
+    Hospital or IT administrator (admin.write)."""
+
+    serializer_class = DisplayBoardSerializer
+    pagination_class = None
+    http_method_names = ["get", "post", "patch"]
+
+    def get_permissions(self):
+        return [rule() for rule in ADMIN_BOARDS]
+
+    def get_queryset(self):
+        facility = facility_for_request(self.request)
+        if facility is None:
+            return DisplayBoard.objects.none()
+        return DisplayBoard.objects.filter(facility=facility).select_related("department")
+
+    def perform_create(self, serializer):
+        facility = facility_for_request(self.request)
+        if facility is None:
+            raise ValidationError({"detail": "Select a valid facility."})
+        code = serializer.validated_data.pop("department_code")
+        department = Department.objects.filter(facility=facility, code=code, is_active=True).first()
+        if department is None:
+            raise ValidationError({"department_code": "No active department with this code at this facility."})
+        if DisplayBoard.objects.filter(department=department, name=serializer.validated_data["name"]).exists():
+            raise ValidationError({"name": "This department already has a board with this name."})
+        serializer.save(facility=facility, department=department, code=services.new_board_code())
+
+    @extend_schema(request=None, responses=DisplayBoardSerializer)
+    @action(detail=True, methods=["post"], url_path="new-code")
+    def new_code(self, request, pk=None):
+        """Give the board a new secret link; the old link stops working at once."""
+        board = self.get_object()
+        board.code = services.new_board_code()
+        board.save(update_fields=["code"])
+        return Response(DisplayBoardSerializer(board).data)
+
+
+class PublicBoardView(APIView):
+    """What a waiting-hall screen shows. No login: the secret code in the link is the key."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [BoardThrottle]
+
+    @extend_schema(responses=BoardDataSerializer)
+    def get(self, request, code):
+        board = DisplayBoard.objects.select_related("facility", "department").filter(
+            code=code, is_active=True, department__is_active=True,
+        ).first()
+        if board is None or not is_module_enabled(board.facility, "queue"):
+            return Response({"detail": "Board not found."}, status=status.HTTP_404_NOT_FOUND)
+        response = Response(BoardDataSerializer(services.board_data(board)).data)
+        response["Cache-Control"] = "no-store"
+        return response

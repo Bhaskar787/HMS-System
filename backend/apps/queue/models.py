@@ -94,3 +94,23 @@ class WalkInTicket(AuditedModel):
 
     def __str__(self):
         return f"{self.token} {self.session_date} ({self.status})"
+
+
+class DisplayBoard(AuditedModel):
+    """A TV screen in a department's waiting hall (step 5). It opens a public page by
+    its secret code, with no login, so it only ever shows tokens and doctors, never patients."""
+
+    facility = models.ForeignKey("core.Facility", on_delete=models.PROTECT, related_name="+")
+    department = models.ForeignKey("core.Department", on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=80, help_text="e.g. OPD hall, ground floor")
+    code = models.CharField(max_length=40, unique=True, editable=False, help_text="Secret part of the board link")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["department__name", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["department", "name"], name="board_name_unique_per_department"),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.department})"
