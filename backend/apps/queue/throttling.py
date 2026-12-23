@@ -10,3 +10,9 @@ class BoardThrottle(SimpleRateThrottle):
 
     def get_cache_key(self, request, view):
         return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class TicketStatusThrottle(BoardThrottle):
+    """The public ticket status page, per IP (rate "queue_ticket" in settings)."""
+
+    scope = "queue_ticket"

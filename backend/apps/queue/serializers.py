@@ -196,3 +196,28 @@ class BoardDataSerializer(serializers.Serializer):
     generated_at = serializers.DateTimeField()
     refresh_seconds = serializers.IntegerField()
     doctors = BoardDoctorSerializer(many=True)
+
+
+class TicketStatusSerializer(serializers.Serializer):
+    """Public ticket status (no login, opened from the QR). No patient name, UHID or ids."""
+
+    token = serializers.CharField(source="ticket.token")
+    status = serializers.CharField(source="ticket.status")
+    status_text = serializers.CharField()
+    doctor_name = serializers.CharField(source="ticket.practitioner.staff.full_name")
+    department_name = serializers.CharField(source="ticket.department.name")
+    room = serializers.CharField(source="ticket.room")
+    session_date = serializers.DateField(source="ticket.session_date")
+    session_time = serializers.SerializerMethodField()
+    approx_time = serializers.SerializerMethodField()
+    now_serving = serializers.CharField(allow_null=True, help_text="Token the doctor is seeing now")
+    people_ahead = serializers.IntegerField(allow_null=True, help_text="Only while waiting")
+    estimated_wait_minutes = serializers.IntegerField(allow_null=True, help_text="Only while waiting; an estimate")
+    checked_at = serializers.DateTimeField()
+
+    def get_session_time(self, data):
+        ticket = data["ticket"]
+        return f"{_local_hhmm(ticket.session_start_at)} to {_local_hhmm(ticket.session_end_at)}"
+
+    def get_approx_time(self, data):
+        return _local_hhmm(data["ticket"].approx_time)

@@ -31,9 +31,10 @@ from .serializers import (
     NextSessionSerializer,
     TicketListQuerySerializer,
     TicketPrintSerializer,
+    TicketStatusSerializer,
     WalkInTicketSerializer,
 )
-from .throttling import BoardThrottle
+from .throttling import BoardThrottle, TicketStatusThrottle
 
 # The "queue" module must be on for the facility; Front office has queue.write,
 # doctors and nurses queue.read.
@@ -322,5 +323,26 @@ class PublicBoardView(APIView):
         if board is None or not is_module_enabled(board.facility, "queue"):
             return Response({"detail": "Board not found."}, status=status.HTTP_404_NOT_FOUND)
         response = Response(BoardDataSerializer(services.board_data(board)).data)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+# --- ticket status for the patient ---
+
+class PublicTicketStatusView(APIView):
+    """Opened from the QR on the slip. No login: the ticket's secret code is the key."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [TicketStatusThrottle]
+
+    @extend_schema(responses=TicketStatusSerializer)
+    def get(self, request, code):
+        ticket = WalkInTicket.objects.select_related(
+            "facility", "department", "practitioner__staff", "schedule",
+        ).filter(public_code=code).first()
+        if ticket is None or not is_module_enabled(ticket.facility, "queue"):
+            return Response({"detail": "Ticket not found."}, status=status.HTTP_404_NOT_FOUND)
+        response = Response(TicketStatusSerializer(services.ticket_status(ticket)).data)
         response["Cache-Control"] = "no-store"
         return response

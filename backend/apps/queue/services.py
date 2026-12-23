@@ -81,11 +81,11 @@ def next_walk_in_session(practitioner_id, facility_id, now=None):
             start, end = _bounds(schedule, day)
             cutoff_at = end - dt.timedelta(minutes=schedule.walk_in_cutoff_minutes)
             if now >= cutoff_at:
-                continue                                # decision 3: no new tickets near the end
+                continue                                # no new tickets near the end
             tickets = WalkInTicket.objects.filter(schedule=schedule, session_date=day)
             used = tickets.exclude(status=WalkInTicket.Status.CANCELLED).count()
             if used >= schedule.walk_in_capacity:
-                continue                                # decision 4: full
+                continue                                # full
             highest = tickets.aggregate(n=Max("token_number"))["n"] or 0
             return SessionOpening(
                 schedule=schedule, day=day, start_at=start, end_at=end, cutoff_at=cutoff_at,
@@ -144,7 +144,7 @@ def issue_ticket(patient_id, practitioner_id, facility, issued_by=None, priority
                 practitioner=schedule.practitioner, schedule=schedule, patient=patient,
                 session_date=opening.day, session_start_at=opening.start_at, session_end_at=opening.end_at,
                 room=schedule.room, token_number=opening.next_token_number,
-                # Decision 11: same-day tickets are arrived at once; future-day ones check in later.
+                # same-day tickets are arrived at once; future-day ones check in later.
                 status=WalkInTicket.Status.WAITING if same_day else WalkInTicket.Status.ISSUED,
                 arrived_at=now if same_day else None,
                 priority_reason=priority_reason, approx_time=opening.approx_time(now),
@@ -207,7 +207,7 @@ def ticket_for_print(ticket):
     return ticket
 
 
-# --- doctor's queue (step 4) ---
+# --- doctor's queue ---
 
 NOW_SERVING = (WalkInTicket.Status.CALLED, WalkInTicket.Status.IN_CONSULTATION)
 
@@ -372,4 +372,43 @@ def board_data(board, now=None):
     return {
         "board": board.name, "facility": board.facility.name, "department": board.department.name,
         "generated_at": now, "refresh_seconds": BOARD_REFRESH_SECONDS, "doctors": rows,
+    }
+
+
+# --- ticket status for the patient, by the secret code on the slip  ---
+
+STATUS_TEXT = {
+    WalkInTicket.Status.ISSUED: "Please check in at the desk on the day of your visit.",
+    WalkInTicket.Status.WAITING: "You are in the queue. Please stay near the waiting area.",
+    WalkInTicket.Status.CALLED: "Your token has been called. Please go to the doctor's room now.",
+    WalkInTicket.Status.IN_CONSULTATION: "You are with the doctor.",
+    WalkInTicket.Status.COMPLETED: "Your visit is complete.",
+    WalkInTicket.Status.CANCELLED: "This ticket was cancelled.",
+    WalkInTicket.Status.NO_SHOW: "This ticket was marked as not attended.",
+}
+
+
+def ticket_status(ticket, now=None):
+    """What the patient sees: their place in the line, the token being seen now and an
+    estimated wait. Estimates only; the doctor calls in queue order."""
+    now = timezone.localtime(now or timezone.now())
+    same_day = WalkInTicket.objects.filter(
+        practitioner_id=ticket.practitioner_id, session_date=ticket.session_date,
+    )
+    serving = same_day.filter(status__in=NOW_SERVING).order_by("-called_at").first()
+    ahead = None
+    wait_minutes = None
+    if ticket.status == WalkInTicket.Status.WAITING:
+        line = list(call_order(same_day.filter(status=WalkInTicket.Status.WAITING)).values_list("pk", flat=True))
+        ahead = line.index(ticket.pk)
+        minutes = ticket.schedule.slot_minutes
+        before_start = max(0, int((ticket.session_start_at - now).total_seconds() // 60))
+        wait_minutes = before_start + (ahead + (1 if serving else 0)) * minutes
+    return {
+        "ticket": ticket,
+        "status_text": STATUS_TEXT[ticket.status],
+        "now_serving": serving.token if serving else None,
+        "people_ahead": ahead,
+        "estimated_wait_minutes": wait_minutes,
+        "checked_at": now,
     }

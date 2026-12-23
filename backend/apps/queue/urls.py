@@ -8,6 +8,7 @@ from .views import (
     DoctorTicketActionView,
     NextWalkInSessionView,
     PublicBoardView,
+    PublicTicketStatusView,
     WalkInTicketViewSet,
 )
 
@@ -24,5 +25,6 @@ urlpatterns = [
         DoctorTicketActionView.as_view(), name="doctor-queue-ticket-action",
     ),
     path("board/<str:code>/", PublicBoardView.as_view(), name="public-board"),
+    path("ticket/<str:code>/", PublicTicketStatusView.as_view(), name="public-ticket-status"),
     *router.urls,
 ]
