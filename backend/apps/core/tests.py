@@ -15,11 +15,26 @@ from apps.core.audit_context import acting_as, get_current_user_id
 from apps.core.checks import check_field_keys
 from apps.core.errors import NumberingError
 from apps.core.middleware import AuditUserMiddleware
-from apps.core.models import Facility, FacilityModule, NumberSeries, SecurityAuditEvent
+from apps.core.models import (
+    AuditedModel,
+    Facility,
+    FacilityModule,
+    NumberSeries,
+    SecurityAuditEvent,
+    TimeStampedModel,
+)
 from apps.core.services import next_number
 from apps.core.text import alnum_key, ascii_digits
 
 User = get_user_model()
+
+
+class TimeStampedModelTests(TestCase):
+    def test_shared_timestamp_model_is_abstract(self):
+        self.assertTrue(TimeStampedModel._meta.abstract)
+        self.assertTrue(TimeStampedModel._meta.get_field("created_at").auto_now_add)
+        self.assertTrue(TimeStampedModel._meta.get_field("updated_at").auto_now)
+        self.assertTrue(issubclass(AuditedModel, TimeStampedModel))
 
 
 class SecurityAuditEventTests(TestCase):

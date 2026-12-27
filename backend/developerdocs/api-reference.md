@@ -1,0 +1,194 @@
+# API guide
+
+## Contract and access
+
+The [operation index](reference/api-operations.md) lists registered API methods,
+access summaries, response codes and schema names. The [OpenAPI JSON](reference/openapi.json)
+contains request, response and parameter definitions. The live Swagger UI is
+at /api/docs/ and the schema is at /api/schema/. Django Admin is separate.
+
+Use a staff access JWT for staff endpoints and a patient access JWT for the
+patient namespace. Public login, setup and OTP requests do not require a bearer
+token. Refresh and logout require the appropriate refresh credential. Staff
+requests use X-Facility-Code when selecting an authorized facility. Optional
+X-Department-Code narrows scope where supported. Portal facility selection
+is fixed by the server. A module switch and effective permission may both be
+required. See [security](security.md) and [portal authorization](portal-authorization.md).
+
+## Examples
+
+The following are synthetic request shapes. Replace placeholders privately.
+Never paste tokens or passwords into shared logs or issue trackers.
+
+```json
+{"username":"example_staff","password":"<password>"}
+```
+
+```json
+{"name":"Synthetic Patient","sex":"F","dob":"1990-01-01","phone":"9800000001","consent":true}
+```
+
+The second example is a portal registration challenge request. It returns a
+challenge ID and expiry, not the OTP. Verify through /api/v1/portal/otp/verify/
+with purpose, challenge_id and the code received through the approved channel.
+
+```json
+{"purpose":"register","challenge_id":"<challenge-uuid>","code":"<received-code>"}
+```
+
+Staff booking uses patient_id, slot_id and channel. Patient booking supplies
+only slot_id. Send an optional Idempotency-Key for a retry of the same booking.
+The server resolves patient ownership from the authenticated account.
+
+```json
+{"patient_id":"<patient-uuid>","slot_id":123,"channel":"counter"}
+```
+
+## Responses
+
+Typical responses include 200 for reads, 201 for creation, 202 for an OTP
+challenge and 204 for some mutations. Validation returns 400, authentication
+failure 401, authorization denial 403, invisible or missing resources 404,
+business conflicts 409, throttling 429 and unavailable integrations 503.
+Inspect the actual endpoint schema and error body. Paginated directories return
+count, next, previous and results. Some directory responses also include page
+and page_size. Appointment pagination defaults to 20, with a maximum of 100.
+
+## Staff onboarding
+
+Create an authorized staff account with confirmed email and role context.
+The login endpoint exchanges the one-time invitation code for a setup
+authorization. POST the token, password and optional sign_in flag to
+/api/v1/auth/password/setup/. When sign_in is true, the response contains a
+staff session and facility. Without it the successful response is 204.
+Password reset uses an authorized email link. Session revocation is available
+through the staff account revoke-sessions action. See
+[staff onboarding](staff-onboarding-email.md).
+
+## Contract limitations
+
+OpenAPI describes shapes, not every runtime authorization or business rule.
+The operation index is a source-informed summary. Review view permissions and
+service checks for exact behavior. Do not treat a documented action as permission
+to invoke it. Production payment confirmation is unavailable without an approved
+payment-evidence integration.
+
+## B3N2 lifecycle actions
+
+| Endpoint | Actions |
+|---|---|
+| /api/v1/facilities/{id}/lifecycle/{action}/ | deactivate, restore |
+| /api/v1/departments/{id}/lifecycle/{action}/ | deactivate, restore |
+| /api/v1/staff/accounts/{staff_code}/lifecycle/{action}/ | suspend, reactivate, depart |
+
+GET returns dependencies, blockers and a nullable confirmation. POST requires
+confirmation, reason and confirmed, plus password for facility actions and
+departure. A stale or consumed confirmation returns 409. The legacy staff status
+PATCH also requires the lifecycle confirmation fields. Department listing accepts
+include_inactive=true for facility-wide administrators.
+
+## B3N3 schedule lifecycle
+
+| Endpoint | Methods and actions |
+|---|---|
+| `/api/v1/scheduling/schedules/{id}/lifecycle/{action}/` | GET preview, POST deactivate or restore |
+| `/api/v1/scheduling/slots/{id}/lifecycle/{action}/` | GET preview, POST block or unblock |
+| `/api/v1/scheduling/schedules/{id}/slots/` | GET paginated managed slots |
+
+Preview returns dependencies, blockers and a nullable confirmation. POST requires
+confirmation, reason and confirmed set to true. Approved reason codes are
+operational_change, security_concern, administrative_correction and
+availability_change. A changed, expired or consumed confirmation returns 409.
+Schedule and managed slot responses include lifecycle_actions for the current
+actor. The service independently authorizes every request. The clinical setup
+POST cannot restore inactive schedules.
+
+## Portal lifecycle administration
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/portal/patients/{patient_id}/account-status/` | Scoped portal status |
+| GET, POST | `/api/v1/portal/accounts/{pk}/lifecycle/{action}/` | Preview and confirm suspend or restore |
+| GET, POST | `/api/v1/portal/patients/{patient_id}/consents/` | History and attested capture |
+| GET, POST | `/api/v1/portal/consents/{pk}/withdraw/` | Preview and confirm withdrawal |
+
+Confirmation requires `confirmation`, `reason`, `confirmed` and `password`.
+Consent capture requires `kind` and `attested`. Responses are not cacheable.
+
+## Patient correction API
+
+- PATCH /api/v1/patients/{uuid}/ accepts `changes`, `reason` and, for sensitive changes, `confirmation` and `password`.
+- POST /api/v1/patients/{uuid}/correction-preview/ accepts `changes` and `reason` and returns a five-minute confirmation, reviewed values and consequences.
+- GET /api/v1/patients/{uuid}/corrections/ returns authorized, masked correction history.
+
+Submit address, contact and identifier changes separately. Contact takes a current
+contact ID and replacement value. Identifier takes kind, issuer, value and an
+optional existing ID. A conflict requires a fresh review.
+
+## Patient duplicate management
+
+All routes require authenticated staff, the registration module and explicit
+scoped permissions. Responses are private and not cacheable.
+
+- `GET /api/v1/patients/{id}/duplicates/` returns possible matches.
+- `POST /api/v1/patients/{id}/merge-preview/` accepts `canonical_id` and
+  `reason` and returns conflicts, dependencies and a short-lived confirmation.
+- `POST /api/v1/patients/{id}/merge-requests/` accepts the same fields,
+  `confirmation` and `password`.
+- `GET /api/v1/patients/merge-requests/` lists pending requests by other staff.
+- `POST /api/v1/patients/merge-requests/{id}/preview/` reviews a request.
+- `POST /api/v1/patients/merge-requests/{id}/approve/` accepts
+  `confirmation` and `password`.
+- `GET /api/v1/patients/{id}/merge-history/` returns authorized decisions
+- `GET /api/v1/patients/merge-history/lookup/?uhid={original_uhid}` resolves a merged UHID to its canonical record for facility-wide merge-history readers. Restricted and cross-facility records remain unavailable.
+  for either identity, including canonical navigation identifiers.
+
+A stale or expired confirmation returns 409. No reversal route is available.
+
+## Patient department access
+
+Under /api/v1/patient-access/ use GET departments/, requests/ and grants/.
+POST requests/preview/ then requests/create/ with the same patient, department,
+purpose and expires_at plus confirmation, password and confirmed. POST
+requests/{id}/preview/ then requests/{id}/decide/ with action, reason and
+confirmation fields. POST grants/{id}/preview/ then grants/{id}/revoke/ with
+reason and confirmation fields. Request and grant lists are paginated.
+Responses are private and non-cacheable. See patient-authorization.md for scope.
+
+## B3N8 authorization context
+
+Send `X-Facility-Code` for the selected facility. Facility-wide slot requests
+omit `X-Department-Code` only when the actor has facility-wide lifecycle
+authority. Department-specific requests retain the department context.
+The server reauthorizes preview and mutation. The managed slots response
+contains `lifecycle_actions` for presentation.
+
+Department access uses the three GET routes under
+`/api/v1/patient-access/`. HTTP 403 means the current context is unauthorized.
+An empty successful list is distinct from a denial or service failure. Refresh
+the session after a role assignment. Role creation uses
+`POST /api/v1/role-assignments/create/` with staff code, role, optional
+department and validity dates. It requires an existing active staff profile.
+
+
+## B3N9 RBAC workspace API
+
+GET /api/v1/rbac/workspace/history/ returns global role changes for system
+administrators with admin.read. GET /api/v1/rbac/workspace/security-events/
+returns events for the authorized facility with facility-wide admin.read.
+Use X-Facility-Code for facility context. Both return results, next and
+previous. Pass the opaque cursor with the same filters and scope to navigate.
+Cursors expire after one hour and bind to the user, scope and filters.
+New events after the first page are excluded from that traversal.
+
+Both accept page_size (25, 50, 100), sort (newest, oldest), actor (exact
+username), module and date_from/date_to (Nepal calendar dates). A single date
+bound implies a 366 day window. A pair may span at most 366 days.
+History also accepts role, permission and change_type (added, removed, both).
+History searches by permission, module or change type default to the last
+366 days when no dates are supplied. Specify dates to search earlier history.
+Events also accept action, resource_type and result (success, failure).
+Unsupported, repeated or invalid parameters return HTTP 400. The existing
+role-permission-changes and security-events endpoints retain their response
+shapes. The legacy event endpoint now blanks resource IDs outside its
+allowlist of administrative resource types.

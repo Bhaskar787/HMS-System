@@ -4,12 +4,62 @@ from django.db import models
 from django.db.models import F, Q
 
 from apps.core.models import AuditedModel, Department, Facility, ImmutableAuditQuerySet
+from apps.core.errors import AppendOnlyError
+
+
+class RoleAssignmentQuerySet(models.QuerySet):
+    def delete(self):
+        raise AppendOnlyError("Role assignments must be revoked and retained.")
+
+    def update(self, **kwargs):
+        raise AppendOnlyError("Change role assignments through the delegation service.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise AppendOnlyError("Role assignments cannot be bulk updated.")
+
+    def bulk_create(self, objs, *args, **kwargs):
+        raise AppendOnlyError("Create role assignments individually.")
 
 
 class User(AbstractUser):
     """Login account. Staff details live in StaffProfile, not here."""
 
     must_change_password = models.BooleanField(default=False)
+    session_version = models.PositiveBigIntegerField(default=0)
+    credential_digest = models.CharField(max_length=64, unique=True, null=True, blank=True, editable=False)
+    credential_expires_at = models.DateTimeField(null=True, blank=True, editable=False)
+    credential_purpose = models.CharField(max_length=10, blank=True, editable=False)
+    credential_attempts = models.PositiveSmallIntegerField(default=0, editable=False)
+
+    def save(self, *args, **kwargs):
+        # Serialize security-sensitive changes with credential redemption.
+        fields = kwargs.get("update_fields")
+        if self._state.adding or (fields is not None and not {"password", "is_active"} & set(fields)):
+            return super().save(*args, **kwargs)
+        from django.db import transaction
+        with transaction.atomic():
+            previous = type(self).objects.select_for_update().filter(pk=self.pk).values(
+                "password", "is_active", "session_version", "credential_digest", "credential_expires_at", "credential_purpose"
+            ).first()
+            if previous:
+                changed = any(
+                    (fields is None or field in fields) and getattr(self, field) != previous[field]
+                    for field in ("password", "is_active")
+                )
+                self.session_version = previous["session_version"] + int(changed)
+                if not changed:
+                    for field in ("credential_digest", "credential_expires_at", "credential_purpose"):
+                        setattr(self, field, previous[field])
+                if changed:
+                    self.credential_digest = None
+                    self.credential_expires_at = None
+                    self.credential_purpose = ""
+                    self.credential_attempts = 0
+                if fields is not None:
+                    kwargs["update_fields"] = set(fields) | {
+                        "session_version", "credential_digest", "credential_expires_at", "credential_purpose", "credential_attempts"
+                    }
+            return super().save(*args, **kwargs)
 
 
 class StaffProfile(AuditedModel):
@@ -18,6 +68,7 @@ class StaffProfile(AuditedModel):
 
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
+        SUSPENDED = "suspended", "Suspended"
         ON_LEAVE = "on_leave", "On leave"
         LEFT = "left", "Left"
 
@@ -26,7 +77,7 @@ class StaffProfile(AuditedModel):
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         related_name="staff_profile",
     )
     full_name = models.CharField(max_length=200)
@@ -50,6 +101,19 @@ class StaffProfile(AuditedModel):
             ),
         ]
 
+    def save(self, *args, **kwargs):
+        fields = kwargs.get("update_fields")
+        if self._state.adding or (fields is not None and "status" not in fields):
+            return super().save(*args, **kwargs)
+        from django.db import transaction
+        from .sessions import revoke_user_sessions
+        with transaction.atomic():
+            previous = type(self).objects.select_for_update().filter(pk=self.pk).values_list("status", flat=True).first()
+            result = super().save(*args, **kwargs)
+            if previous != self.status and self.user_id:
+                revoke_user_sessions(self.user_id)
+            return result
+
     def __str__(self):
         return f"{self.staff_code} {self.full_name}"
 
@@ -63,7 +127,7 @@ class PractitionerProfile(AuditedModel):
         NHPC = "NHPC", "Nepal Health Professional Council"
         NPC = "NPC", "Nepal Pharmacy Council"
 
-    staff = models.OneToOneField(StaffProfile, on_delete=models.CASCADE, related_name="practitioner")
+    staff = models.OneToOneField(StaffProfile, on_delete=models.PROTECT, related_name="practitioner")
     specialty = models.CharField(max_length=100, blank=True)
     council = models.CharField(max_length=5, choices=Council.choices)
     registration_no = models.CharField(max_length=50)
@@ -82,7 +146,7 @@ class RoleAssignment(AuditedModel):
     """A role (Django Group) held by a user at a facility, optionally
     narrowed to one department and a date range."""
 
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="role_assignments")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="role_assignments")
     group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name="+")
     facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="+")
     department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
@@ -93,9 +157,29 @@ class RoleAssignment(AuditedModel):
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         related_name="revoked_role_assignments",
     )
+    objects = RoleAssignmentQuerySet.as_manager()
+
+    def delete(self, *args, **kwargs):
+        raise AppendOnlyError("Role assignments must be revoked and retained.")
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            old = type(self).objects.filter(pk=self.pk).values(
+                "user_id", "group_id", "facility_id", "department_id", "valid_from",
+                "revoked_at", "revoked_by_id",
+            ).first()
+            if old and any(getattr(self, key) != old[key] for key in (
+                "user_id", "group_id", "facility_id", "department_id", "valid_from",
+            )):
+                raise AppendOnlyError("Create a new assignment to change its identity or scope.")
+            if old and old["revoked_at"] and (
+                self.revoked_at != old["revoked_at"] or self.revoked_by_id != old["revoked_by_id"]
+            ):
+                raise AppendOnlyError("Revoked assignments cannot be restored in place.")
+        return super().save(*args, **kwargs)
 
     class Meta:
         constraints = [
@@ -126,7 +210,7 @@ class ModulePermission(models.Model):
 
     code = models.CharField(max_length=80, unique=True)
     module = models.ForeignKey("core.Module", on_delete=models.CASCADE, related_name="permissions")
-    action = models.CharField(max_length=20)
+    action = models.CharField(max_length=40)
     name = models.CharField(max_length=120)
 
     class Meta:
@@ -169,6 +253,10 @@ class RolePermissionChange(models.Model):
 
     class Meta:
         ordering = ["-changed_at", "-pk"]
+        indexes = [
+            models.Index(fields=["-changed_at", "-id"], name="role_change_time_idx"),
+            models.Index(fields=["group", "-changed_at", "-id"], name="role_change_group_time_idx"),
+        ]
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
@@ -187,3 +275,17 @@ class RolePermissionCustomization(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="customized_role_permissions"
     )
     customized_at = models.DateTimeField(auto_now=True)
+
+
+class StaffEmailDelivery(models.Model):
+    """Delivery metadata only. Credentials and email bodies are never stored here."""
+    import uuid
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="staff_email_deliveries")
+    purpose = models.CharField(max_length=10)
+    status = models.CharField(max_length=10, default="pending")
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]

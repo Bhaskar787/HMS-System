@@ -1,0 +1,11 @@
+sequenceDiagram
+  participant Staff
+  participant Client
+  participant API
+  Staff->>Client: username, password, facility
+  Client->>API: POST /api/v1/auth/login/
+  API-->>Client: access + refresh JWT
+  Client->>API: GET /api/v1/auth/me/ with access token
+  API-->>Client: user + facility-scoped permissions/modules
+  Client->>API: protected request with bearer + X-Facility-Code
+  API-->>Client: authorized response or 401/403

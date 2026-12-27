@@ -1,0 +1,89 @@
+/* eslint-disable react-refresh/only-export-components */
+import { createBrowserRouter, useLocation, useNavigate } from "react-router-dom";
+import { lazy, Suspense, useState } from "react";
+import { useAuth } from "../features/auth/AuthProvider";
+import AuthenticatedLayout from "./AuthenticatedLayout";
+import { AdminFeatureAccessRoute, AuthenticatedRoute, FacilityAuditRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
+import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
+import { routes } from "./routePaths";
+import { PasswordSetupPage } from "../features/auth/PasswordSetupPage";
+
+const LoginPage = lazy(() => import("../features/auth/LoginPage"));
+const AdministrationPage = lazy(() => import("../features/administration/pages/AdministrationPage"));
+const AuditWorkspacePage = lazy(() => import("../features/administration/pages/AuditWorkspacePage"));
+const DoctorSetupPage = lazy(() => import("../features/administration/pages/DoctorSetupPage"));
+const MyClinicSessionsPage = lazy(() => import("../features/administration/pages/MyClinicSessionsPage"));
+const PatientRegistrationPage = lazy(() => import("../features/patients/pages/PatientRegistrationPage"));
+const PatientSearchPage = lazy(() => import("../features/patients/pages/PatientSearchPage"));
+const PatientAccessPage = lazy(() => import("../features/patients/pages/PatientAccessPage"));
+const PatientProfilePage = lazy(() => import("../features/patients/pages/PatientProfilePage"));
+const PatientDirectoryPage = lazy(() => import("../features/patients/pages/PatientDirectoryPage"));
+const PatientDuplicatesPage = lazy(() => import("../features/patients/PatientDuplicatesPage"));
+const AppointmentManagementPage = lazy(() => import("../features/scheduling/AppointmentManagementPage"));
+const FacilityManagementPage = lazy(() => import("../features/administration/pages/FacilityManagementPage"));
+const PortalGuard = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalGuard })));
+const PortalHomePage = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalHomePage })));
+const PortalBookingPage = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalBookingPage })));
+const PortalAppointmentsPage = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalAppointmentsPage })));
+
+const DashboardPage = lazy(() => import("./DashboardPage"));
+
+function LoginRoute() {
+  const { signIn, facility: savedFacility, user } = useAuth();
+  const [facility, setFacility] = useState(savedFacility);
+  const [error, setError] = useState<string | null>(null);
+  const location = useLocation();
+  const [audience, setAudience] = useState<"staff" | "patient">(() => (location.state as { audience?: string } | null)?.audience === "patient" ? "patient" : "staff");
+  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
+  const navigate = useNavigate();
+  return <LoginPage facility={facility} audience={audience} onAudienceChange={next => { if (next === "staff" && user) navigate(routes.home, { replace: true }); else setAudience(next); }} externalError={error} onFacilityChange={setFacility} onSubmit={async (username, password) => { try { const setup = await signIn(username, password, facility); if (setup) { navigate(routes.setupPassword, { replace: true, state: { setupAuthorization: setup } }); return; } navigate(from ?? routes.home, { replace: true }); } catch (reason) { setError(reason instanceof Error ? reason.message : "Login failed"); throw reason; } }} />;
+}
+
+export const router = createBrowserRouter([
+  { path: routes.portal, element: <PortalGuard />, children: [
+    { index: true, element: <PortalHomePage /> },
+    { path: "book", element: <PortalBookingPage /> },
+    { path: "appointments", element: <PortalAppointmentsPage /> },
+  ] },
+  { path: routes.setupPassword, element: <PasswordSetupPage /> },
+  { path: routes.legacySetupPassword, element: <PasswordSetupPage /> },
+  { element: <PublicOnlyRoute />, children: [{ path: routes.login, element: <LoginRoute /> }] },
+  { element: <AuthenticatedRoute />, children: [{ element: <AuthenticatedLayout />, children: [
+    { index: true, element: <Suspense fallback={<main className="dashboard-route-loading" role="status">Loading your hospital workspace…</main>}><DashboardPage /></Suspense> },
+    { element: <SystemSuperuserRoute />, children: [{ path: routes.access, element: <AdministrationPage /> }] },
+    { element: <SystemSuperuserRoute />, children: [{ path: routes.facilities, element: <FacilityManagementPage /> }] },
+    { element: <ModuleRoute module="admin" />, children: [
+      { element: <AdminFeatureAccessRoute />, children: [{ path: routes.modules, element: <AdministrationPage /> }] },
+      { element: <PermissionRoute permission="admin.read" />, children: [{ path: routes.matrix, element: <AdministrationPage /> }] },
+      { element: <PermissionRoute permission="admin.read" />, children: [
+        { element: <SystemSuperuserRoute />, children: [{ path: routes.permissionHistory, element: <AuditWorkspacePage kind="history" /> }] },
+        { element: <FacilityAuditRoute />, children: [{ path: routes.securityEvents, element: <AuditWorkspacePage kind="events" /> }] },
+      ] },
+      { element: <PermissionRoute permission="admin.write" />, children: [{ path: routes.staff, element: <AdministrationPage /> }] },
+      { element: <PermissionRoute permission="admin.write" />, children: [{ path: routes.staffCreate, element: <AdministrationPage /> }] },
+      { element: <PermissionRoute permission="admin.write" />, children: [{ path: routes.staffProfile, element: <AdministrationPage /> }] },
+      { element: <PermissionRoute permission="admin.write" />, children: [{ path: routes.doctors, element: <DoctorSetupPage scope="facility" /> }] },
+      { element: <PermissionRoute permission="admin.write" />, children: [{ path: routes.doctorSetupWorkflow, element: <DoctorSetupPage scope="facility" /> }] },
+
+    ] },
+    { element: <ModuleRoute module="registration" />, children: [
+      { element: <PermissionRoute permission="registration.read" />, children: [
+        { element: <PermissionRoute permission="registration.write" />, children: [{ path: routes.patientRegister, element: <PatientRegistrationPage /> }] },
+      ] },
+      { element: <PatientAccessRoute />, children: [{ path: routes.patientAccess, element: <PatientAccessPage /> }] },
+      { element: <PermissionRoute permission="registration.read" />, children: [{ path: routes.patientDirectory, element: <PatientDirectoryPage /> }] },
+      { element: <PermissionRoute permission="registration.read" />, children: [{ path: "/patients/duplicates", element: <PatientDuplicatesPage /> }] },
+      { element: <PermissionRoute permission="registration.read" />, children: [{ path: routes.patientSearch, element: <PatientSearchPage /> }] },
+      { element: <PermissionRoute permission="registration.read" />, children: [{ path: routes.patientProfile, element: <PatientProfilePage /> }] },
+    ] },
+    { element: <ModuleRoute module="appointments" />, children: [{ element: <PermissionRoute permission="appointments.read" />, children: [{ path: routes.appointments, element: <AppointmentManagementPage /> }, { element: <PermissionRoute permission="appointments.write" />, children: [{ path: routes.appointmentBook, element: <AppointmentManagementPage mode="book" /> }] }] }] },
+    { element: <OwnClinicSessionsRoute />, children: [{ path: routes.myClinicSessions, element: <MyClinicSessionsPage /> }] },
+    { element: <OwnPractitionerSetupRoute />, children: [
+      { path: routes.myClinicalSetup, element: <DoctorSetupPage scope="self" /> },
+      { path: routes.myClinicalSetupWorkflow, element: <DoctorSetupPage scope="self" /> },
+    ] },
+    { path: routes.changePassword, element: <PasswordChangeRequiredPage /> },
+    { path: routes.unauthorized, element: <UnauthorizedPage /> },
+    { path: routes.notFound, element: <NotFoundPage /> },
+  ] }] },
+]);

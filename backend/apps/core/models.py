@@ -11,16 +11,24 @@ GROUP_CODE_PATTERN = r"^[A-Z][0-9]{2}$"
 FISCAL_YEAR_PATTERN = r"^[0-9]{4}-[0-9]{2}$"
 
 
-class AuditedModel(models.Model):
-    """Abstract base: who created / changed a row, and when."""
+class TimeStampedModel(models.Model):
+    """Abstract base for records that need creation and update timestamps."""
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+
+class AuditedModel(TimeStampedModel):
+    """Abstract base: who created / changed a row, and when."""
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         related_name="+",
         editable=False,
     )
@@ -28,7 +36,7 @@ class AuditedModel(models.Model):
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         related_name="+",
         editable=False,
     )
@@ -220,6 +228,9 @@ class FacilityModule(AuditedModel):
 
 
 class ImmutableAuditQuerySet(models.QuerySet):
+    def bulk_create(self, objs, *args, **kwargs):
+        raise ValueError("Audit records must be created individually.")
+
     def update(self, **kwargs):
         raise ValueError("Security audit records are immutable.")
 
@@ -259,6 +270,7 @@ class SecurityAuditEvent(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["facility", "-created_at", "-id"], name="audit_facility_time_idx")]
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
@@ -267,3 +279,20 @@ class SecurityAuditEvent(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Security audit records cannot be deleted.")
+
+
+class LifecycleConfirmation(models.Model):
+    """Short lived authorization for a specifically approved lifecycle policy."""
+
+    token_digest = models.CharField(max_length=64, unique=True, editable=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, null=True)
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, null=True)
+    action = models.CharField(max_length=80)
+    resource_type = models.CharField(max_length=80)
+    resource_id = models.CharField(max_length=100)
+    state_digest = models.CharField(max_length=64)
+    reason_digest = models.CharField(max_length=64)
+    authenticated_at = models.DateTimeField()
+    expires_at = models.DateTimeField(db_index=True)
+    consumed_at = models.DateTimeField(null=True)

@@ -1,0 +1,63 @@
+import type { Me } from "./api";
+
+export function hasPermission(user: Me | null, permission: string): boolean {
+  return Boolean(user?.permissions.includes(permission));
+}
+
+export function isModuleEnabled(user: Me | null, moduleCode: string): boolean {
+  return Boolean(user?.modules.some((module) => module.code === moduleCode && module.is_enabled));
+}
+
+function isOwnFacilityDoctor(user: Me | null): boolean {
+  return Boolean(
+    user
+    && user.staff
+    && user.staff.facility === user.facility
+    && user.roles.some((role) => role.role === "Doctor" && role.facility === user.facility
+      && (!role.department || role.department === user.staff?.department))
+    && isModuleEnabled(user, "appointments")
+  );
+}
+
+export function canAccessOwnPractitionerSetup(user: Me | null): boolean {
+  return isOwnFacilityDoctor(user) && hasPermission(user, "appointments.manage_own_setup");
+}
+
+export function canViewOwnClinicSessions(user: Me | null): boolean {
+  return isOwnFacilityDoctor(user) && hasPermission(user, "appointments.read");
+}
+
+export function hasFacilityPermission(user: Me | null, permission: string): boolean {
+  return Boolean(user?.staff && user.staff.facility === user.facility && user.facility_permissions?.includes(permission));
+}
+
+export function hasStaffInFacility(user: Me | null): boolean {
+  return Boolean(user?.facility && user.staff?.facility === user.facility);
+}
+
+export function canManageFacilityScheduleLifecycle(user: Me | null): boolean {
+  return isModuleEnabled(user, "appointments") &&
+    hasFacilityPermission(user, "appointments.manage_schedule_lifecycle");
+}
+
+export function canManagePatientAccess(user: Me | null): boolean {
+  return hasStaffInFacility(user) && isModuleEnabled(user, "registration") && (
+    (hasPermission(user, "registration.read") && hasPermission(user, "registration.write")) ||
+    (hasFacilityPermission(user, "registration.read") &&
+      (hasFacilityPermission(user, "registration.grant_patient_access") ||
+       hasFacilityPermission(user, "registration.revoke_patient_access")))
+  );
+}
+
+/** Changes to authorization invalidate data loaded under the previous scope. */
+export function authorizationScope(user: Me | null): string {
+  if (!user) return "";
+  return JSON.stringify([
+    user.id, user.facility, user.staff?.staff_code, user.staff?.facility, user.staff?.department,
+    user.is_superuser, user.must_change_password, user.permissions.slice().sort(),
+    (user.facility_permissions ?? []).slice().sort(),
+    user.modules.map(m => [m.code, m.is_enabled]).sort(),
+    user.roles.map(r => [r.role, r.facility, r.department, r.valid_from, r.valid_to]).sort(),
+    user.administration?.department, (user.administration?.delegatable_roles ?? []).slice().sort(),
+  ]);
+}
