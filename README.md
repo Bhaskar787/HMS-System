@@ -251,3 +251,87 @@ Errors: 400 bad input, 401 wrong login, 403 not a patient login, 404 not found o
 ```
 python manage.py test apps.portal
 ```
+
+## Walk-in queue (tokens)
+
+App: `backend/apps/queue/`. Patients who come without a booking get a token (W-001, W-002 ...) for a doctor's **walk-in session**. Design and the senior's decisions: project doc `HMS_Walk_in_Queue_Design.md`.
+
+### Logic
+
+| Part | What it is | Example |
+|------|------------|---------|
+| Walk-in session | A `DoctorSchedule` with `session_type = walk_in`. It makes no slots and never overlaps the doctor's appointment sessions | Dr Sunita, Tuesday, 14:00 to 16:00, 15 min per patient, cut-off 30 min, Room 3 |
+| Capacity | (session length − cut-off) ÷ minutes per patient | (120 − 30) ÷ 15 = 6 tokens |
+| WalkInTicket | One token for one patient in one session on one day | W-004, 24 Dec, about 14:45, NPR 505.00 paid at the counter |
+| DisplayBoard | A waiting-hall screen for one department, opened by a secret link | OPD hall |
+
+Rules:
+
+- A ticket goes to the doctor's next walk-in session, from now up to 7 days ahead, that is before its cut-off and not full.
+- Token numbers start at W-001 for each doctor, session and day, and are never reused (a cancel frees the place, not the number). Issuing holds a per-doctor lock, so two desks never get the same number.
+- One place per patient, per doctor, per day, across tickets and appointments (both ways).
+- Same-day tickets are `waiting` at once; future-day tickets are `issued` and need check-in on their day.
+- Calling order: earlier session, then patients never sent back, then priority (elderly, disabled, pregnant), then token number. One patient with the doctor at a time.
+- Approximate time = session start + tickets ahead × minutes per patient (never earlier than now). Estimates only.
+- Restricted, merged and other-facility patients are hidden, as in patient search. The board and the ticket status page show no names, UHIDs or ids.
+
+### Flow
+
+```mermaid
+stateDiagram-v2
+    [*] --> waiting: same-day ticket
+    [*] --> issued: future-day ticket
+    issued --> waiting: check-in on the day
+    waiting --> called: doctor calls next
+    called --> in_consultation: start
+    in_consultation --> completed: complete
+    called --> waiting: send back (goes behind others)
+    issued --> cancelled: desk cancels
+    waiting --> cancelled: desk cancels
+    issued --> no_show: nightly job, day over
+    waiting --> no_show: nightly job, day over
+    called --> no_show: nightly job, day over
+```
+
+### Commands
+
+```
+python manage.py mark_walk_in_no_shows      # unseen tickets from earlier days -> no-show; run nightly after midnight
+```
+
+### API
+
+All under `/api/v1/queue/`.
+
+| Method | URL | Who | Purpose |
+|--------|-----|-----|---------|
+| GET | `walk-in/next-session/?practitioner_id=1` | `queue.read` | Next open walk-in session: date, room, capacity, tickets left, next token, approximate time (404 if none in 7 days) |
+| POST | `walk-in/tickets/` | `queue.write` | Issue: `{"patient_id": "3f2c...", "practitioner_id": 1, "priority_reason"?: "elderly", "payment_reference"?: "RCPT-1"}` |
+| GET | `walk-in/tickets/?date=2026-12-24&practitioner_id=1&status=waiting&patient_q=Sita` | `queue.read` | Day list (date defaults to today; other filters optional) |
+| GET | `walk-in/tickets/{id}/` | `queue.read` | One ticket |
+| POST | `walk-in/tickets/{id}/check-in/` | `queue.write` | Issued to waiting, on the ticket's day before the session ends |
+| POST | `walk-in/tickets/{id}/cancel/` | `queue.write` | `{"reason": "..."}`; only issued or waiting |
+| GET | `walk-in/tickets/{id}/print/` | `queue.read` | What the slip shows (token, doctor, room, date, time, UHID, fee, secret code) |
+| GET | `doctor/today/` | Doctor (`emr.write`) | My queue today: now serving, waiting in calling order, counts |
+| POST | `doctor/call-next/` | Doctor | Call the next arrived patient |
+| POST | `doctor/tickets/{id}/start/`, `complete/`, `send-back/` | Doctor | Move my ticket along |
+| GET, POST | `boards/` | `admin.write` | List boards; create `{"name": "OPD hall", "department_code": "MED"}` |
+| PATCH | `boards/{id}/` | `admin.write` | Rename, or switch off (`is_active`) |
+| POST | `boards/{id}/new-code/` | `admin.write` | New secret link; the old one stops working |
+| GET | `board/{code}/` | No login (120/min per IP) | Board screen data: per doctor room, now serving, next 5 tokens, waiting counts |
+| GET | `ticket/{code}/` | No login (60/min per IP) | Ticket status for the QR: status, now serving, people ahead, estimated wait |
+
+All staff endpoints need the "queue" module on for the facility (`X-Facility-Code` header). Responses: 400 bad input, 403 no permission, 404 not found, 409 refused by a queue rule (`detail` says why). Every issue, check-in, cancel, call, start, complete and send-back is written to the security audit log.
+
+### Settings
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `WALK_IN_FEE_NPR` | `"505.00"` | Walk-in fee printed on the ticket, paid at the counter, until Billing exists |
+| `queue_board`, `queue_ticket` throttle rates | `120/min`, `60/min` | Limits for the two public pages, per IP |
+
+### Tests
+
+```
+python manage.py test apps.queue apps.scheduling.tests_sessions
+```

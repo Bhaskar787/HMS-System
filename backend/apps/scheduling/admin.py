@@ -13,7 +13,7 @@ from .models import Appointment, DoctorSchedule, Slot
 
 
 class SchedulingReadOnlyAdmin(admin.ModelAdmin):
-    """Expose scoped scheduling diagnostics; mutations stay in domain services."""
+    
 
     actions = None
     inlines = ()
@@ -75,6 +75,9 @@ class DoctorScheduleAdmin(SchedulingReadOnlyAdmin):
         "start_time",
         "end_time",
         "slot_minutes",
+        "session_type",
+        "room",
+        "walk_in_cutoff_minutes",
         "valid_from",
         "valid_to",
         "is_active",
@@ -88,11 +91,13 @@ class DoctorScheduleAdmin(SchedulingReadOnlyAdmin):
         "start_time",
         "end_time",
         "slot_minutes",
+        "session_type",
+        "room",
         "valid_from",
         "valid_to",
         "is_active",
     )
-    list_filter = ("weekday", "is_active")
+    list_filter = ("weekday", "session_type", "is_active")
     search_fields = ("practitioner__staff__full_name",)
 
     def get_queryset(self, request):

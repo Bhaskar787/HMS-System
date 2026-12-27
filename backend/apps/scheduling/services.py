@@ -87,6 +87,8 @@ def generate_slots(from_date, to_date, *, facility_id=None, department_id=None,
                 raise ValidationError("An active doctor assignment and clinical scope are required.")
             continue
         validate_no_overlapping_schedules(schedule, from_date, to_date)
+        if schedule.is_walk_in:
+            continue                                  # walk-in sessions give out tokens, not slots
         day = max(from_date, schedule.valid_from)
         last = min(to_date, schedule.valid_to or to_date, schedule.practitioner.valid_until or to_date)
 
@@ -349,6 +351,12 @@ def book(patient_id, slot_id, channel="counter", *, scope, audit=True):
         appointment_date=day, status__in=Appointment.ACTIVE,
     ).exists():
         raise BookingError("Patient already has an appointment with this doctor on this day.")
+    
+    # One place per patient, per doctor, per day also counts walk-in tickets (asked
+    # through the queue module's selector, not its table, per ADR-001).
+    from apps.queue.selectors import has_active_walk_in_ticket
+    if has_active_walk_in_ticket(patient_id, slot.practitioner_id, day):
+            raise BookingError("Patient already has a walk-in ticket with this doctor on this day.")
 
     # The database constraints are the final guard.
     try:

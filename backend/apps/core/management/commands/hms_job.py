@@ -7,7 +7,8 @@ from django.core.management import BaseCommand, CommandError, call_command
 from django.db import connection
 from django.utils import timezone
 
-LOCKS = {"generate_slots": 713001, "expire_holds": 713002, "mark_no_shows": 713003, "cleanup": 713004}
+LOCKS = {"generate_slots": 713001, "expire_holds": 713002, "mark_no_shows": 713003, "cleanup": 713004,
+         "mark_walk_in_no_shows": 713005}   # walk-in tickets (apps.queue), nightly
 
 
 class Command(BaseCommand):
