@@ -253,6 +253,10 @@ class RolePermissionChange(models.Model):
 
     class Meta:
         ordering = ["-changed_at", "-pk"]
+        indexes = [
+            models.Index(fields=["-changed_at", "-id"], name="role_change_time_idx"),
+            models.Index(fields=["group", "-changed_at", "-id"], name="role_change_group_time_idx"),
+        ]
 
     def save(self, *args, **kwargs):
         if not self._state.adding:

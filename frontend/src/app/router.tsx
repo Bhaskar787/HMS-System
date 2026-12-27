@@ -3,13 +3,14 @@ import { createBrowserRouter, useLocation, useNavigate } from "react-router-dom"
 import { lazy, Suspense, useState } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
 import AuthenticatedLayout from "./AuthenticatedLayout";
-import { AdminFeatureAccessRoute, AuthenticatedRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
+import { AdminFeatureAccessRoute, AuthenticatedRoute, FacilityAuditRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
 import { routes } from "./routePaths";
 import { PasswordSetupPage } from "../features/auth/PasswordSetupPage";
 
 const LoginPage = lazy(() => import("../features/auth/LoginPage"));
 const AdministrationPage = lazy(() => import("../features/administration/pages/AdministrationPage"));
+const AuditWorkspacePage = lazy(() => import("../features/administration/pages/AuditWorkspacePage"));
 const DoctorSetupPage = lazy(() => import("../features/administration/pages/DoctorSetupPage"));
 const MyClinicSessionsPage = lazy(() => import("../features/administration/pages/MyClinicSessionsPage"));
 const PatientRegistrationPage = lazy(() => import("../features/patients/pages/PatientRegistrationPage"));
@@ -54,6 +55,10 @@ export const router = createBrowserRouter([
     { element: <ModuleRoute module="admin" />, children: [
       { element: <AdminFeatureAccessRoute />, children: [{ path: routes.modules, element: <AdministrationPage /> }] },
       { element: <PermissionRoute permission="admin.read" />, children: [{ path: routes.matrix, element: <AdministrationPage /> }] },
+      { element: <PermissionRoute permission="admin.read" />, children: [
+        { element: <SystemSuperuserRoute />, children: [{ path: routes.permissionHistory, element: <AuditWorkspacePage kind="history" /> }] },
+        { element: <FacilityAuditRoute />, children: [{ path: routes.securityEvents, element: <AuditWorkspacePage kind="events" /> }] },
+      ] },
       { element: <PermissionRoute permission="admin.write" />, children: [{ path: routes.staff, element: <AdministrationPage /> }] },
       { element: <PermissionRoute permission="admin.write" />, children: [{ path: routes.staffCreate, element: <AdministrationPage /> }] },
       { element: <PermissionRoute permission="admin.write" />, children: [{ path: routes.staffProfile, element: <AdministrationPage /> }] },

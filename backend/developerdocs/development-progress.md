@@ -96,3 +96,20 @@ verified the newly provisioned A01 administrator and audit records.
 from manual acceptance and documents remaining limitations. B3N7 hard
 deletion and patient merge reversal remain deferred. Production integrations
 and future modules remain separate.
+
+
+## B3N9 RBAC workspace
+
+Separated role editing, global permission history and facility security
+events into independently routed pages. Added scoped cursor APIs,
+validated filters and PostgreSQL ordering indexes. Existing role grants and
+audit records are preserved. See [security](security.md) and
+[API reference](api-reference.md) for the contracts.
+
+Verification on disposable PostgreSQL passed 636 backend tests and 76 frontend
+tests. The final focused audit suite passed four tests after the search window
+default was added. TypeScript, Vite build, ESLint, Django checks, migration
+drift, strict OpenAPI validation, Python compilation and Git diff checks passed.
+Synthetic browser sessions verified facility event access, denial of global
+history for a facility administrator, and system administrator history access.
+The index migrations were exercised on the disposable instance only.

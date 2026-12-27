@@ -39,3 +39,7 @@ role grants are preserved by synchronization. See patient-authorization.md.
 No permission codes or default grants changed. Navigation and direct department
 access routes use the same shared gate. Backend checks remain authoritative for
 facility-wide approval and department-scoped requests.
+
+## B3N9 workspace
+
+The audit workspace uses existing admin.read and system administrator checks. No default grants changed. See [security](../security.md) for scope.

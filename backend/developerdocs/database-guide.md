@@ -116,3 +116,23 @@ association and assignment must be transactional. The standard invitation
 workflow creates a new user and cannot attach an existing one. See
 [security](security.md) for prerequisites and [B3N8 readiness](phase-b3n8-local-readiness.md)
 for verification. No schema change is required.
+
+
+## B3N9 audit indexes
+
+Core migration 0006 adds the facility, descending creation time and ID
+index for the event feed. Identity migration 0014 adds descending change
+time and ID indexes, with and without a role prefix. These use PostgreSQL
+concurrent index creation outside a transaction. Review migration state and
+index validity after an interrupted deployment before retrying. No migration
+was applied to the local development database during B3N9.
+
+On 100,000 synthetic events across five facilities, the facility query
+previously sorted 20,000 matching rows. The new index allowed a 26-row index
+scan. In one local run, execution changed from 5.107 ms and 1,449 shared
+buffer hits to 0.021 ms and 8 hits. A 50,000-row synthetic role history
+query used the time index and returned 26 rows in 0.013 ms. These timings
+depend on data and cache state. Actor foreign keys already have indexes.
+Action and result indexes were not added because their benefit depends on
+production selectivity. Permission delta filters inspect JSON within the
+authorized query and may require more work on large histories.

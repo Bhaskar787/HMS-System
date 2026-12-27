@@ -7,7 +7,6 @@ import ts from "typescript";
 
 const adminSource = new URL("../src/features/administration/rbacPresentation.ts", import.meta.url);
 const componentSource = new URL("../src/features/administration/components/RBACMatrix.tsx", import.meta.url);
-const historySource = new URL("../src/features/administration/components/AccessAuditHistory.tsx", import.meta.url);
 
 async function loadPresentation() {
   const source = await readFile(adminSource, "utf8");
@@ -27,23 +26,6 @@ async function loadMatrix() {
   await Promise.all([writeFile(presentationFile, compiledPresentation), writeFile(testFile, compiled)]);
   try { return await import(`${testFile.href}?v=${Date.now()}`); }
   finally { await Promise.all([rm(testFile, { force: true }), rm(presentationFile, { force: true })]); }
-}
-
-async function loadAuditHistoryView() {
-  let source = await readFile(historySource, "utf8");
-  source = source.replace('import { Card } from "../../../shared/components/ui";', 'const Card = ({ children, ...props }) => <section {...props}>{children}</section>;')
-    .replace('import FeedbackMessage from "../../../shared/components/FeedbackMessage";', 'const FeedbackMessage = ({ children, kind }) => <p role={kind === "error" ? "alert" : "status"}>{children}</p>;')
-    .replace('import { fetchRolePermissionChanges, fetchSecurityEvents, type RolePermissionChange, type SecurityEvent } from "../api";', 'const fetchRolePermissionChanges = (...args) => globalThis.__auditChanges(...args); const fetchSecurityEvents = (...args) => globalThis.__auditEvents(...args);')
-    .replace('from "../rbacPresentation"', 'from "../.rbacPresentation.audit-runtime.mjs"');
-  const historyFile = new URL("../src/features/administration/components/.AccessAuditHistory.test-runtime.mjs", import.meta.url);
-  const presentationFile = new URL("../src/features/administration/.rbacPresentation.audit-runtime.mjs", import.meta.url);
-  const presentation = await readFile(adminSource, "utf8");
-  await Promise.all([
-    writeFile(historyFile, ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText),
-    writeFile(presentationFile, ts.transpileModule(presentation, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText),
-  ]);
-  try { return await import(`${historyFile.href}?v=${Date.now()}`); }
-  finally { await Promise.all([rm(historyFile, { force: true }), rm(presentationFile, { force: true })]); }
 }
 
 test("role matrix renders read, write and approve grants grouped under module columns", async () => {
@@ -102,29 +84,22 @@ test("security-event metadata allowlist omits addresses and permission payloads"
   assert.deepEqual(safeEventMetadata({ role: "Doctor", department: "MED", remote_addr: "127.0.0.1", before: ["secret.read"], method: "POST" }), ["role: Doctor", "department: MED", "method: POST"]);
 });
 
-test("permission history and security-event views show empty and populated states without sensitive event metadata", async () => {
-  const { AccessAuditHistoryView } = await loadAuditHistoryView();
-  const base = { facilityCode: "C03", changesLoading: false, eventsLoading: false, changesError: "", eventsError: "", changes: [], events: [] };
-  const empty = renderToStaticMarkup(createElement(AccessAuditHistoryView, base));
-  assert.match(empty, /No permission changes have been recorded/);
-  assert.match(empty, /No security events are available/);
-  assert.match(empty, /facility C03/);
-  const loading = renderToStaticMarkup(createElement(AccessAuditHistoryView, { ...base, changesLoading: true, eventsLoading: true }));
-  assert.match(loading, /Loading permission history/);
-  assert.match(loading, /Loading security events/);
-  const failed = renderToStaticMarkup(createElement(AccessAuditHistoryView, { ...base, changesError: "network unavailable", eventsError: "forbidden" }));
-  assert.match(failed, /Could not load permission history: network unavailable/);
-  assert.match(failed, /Could not load security events: forbidden/);
-  assert.doesNotMatch(failed, /No permission changes have been recorded|No security events are available/);
-  const populated = renderToStaticMarkup(createElement(AccessAuditHistoryView, {
-    ...base,
-    changes: [{ role: "Doctor", changed_by: "admin", scope: "global", permissions_before: ["emr.read"], permissions_after: ["emr.read", "emr.write"], changed_at: "2026-12-16T10:00:00Z" }],
-    events: [{ id: 7, facility: "C03", actor: "admin", action: "rbac.assignment.created", resource_type: "role_assignment", resource_id: "42", result: "success", remote_addr: null, metadata: { role: "Doctor", remote_addr: "10.0.0.1", before: ["private"] }, created_at: "2026-12-16T10:00:00Z" }],
-  }));
-  assert.match(populated, /Doctor/);
-  assert.match(populated, /\+ 1 grants/);
-  assert.match(populated, /rbac\.assignment\.created/);
-  assert.doesNotMatch(populated, /10\.0\.0\.1|private/);
+test("audit workspace provides separate routes, filters and private detail views", async () => {
+  const root = new URL("../src/", import.meta.url);
+  const [page, tabs, router] = await Promise.all([
+    readFile(new URL("features/administration/pages/AuditWorkspacePage.tsx", root), "utf8"),
+    readFile(new URL("features/administration/components/RBACWorkspaceTabs.tsx", root), "utf8"),
+    readFile(new URL("app/router.tsx", root), "utf8"),
+  ]);
+  assert.match(router, /path: routes\.permissionHistory/);
+  assert.match(router, /path: routes\.securityEvents/);
+  assert.match(tabs, /user\.is_superuser/);
+  assert.match(tabs, /facility_permissions/);
+  assert.match(page, /authorizationScope\(user\)/);
+  assert.match(page, /active = false/);
+  assert.match(page, /Asia\/Kathmandu/);
+  assert.match(page, /Clear filters/);
+  assert.match(page, /View details/);
 });
 
 test("RBAC history screen is behind the existing admin read route guard", async () => {

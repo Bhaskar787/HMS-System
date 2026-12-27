@@ -100,6 +100,13 @@ def _security_event_metadata(event):
     return safe
 
 
+def _legacy_safe_resource_id(event):
+    # Patient and unknown resource types may carry patient identifiers.
+    return event.resource_id if event.resource_type in {
+        "role", "role_assignment", "staff", "department", "module", "facility", "api", "login",
+    } else ""
+
+
 @extend_schema(responses=StaffChoiceSerializer(many=True))
 @api_view(["GET"])
 @permission_classes(ADMIN_READ)
@@ -287,7 +294,7 @@ def list_security_events(request):
             "actor": event.actor.username if event.actor_id else None,
             "action": event.action,
             "resource_type": event.resource_type,
-            "resource_id": event.resource_id,
+            "resource_id": _legacy_safe_resource_id(event),
             "result": event.result,
             # Keep the legacy field nullable for response compatibility while
             # withholding network addresses from this general admin listing.

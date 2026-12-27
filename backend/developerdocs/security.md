@@ -167,3 +167,17 @@ The local example is recorded in [B3N8 readiness](phase-b3n8-local-readiness.md)
 It is a development example, and production provisioning needs its own
 identity verification and change approval. Do not grant extra permissions
 through a shared role to resolve a missing profile.
+
+
+## B3N9 audit workspace
+
+Global permission history requires an active system superuser and admin.read.
+Facility security events require admin.read at facility scope. The selected
+facility is resolved on the server before filters are applied. Audit records
+remain immutable. Workspace event responses omit network addresses and raw
+resource identifiers and use the existing action metadata allowlist. Details
+are rendered from the authorized page, without an additional detail endpoint.
+The legacy event endpoint retains its response shape and blanks resource IDs
+outside the administrative type allowlist.
+Successful audit reads do not create another audit event. Existing
+authorization denial logging remains active for rejected requests.

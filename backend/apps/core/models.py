@@ -270,6 +270,7 @@ class SecurityAuditEvent(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["facility", "-created_at", "-id"], name="audit_facility_time_idx")]
 
     def save(self, *args, **kwargs):
         if not self._state.adding:

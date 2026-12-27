@@ -186,7 +186,7 @@ test("global role editing and delegation controls follow server authority", asyn
   const page = await readFile(new URL("features/administration/pages/AdministrationPage.tsx", frontendRoot), "utf8");
   const staff = await readFile(new URL("features/administration/components/StaffAccountManagement.tsx", frontendRoot), "utf8");
   assert.match(page, /<RBACMatrix admin=\{admin\} canAdmin=\{user\.is_superuser\}/);
-  assert.match(page, /globalHistory=\{user\.is_superuser\}/);
+  assert.match(page, /RBACWorkspaceTabs user=\{user\}/);
   assert.match(staff, /administration\?\.delegatable_roles/);
   assert.match(staff, /allowedRoles\.includes\(item\.name\)/);
   assert.match(staff, /currentStaff\.can_manage/);

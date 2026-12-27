@@ -615,6 +615,110 @@
                 }
             }
         },
+        "/api/v1/departments/{department_id}/lifecycle/{action}/": {
+            "get": {
+                "operationId": "v1_departments_lifecycle_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "department_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LifecyclePreview"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_departments_lifecycle_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "department_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LifecycleInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LifecycleInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LifecycleInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LifecycleResult"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1/departments/create/": {
             "post": {
                 "operationId": "v1_departments_create_create",
@@ -731,6 +835,110 @@
                 }
             }
         },
+        "/api/v1/facilities/{facility_id}/lifecycle/{action}/": {
+            "get": {
+                "operationId": "v1_facilities_lifecycle_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "facility_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LifecyclePreview"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_facilities_lifecycle_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "facility_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LifecycleInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LifecycleInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LifecycleInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LifecycleResult"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1/health/": {
             "get": {
                 "operationId": "v1_health_retrieve",
@@ -833,6 +1041,388 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/FacilityModule"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patient-access/departments/": {
+            "get": {
+                "operationId": "v1_patient_access_departments_retrieve",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
+        "/api/v1/patient-access/grants/": {
+            "get": {
+                "operationId": "v1_patient_access_grants_retrieve",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PatientAccessGrantPage"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patient-access/grants/{row_id}/preview/": {
+            "post": {
+                "operationId": "patient_access_revoke_preview",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "row_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessRevokeInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessRevokeInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessRevokeInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PatientAccessPreview"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patient-access/grants/{row_id}/revoke/": {
+            "post": {
+                "operationId": "v1_patient_access_grants_revoke_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "row_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessRevokeApply"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessRevokeApply"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessRevokeApply"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PatientAccessGrantRecord"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patient-access/requests/": {
+            "get": {
+                "operationId": "v1_patient_access_requests_retrieve",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PatientAccessRequestPage"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patient-access/requests/{row_id}/decide/": {
+            "post": {
+                "operationId": "v1_patient_access_requests_decide_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "row_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessDecideInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessDecideInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessDecideInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PatientAccessRequestRecord"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patient-access/requests/{row_id}/preview/": {
+            "post": {
+                "operationId": "patient_access_decision_preview",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "row_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessDecisionInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessDecisionInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessDecisionInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PatientAccessPreview"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patient-access/requests/create/": {
+            "post": {
+                "operationId": "v1_patient_access_requests_create_create",
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessCreateInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessCreateInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessCreateInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PatientAccessRequestRecord"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patient-access/requests/preview/": {
+            "post": {
+                "operationId": "patient_access_request_preview",
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessRequestInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessRequestInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatientAccessRequestInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PatientAccessPreview"
                                 }
                             }
                         },
@@ -1060,17 +1650,17 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/PatchedPatientUpdate"
+                                "$ref": "#/components/schemas/PatchedCorrectionInput"
                             }
                         },
                         "application/x-www-form-urlencoded": {
                             "schema": {
-                                "$ref": "#/components/schemas/PatchedPatientUpdate"
+                                "$ref": "#/components/schemas/PatchedCorrectionInput"
                             }
                         },
                         "multipart/form-data": {
                             "schema": {
-                                "$ref": "#/components/schemas/PatchedPatientUpdate"
+                                "$ref": "#/components/schemas/PatchedCorrectionInput"
                             }
                         }
                     }
@@ -1086,6 +1676,439 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/PatientOutput"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patients/{patient_id}/correction-preview/": {
+            "post": {
+                "operationId": "v1_patients_correction_preview_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "patient_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CorrectionInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CorrectionInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CorrectionInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CorrectionPreview"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patients/{patient_id}/corrections/": {
+            "get": {
+                "operationId": "v1_patients_corrections_list",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "patient_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/CorrectionHistoryEntry"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patients/{patient_id}/duplicates/": {
+            "get": {
+                "operationId": "v1_patients_duplicates_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "patient_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CandidatesOutput"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patients/{patient_id}/merge-history/": {
+            "get": {
+                "operationId": "v1_patients_merge_history_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "patient_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HistoryList"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patients/{patient_id}/merge-preview/": {
+            "post": {
+                "operationId": "v1_patients_merge_preview_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "patient_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequestInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequestInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequestInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreviewOutput"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patients/{patient_id}/merge-requests/": {
+            "post": {
+                "operationId": "v1_patients_merge_requests_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "patient_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SubmitInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SubmitInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SubmitInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RequestedOutput"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patients/merge-history/lookup/": {
+            "get": {
+                "operationId": "v1_patients_merge_history_lookup_retrieve",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "uhid",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 20,
+                            "minLength": 1
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HistoricalLookupOutput"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patients/merge-requests/": {
+            "get": {
+                "operationId": "v1_patients_merge_requests_retrieve",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PendingList"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patients/merge-requests/{request_id}/approve/": {
+            "post": {
+                "operationId": "v1_patients_merge_requests_approve_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "request_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApprovalInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApprovalInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApprovalInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApprovedOutput"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/patients/merge-requests/{request_id}/preview/": {
+            "post": {
+                "operationId": "v1_patients_merge_requests_preview_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "request_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreviewOutput"
                                 }
                             }
                         },
@@ -1196,6 +2219,110 @@
                                     "items": {
                                         "type": "string"
                                     }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/portal/accounts/{id}/lifecycle/{action}/": {
+            "get": {
+                "operationId": "v1_portal_accounts_lifecycle_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Preview"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_portal_accounts_lifecycle_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConfirmationInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConfirmationInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConfirmationInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Result"
                                 }
                             }
                         },
@@ -1434,6 +2561,94 @@
                 }
             }
         },
+        "/api/v1/portal/consents/{id}/withdraw/": {
+            "get": {
+                "operationId": "v1_portal_consents_withdraw_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Preview"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_portal_consents_withdraw_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConfirmationInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConfirmationInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConfirmationInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Result"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1/portal/doctors/": {
             "get": {
                 "operationId": "v1_portal_doctors_list",
@@ -1610,6 +2825,135 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/PatientTokens"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/portal/patients/{patient_id}/account-status/": {
+            "get": {
+                "operationId": "v1_portal_patients_account_status_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "patient_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountStatus"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/portal/patients/{patient_id}/consents/": {
+            "get": {
+                "operationId": "v1_portal_patients_consents_list",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "patient_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/ConsentRecord"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_portal_patients_consents_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "patient_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RecordInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RecordInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RecordInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConsentRecord"
                                 }
                             }
                         },
@@ -1855,6 +3199,267 @@
                                     "items": {
                                         "$ref": "#/components/schemas/RoleGrant"
                                     }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/rbac/workspace/history/": {
+            "get": {
+                "operationId": "v1_rbac_workspace_history_retrieve",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "actor",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 150,
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "change_type",
+                        "schema": {
+                            "enum": [
+                                "added",
+                                "removed",
+                                "both"
+                            ],
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "description": "* `added` - added\n* `removed` - removed\n* `both` - both"
+                    },
+                    {
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 2048,
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "date_from",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "date_to",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "module",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_.-]{1,80}$",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "page_size",
+                        "schema": {
+                            "enum": [
+                                "25",
+                                "50",
+                                "100"
+                            ],
+                            "type": "string",
+                            "default": "25",
+                            "minLength": 1
+                        },
+                        "description": "* `25` - 25\n* `50` - 50\n* `100` - 100"
+                    },
+                    {
+                        "in": "query",
+                        "name": "permission",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_.-]{1,150}$",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "role",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 150,
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "sort",
+                        "schema": {
+                            "enum": [
+                                "newest",
+                                "oldest"
+                            ],
+                            "type": "string",
+                            "default": "newest",
+                            "minLength": 1
+                        },
+                        "description": "* `newest` - newest\n* `oldest` - oldest"
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HistoryPage"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/rbac/workspace/security-events/": {
+            "get": {
+                "operationId": "v1_rbac_workspace_security_events_retrieve",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "action",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_.-]{1,80}$",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "actor",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 150,
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 2048,
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "date_from",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "date_to",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "module",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_.-]{1,80}$",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "page_size",
+                        "schema": {
+                            "enum": [
+                                "25",
+                                "50",
+                                "100"
+                            ],
+                            "type": "string",
+                            "default": "25",
+                            "minLength": 1
+                        },
+                        "description": "* `25` - 25\n* `50` - 50\n* `100` - 100"
+                    },
+                    {
+                        "in": "query",
+                        "name": "resource_type",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_.-]{1,80}$",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "result",
+                        "schema": {
+                            "enum": [
+                                "success",
+                                "failure"
+                            ],
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "description": "* `success` - Success\n* `failure` - Failure"
+                    },
+                    {
+                        "in": "query",
+                        "name": "sort",
+                        "schema": {
+                            "enum": [
+                                "newest",
+                                "oldest"
+                            ],
+                            "type": "string",
+                            "default": "newest",
+                            "minLength": 1
+                        },
+                        "description": "* `newest` - newest\n* `oldest` - oldest"
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EventPage"
                                 }
                             }
                         },
@@ -2587,6 +4192,249 @@
                 }
             }
         },
+        "/api/v1/scheduling/schedules/{id}/lifecycle/{action}/": {
+            "get": {
+                "operationId": "v1_scheduling_schedules_lifecycle_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ScheduleLifecyclePreview"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_scheduling_schedules_lifecycle_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ScheduleLifecycleInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ScheduleLifecycleInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ScheduleLifecycleInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ScheduleLifecycleResult"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/scheduling/schedules/{id}/slots/": {
+            "get": {
+                "operationId": "v1_scheduling_schedules_slots_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ManagedSlotPage"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/scheduling/slots/{id}/lifecycle/{action}/": {
+            "get": {
+                "operationId": "v1_scheduling_slots_lifecycle_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ScheduleLifecyclePreview"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_scheduling_slots_lifecycle_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ScheduleLifecycleInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ScheduleLifecycleInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ScheduleLifecycleInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ScheduleLifecycleResult"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1/scheduling/slots/free/": {
             "get": {
                 "operationId": "v1_scheduling_slots_free_list",
@@ -2875,6 +4723,110 @@
                 }
             }
         },
+        "/api/v1/staff/accounts/{staff_code}/lifecycle/{action}/": {
+            "get": {
+                "operationId": "v1_staff_accounts_lifecycle_retrieve",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "staff_code",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LifecyclePreview"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_staff_accounts_lifecycle_create",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "staff_code",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LifecycleInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LifecycleInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LifecycleInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LifecycleResult"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1/staff/accounts/{staff_code}/password-reset-link/": {
             "post": {
                 "operationId": "v1_staff_accounts_password_reset_link_create",
@@ -3033,17 +4985,17 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/PatchedAccountStatus"
+                                "$ref": "#/components/schemas/PatchedConfirmedAccountStatus"
                             }
                         },
                         "application/x-www-form-urlencoded": {
                             "schema": {
-                                "$ref": "#/components/schemas/PatchedAccountStatus"
+                                "$ref": "#/components/schemas/PatchedConfirmedAccountStatus"
                             }
                         },
                         "multipart/form-data": {
                             "schema": {
-                                "$ref": "#/components/schemas/PatchedAccountStatus"
+                                "$ref": "#/components/schemas/PatchedConfirmedAccountStatus"
                             }
                         }
                     }
@@ -3070,6 +5022,37 @@
     },
     "components": {
         "schemas": {
+            "AccountStatus": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "actions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "required": [
+                    "actions",
+                    "id",
+                    "state"
+                ]
+            },
+            "ActionEnum": {
+                "enum": [
+                    "approve",
+                    "reject"
+                ],
+                "type": "string",
+                "description": "* `approve` - approve\n* `reject` - reject"
+            },
             "Appointment": {
                 "type": "object",
                 "description": "An appointment as the API returns it.",
@@ -3241,6 +5224,41 @@
                 "type": "string",
                 "description": "* `held` - Held (online, awaiting payment)\n* `booked` - Booked\n* `checked_in` - Checked in\n* `in_consultation` - In consultation\n* `completed` - Completed\n* `cancelled` - Cancelled\n* `no_show` - No-show\n* `expired` - Hold expired\n* `rescheduled` - Rescheduled (moved to another slot)"
             },
+            "ApprovalInput": {
+                "type": "object",
+                "properties": {
+                    "confirmation": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 128
+                    },
+                    "password": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 256
+                    }
+                },
+                "required": [
+                    "confirmation",
+                    "password"
+                ]
+            },
+            "ApprovedOutput": {
+                "type": "object",
+                "properties": {
+                    "merge_id": {
+                        "type": "integer"
+                    },
+                    "canonical_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
+                },
+                "required": [
+                    "canonical_id",
+                    "merge_id"
+                ]
+            },
             "Assignment": {
                 "type": "object",
                 "properties": {
@@ -3380,6 +5398,28 @@
                     "reason"
                 ]
             },
+            "CandidatesOutput": {
+                "type": "object",
+                "properties": {
+                    "source": {
+                        "$ref": "#/components/schemas/PersonOutput"
+                    },
+                    "candidates": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PersonOutput"
+                        }
+                    },
+                    "truncated": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "candidates",
+                    "source",
+                    "truncated"
+                ]
+            },
             "CategoryOption": {
                 "type": "object",
                 "properties": {
@@ -3472,6 +5512,12 @@
                     "next_slot_time": {
                         "type": "string",
                         "nullable": true
+                    },
+                    "lifecycle_actions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
                     }
                 },
                 "required": [
@@ -3480,6 +5526,7 @@
                     "end_time",
                     "id",
                     "is_active",
+                    "lifecycle_actions",
                     "next_slot_date",
                     "next_slot_time",
                     "practitioner_name",
@@ -3547,6 +5594,12 @@
                         "type": "string",
                         "nullable": true
                     },
+                    "lifecycle_actions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
                     "slots_created": {
                         "type": "integer"
                     },
@@ -3561,6 +5614,7 @@
                     "end_time",
                     "id",
                     "is_active",
+                    "lifecycle_actions",
                     "next_slot_date",
                     "next_slot_time",
                     "practitioner_name",
@@ -3574,6 +5628,43 @@
                     "weekday",
                     "weekday_name"
                 ]
+            },
+            "ConfirmationInput": {
+                "type": "object",
+                "properties": {
+                    "confirmation": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 128
+                    },
+                    "reason": {
+                        "$ref": "#/components/schemas/ConfirmationInputReasonEnum"
+                    },
+                    "confirmed": {
+                        "type": "boolean"
+                    },
+                    "password": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 256
+                    }
+                },
+                "required": [
+                    "confirmation",
+                    "confirmed",
+                    "password",
+                    "reason"
+                ]
+            },
+            "ConfirmationInputReasonEnum": {
+                "enum": [
+                    "security_concern",
+                    "patient_request",
+                    "administrative_correction",
+                    "consent_withdrawal"
+                ],
+                "type": "string",
+                "description": "* `security_concern` - security_concern\n* `patient_request` - patient_request\n* `administrative_correction` - administrative_correction\n* `consent_withdrawal` - consent_withdrawal"
             },
             "ConsentInput": {
                 "type": "object",
@@ -3589,6 +5680,192 @@
                 "required": [
                     "kind",
                     "text_version"
+                ]
+            },
+            "ConsentRecord": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/PatientConsentKind"
+                    },
+                    "text_version": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "granted_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "withdrawn_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "granted_at",
+                    "id",
+                    "kind",
+                    "text_version",
+                    "withdrawn_at"
+                ]
+            },
+            "ContactCorrection": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "value": {
+                        "type": "string",
+                        "maxLength": 120
+                    }
+                },
+                "required": [
+                    "id",
+                    "value"
+                ]
+            },
+            "CorrectionChanges": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "maxLength": 200
+                    },
+                    "name_local": {
+                        "type": "string",
+                        "maxLength": 200
+                    },
+                    "sex": {
+                        "$ref": "#/components/schemas/SexEnum"
+                    },
+                    "dob": {
+                        "type": "string",
+                        "format": "date",
+                        "nullable": true
+                    },
+                    "dob_is_estimated": {
+                        "type": "boolean"
+                    },
+                    "category": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "address": {
+                        "$ref": "#/components/schemas/PatientAddressInput"
+                    },
+                    "contact": {
+                        "$ref": "#/components/schemas/ContactCorrection"
+                    },
+                    "identifier": {
+                        "$ref": "#/components/schemas/IdentifierCorrection"
+                    }
+                }
+            },
+            "CorrectionHistoryEntry": {
+                "type": "object",
+                "properties": {
+                    "version": {
+                        "type": "integer"
+                    },
+                    "fields": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "changes": {},
+                    "reason": {
+                        "type": "string"
+                    },
+                    "actor": {
+                        "type": "string"
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "outcome": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "actor",
+                    "changes",
+                    "created_at",
+                    "fields",
+                    "outcome",
+                    "reason",
+                    "version"
+                ]
+            },
+            "CorrectionInput": {
+                "type": "object",
+                "properties": {
+                    "changes": {
+                        "$ref": "#/components/schemas/CorrectionChanges"
+                    },
+                    "reason": {
+                        "type": "string",
+                        "maxLength": 500,
+                        "minLength": 8
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "nullable": true,
+                        "maxLength": 128
+                    },
+                    "password": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "nullable": true,
+                        "maxLength": 256
+                    }
+                },
+                "required": [
+                    "changes",
+                    "reason"
+                ]
+            },
+            "CorrectionPreview": {
+                "type": "object",
+                "properties": {
+                    "patient_uhid": {
+                        "type": "string"
+                    },
+                    "values": {},
+                    "dependencies": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "blockers": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "blockers",
+                    "confirmation",
+                    "dependencies",
+                    "patient_uhid",
+                    "values"
                 ]
             },
             "CouncilEnum": {
@@ -3615,6 +5892,9 @@
                     "name": {
                         "type": "string",
                         "maxLength": 200
+                    },
+                    "is_active": {
+                        "type": "boolean"
                     }
                 },
                 "required": [
@@ -3679,6 +5959,73 @@
                 },
                 "required": [
                     "email_confirmed"
+                ]
+            },
+            "EventPage": {
+                "type": "object",
+                "properties": {
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/EventRow"
+                        }
+                    },
+                    "next": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "previous": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "next",
+                    "previous",
+                    "results"
+                ]
+            },
+            "EventRow": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "facility": {
+                        "type": "string"
+                    },
+                    "actor": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "action": {
+                        "type": "string"
+                    },
+                    "resource_type": {
+                        "type": "string"
+                    },
+                    "target_reference": {
+                        "type": "string"
+                    },
+                    "result": {
+                        "$ref": "#/components/schemas/ResultEnum"
+                    },
+                    "metadata": {},
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "action",
+                    "actor",
+                    "created_at",
+                    "facility",
+                    "id",
+                    "metadata",
+                    "resource_type",
+                    "result",
+                    "target_reference"
                 ]
             },
             "Facility": {
@@ -3760,6 +6107,273 @@
                     "status"
                 ]
             },
+            "HistoricalLookupOutput": {
+                "type": "object",
+                "properties": {
+                    "source_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "source": {
+                        "type": "string"
+                    },
+                    "canonical_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "canonical": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "canonical",
+                    "canonical_id",
+                    "source",
+                    "source_id",
+                    "status"
+                ]
+            },
+            "HistoryList": {
+                "type": "object",
+                "properties": {
+                    "merges": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/HistoryOutput"
+                        }
+                    }
+                },
+                "required": [
+                    "merges"
+                ]
+            },
+            "HistoryOutput": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "source_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "source": {
+                        "type": "string"
+                    },
+                    "canonical_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "canonical": {
+                        "type": "string"
+                    },
+                    "requester": {
+                        "type": "string"
+                    },
+                    "approver": {
+                        "type": "string"
+                    },
+                    "merged_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "reason": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "approver",
+                    "canonical",
+                    "canonical_id",
+                    "id",
+                    "merged_at",
+                    "reason",
+                    "requester",
+                    "source",
+                    "source_id"
+                ]
+            },
+            "HistoryPage": {
+                "type": "object",
+                "properties": {
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/HistoryRow"
+                        }
+                    },
+                    "next": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "previous": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "next",
+                    "previous",
+                    "results"
+                ]
+            },
+            "HistoryRow": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "changed_by": {
+                        "type": "string"
+                    },
+                    "scope": {
+                        "type": "string"
+                    },
+                    "added": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "removed": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "changed_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "added",
+                    "changed_at",
+                    "changed_by",
+                    "id",
+                    "removed",
+                    "role",
+                    "scope"
+                ]
+            },
+            "IdentifierCorrection": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/PatientIdentifierKind"
+                    },
+                    "issuer": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 50
+                    },
+                    "value": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 200
+                    }
+                },
+                "required": [
+                    "kind",
+                    "value"
+                ]
+            },
+            "LifecycleActionsEnum": {
+                "enum": [
+                    "suspend",
+                    "reactivate",
+                    "depart"
+                ],
+                "type": "string",
+                "description": "* `suspend` - suspend\n* `reactivate` - reactivate\n* `depart` - depart"
+            },
+            "LifecycleInput": {
+                "type": "object",
+                "properties": {
+                    "confirmation": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 128
+                    },
+                    "reason": {
+                        "$ref": "#/components/schemas/LifecycleReason"
+                    },
+                    "confirmed": {
+                        "type": "boolean"
+                    },
+                    "password": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 256
+                    }
+                },
+                "required": [
+                    "confirmation",
+                    "confirmed",
+                    "reason"
+                ]
+            },
+            "LifecyclePreview": {
+                "type": "object",
+                "properties": {
+                    "dependencies": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "blockers": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "blockers",
+                    "confirmation",
+                    "dependencies"
+                ]
+            },
+            "LifecycleReason": {
+                "enum": [
+                    "operational_change",
+                    "security_concern",
+                    "employment_change",
+                    "administrative_correction"
+                ],
+                "type": "string",
+                "description": "* `operational_change` - operational_change\n* `security_concern` - security_concern\n* `employment_change` - employment_change\n* `administrative_correction` - administrative_correction"
+            },
+            "LifecycleResult": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "state": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "state"
+                ]
+            },
             "LinkInput": {
                 "type": "object",
                 "properties": {
@@ -3813,6 +6427,84 @@
                     "name_local"
                 ]
             },
+            "ManagedSlot": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "schedule_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "practitioner_name": {
+                        "type": "string"
+                    },
+                    "start_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "end_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "is_blocked": {
+                        "type": "boolean",
+                        "description": "Doctor on leave or session cancelled"
+                    },
+                    "available": {
+                        "type": "boolean",
+                        "readOnly": true
+                    },
+                    "lifecycle_actions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "available",
+                    "end_at",
+                    "id",
+                    "lifecycle_actions",
+                    "practitioner_name",
+                    "schedule_id",
+                    "start_at"
+                ]
+            },
+            "ManagedSlotPage": {
+                "type": "object",
+                "properties": {
+                    "count": {
+                        "type": "integer"
+                    },
+                    "next": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    },
+                    "previous": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    },
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ManagedSlot"
+                        }
+                    }
+                },
+                "required": [
+                    "count",
+                    "next",
+                    "previous",
+                    "results"
+                ]
+            },
             "Me": {
                 "type": "object",
                 "properties": {
@@ -3862,6 +6554,12 @@
                             "type": "string"
                         }
                     },
+                    "facility_permissions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
                     "modules": {
                         "type": "array",
                         "items": {
@@ -3873,6 +6571,7 @@
                     "administration",
                     "email",
                     "facility",
+                    "facility_permissions",
                     "id",
                     "is_staff",
                     "is_superuser",
@@ -4034,40 +6733,52 @@
                     "refresh"
                 ]
             },
-            "PatchedAccountStatus": {
+            "PatchedConfirmedAccountStatus": {
                 "type": "object",
                 "properties": {
+                    "confirmation": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 128
+                    },
+                    "reason": {
+                        "$ref": "#/components/schemas/LifecycleReason"
+                    },
+                    "confirmed": {
+                        "type": "boolean"
+                    },
+                    "password": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 256
+                    },
                     "is_active": {
                         "type": "boolean"
                     }
                 }
             },
-            "PatchedPatientUpdate": {
+            "PatchedCorrectionInput": {
                 "type": "object",
-                "description": "Fields staff may correct. UHID, status, restriction and identifiers are immutable here.",
                 "properties": {
-                    "name": {
+                    "changes": {
+                        "$ref": "#/components/schemas/CorrectionChanges"
+                    },
+                    "reason": {
                         "type": "string",
-                        "maxLength": 200
+                        "maxLength": 500,
+                        "minLength": 8
                     },
-                    "name_local": {
+                    "confirmation": {
                         "type": "string",
-                        "maxLength": 200
+                        "writeOnly": true,
+                        "nullable": true,
+                        "maxLength": 128
                     },
-                    "sex": {
-                        "$ref": "#/components/schemas/SexEnum"
-                    },
-                    "dob": {
+                    "password": {
                         "type": "string",
-                        "format": "date",
-                        "nullable": true
-                    },
-                    "dob_is_estimated": {
-                        "type": "boolean"
-                    },
-                    "category": {
-                        "type": "integer",
-                        "nullable": true
+                        "writeOnly": true,
+                        "nullable": true,
+                        "maxLength": 256
                     }
                 }
             },
@@ -4108,6 +6819,394 @@
                         "type": "boolean"
                     }
                 }
+            },
+            "PatientAccessCreateInput": {
+                "type": "object",
+                "properties": {
+                    "patient": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "department": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "purpose": {
+                        "$ref": "#/components/schemas/PatientAccessPurpose"
+                    },
+                    "expires_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 128
+                    },
+                    "password": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 256
+                    },
+                    "confirmed": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "confirmation",
+                    "confirmed",
+                    "department",
+                    "expires_at",
+                    "password",
+                    "patient",
+                    "purpose"
+                ]
+            },
+            "PatientAccessDecideInput": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "$ref": "#/components/schemas/ActionEnum"
+                    },
+                    "reason": {
+                        "$ref": "#/components/schemas/PatientAccessDecisionReason"
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 128
+                    },
+                    "password": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 256
+                    },
+                    "confirmed": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "action",
+                    "confirmation",
+                    "confirmed",
+                    "password",
+                    "reason"
+                ]
+            },
+            "PatientAccessDecisionInput": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "$ref": "#/components/schemas/ActionEnum"
+                    },
+                    "reason": {
+                        "$ref": "#/components/schemas/PatientAccessDecisionReason"
+                    }
+                },
+                "required": [
+                    "action",
+                    "reason"
+                ]
+            },
+            "PatientAccessDecisionReason": {
+                "enum": [
+                    "appropriate_access",
+                    "insufficient_basis",
+                    "incorrect_department",
+                    "security_concern"
+                ],
+                "type": "string",
+                "description": "* `appropriate_access` - appropriate_access\n* `insufficient_basis` - insufficient_basis\n* `incorrect_department` - incorrect_department\n* `security_concern` - security_concern"
+            },
+            "PatientAccessGrantPage": {
+                "type": "object",
+                "properties": {
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PatientAccessGrantRecord"
+                        }
+                    },
+                    "count": {
+                        "type": "integer"
+                    },
+                    "next": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    },
+                    "previous": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "count",
+                    "next",
+                    "previous",
+                    "results"
+                ]
+            },
+            "PatientAccessGrantRecord": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "patient_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "department_id": {
+                        "type": "integer"
+                    },
+                    "purpose": {
+                        "type": "string"
+                    },
+                    "issued_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "expires_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "closure": {
+                        "type": "string"
+                    },
+                    "closed_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "issued_by_id": {
+                        "type": "integer"
+                    },
+                    "closed_by_id": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "closure_reason": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "closed_at",
+                    "closed_by_id",
+                    "closure",
+                    "closure_reason",
+                    "department_id",
+                    "expires_at",
+                    "id",
+                    "issued_at",
+                    "issued_by_id",
+                    "patient_id",
+                    "purpose"
+                ]
+            },
+            "PatientAccessPreview": {
+                "type": "object",
+                "properties": {
+                    "dependencies": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "blockers": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "blockers",
+                    "confirmation",
+                    "dependencies"
+                ]
+            },
+            "PatientAccessPurpose": {
+                "enum": [
+                    "care_coordination",
+                    "registration_referral",
+                    "continuing_care"
+                ],
+                "type": "string",
+                "description": "* `care_coordination` - Care Coordination\n* `registration_referral` - Registration Referral\n* `continuing_care` - Continuing Care"
+            },
+            "PatientAccessRequestInput": {
+                "type": "object",
+                "properties": {
+                    "patient": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "department": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "purpose": {
+                        "$ref": "#/components/schemas/PatientAccessPurpose"
+                    },
+                    "expires_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "department",
+                    "expires_at",
+                    "patient",
+                    "purpose"
+                ]
+            },
+            "PatientAccessRequestPage": {
+                "type": "object",
+                "properties": {
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PatientAccessRequestRecord"
+                        }
+                    },
+                    "count": {
+                        "type": "integer"
+                    },
+                    "next": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    },
+                    "previous": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "count",
+                    "next",
+                    "previous",
+                    "results"
+                ]
+            },
+            "PatientAccessRequestRecord": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "patient_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "department_id": {
+                        "type": "integer"
+                    },
+                    "purpose": {
+                        "type": "string"
+                    },
+                    "requested_expires_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "expires_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "requester_id": {
+                        "type": "integer"
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "decided_by_id": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "decided_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "decision_reason": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "created_at",
+                    "decided_at",
+                    "decided_by_id",
+                    "decision_reason",
+                    "department_id",
+                    "expires_at",
+                    "id",
+                    "patient_id",
+                    "purpose",
+                    "requested_expires_at",
+                    "requester_id",
+                    "status"
+                ]
+            },
+            "PatientAccessRevokeApply": {
+                "type": "object",
+                "properties": {
+                    "reason": {
+                        "$ref": "#/components/schemas/PatientAccessRevokeReason"
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 128
+                    },
+                    "password": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 256
+                    },
+                    "confirmed": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "confirmation",
+                    "confirmed",
+                    "password",
+                    "reason"
+                ]
+            },
+            "PatientAccessRevokeInput": {
+                "type": "object",
+                "properties": {
+                    "reason": {
+                        "$ref": "#/components/schemas/PatientAccessRevokeReason"
+                    }
+                },
+                "required": [
+                    "reason"
+                ]
+            },
+            "PatientAccessRevokeReason": {
+                "enum": [
+                    "care_complete",
+                    "incorrect_access",
+                    "security_concern",
+                    "department_change"
+                ],
+                "type": "string",
+                "description": "* `care_complete` - care_complete\n* `incorrect_access` - incorrect_access\n* `security_concern` - security_concern\n* `department_change` - department_change"
             },
             "PatientAddressInput": {
                 "type": "object",
@@ -4205,6 +7304,10 @@
             "PatientContactOutput": {
                 "type": "object",
                 "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
                     "kind": {
                         "$ref": "#/components/schemas/PatientContactKind"
                     },
@@ -4220,9 +7323,13 @@
                     },
                     "is_verified": {
                         "type": "boolean"
+                    },
+                    "is_current": {
+                        "type": "boolean"
                     }
                 },
                 "required": [
+                    "id",
                     "kind",
                     "value"
                 ]
@@ -4355,6 +7462,10 @@
             "PatientIdentifierOutput": {
                 "type": "object",
                 "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
                     "kind": {
                         "$ref": "#/components/schemas/PatientIdentifierKind"
                     },
@@ -4372,6 +7483,7 @@
                     }
                 },
                 "required": [
+                    "id",
                     "kind",
                     "value_last4"
                 ]
@@ -4731,6 +7843,49 @@
                     "refresh"
                 ]
             },
+            "PendingList": {
+                "type": "object",
+                "properties": {
+                    "requests": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PendingOutput"
+                        }
+                    }
+                },
+                "required": [
+                    "requests"
+                ]
+            },
+            "PendingOutput": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "source": {
+                        "type": "string"
+                    },
+                    "canonical": {
+                        "type": "string"
+                    },
+                    "requester": {
+                        "type": "string"
+                    },
+                    "expires_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "canonical",
+                    "expires_at",
+                    "id",
+                    "requester",
+                    "source"
+                ]
+            },
             "PermissionSet": {
                 "type": "object",
                 "properties": {
@@ -4744,6 +7899,42 @@
                 },
                 "required": [
                     "permissions"
+                ]
+            },
+            "PersonOutput": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "uhid": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "dob": {
+                        "type": "string",
+                        "format": "date",
+                        "nullable": true
+                    },
+                    "sex": {
+                        "type": "string"
+                    },
+                    "contacts": {
+                        "type": "array",
+                        "items": {}
+                    },
+                    "identifiers": {
+                        "type": "array",
+                        "items": {}
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "uhid"
                 ]
             },
             "PortalAppointment": {
@@ -5152,24 +8343,109 @@
                     "registration_no"
                 ]
             },
-            "PurposeEnum": {
-                "enum": [
-                    "register",
-                    "link",
-                    "login"
-                ],
-                "type": "string",
-                "description": "* `register` - Register\n* `link` - Link\n* `login` - Login"
+            "Preview": {
+                "type": "object",
+                "properties": {
+                    "dependencies": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "blockers": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "blockers",
+                    "confirmation",
+                    "dependencies"
+                ]
             },
-            "ReasonEnum": {
-                "enum": [
-                    "legacy_account",
-                    "email_only",
-                    "unverified_contact",
-                    "identity_review"
-                ],
-                "type": "string",
-                "description": "* `legacy_account` - legacy_account\n* `email_only` - email_only\n* `unverified_contact` - unverified_contact\n* `identity_review` - identity_review"
+            "PreviewOutput": {
+                "type": "object",
+                "properties": {
+                    "source": {
+                        "$ref": "#/components/schemas/PersonOutput"
+                    },
+                    "canonical": {
+                        "$ref": "#/components/schemas/PersonOutput"
+                    },
+                    "counts": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "integer"
+                        }
+                    },
+                    "dependencies_by_patient": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    },
+                    "warnings": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "dependencies": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "blockers": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "request_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "requester": {
+                        "type": "string"
+                    },
+                    "reason": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "blockers",
+                    "canonical",
+                    "confirmation",
+                    "counts",
+                    "dependencies",
+                    "dependencies_by_patient",
+                    "source",
+                    "warnings"
+                ]
+            },
+            "RecordInput": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "$ref": "#/components/schemas/PatientConsentKind"
+                    },
+                    "attested": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "attested",
+                    "kind"
+                ]
             },
             "RecoveryInput": {
                 "type": "object",
@@ -5179,7 +8455,7 @@
                         "maxLength": 30
                     },
                     "reason": {
-                        "$ref": "#/components/schemas/ReasonEnum"
+                        "$ref": "#/components/schemas/RecoveryInputReasonEnum"
                     },
                     "in_person_verified": {
                         "type": "boolean"
@@ -5190,6 +8466,16 @@
                     "phone",
                     "reason"
                 ]
+            },
+            "RecoveryInputReasonEnum": {
+                "enum": [
+                    "legacy_account",
+                    "email_only",
+                    "unverified_contact",
+                    "identity_review"
+                ],
+                "type": "string",
+                "description": "* `legacy_account` - legacy_account\n* `email_only` - email_only\n* `unverified_contact` - unverified_contact\n* `identity_review` - identity_review"
             },
             "RecoveryOutput": {
                 "type": "object",
@@ -5283,6 +8569,41 @@
                     "provinces"
                 ]
             },
+            "RequestInput": {
+                "type": "object",
+                "properties": {
+                    "canonical_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "reason": {
+                        "type": "string",
+                        "maxLength": 500,
+                        "minLength": 8
+                    }
+                },
+                "required": [
+                    "canonical_id",
+                    "reason"
+                ]
+            },
+            "RequestedOutput": {
+                "type": "object",
+                "properties": {
+                    "request_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "expires_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "expires_at",
+                    "request_id"
+                ]
+            },
             "Reschedule": {
                 "type": "object",
                 "description": "The new slot to move the appointment to.",
@@ -5295,6 +8616,29 @@
                 "required": [
                     "slot_id"
                 ]
+            },
+            "Result": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "state"
+                ]
+            },
+            "ResultEnum": {
+                "enum": [
+                    "success",
+                    "failure"
+                ],
+                "type": "string",
+                "description": "* `success` - Success\n* `failure` - Failure"
             },
             "RoleChange": {
                 "type": "object",
@@ -5418,6 +8762,98 @@
                     "role",
                     "valid_from",
                     "valid_to"
+                ]
+            },
+            "ScheduleLifecycleInput": {
+                "type": "object",
+                "properties": {
+                    "confirmation": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 128
+                    },
+                    "reason": {
+                        "$ref": "#/components/schemas/ScheduleLifecycleInputReasonEnum"
+                    },
+                    "confirmed": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "confirmation",
+                    "confirmed",
+                    "reason"
+                ]
+            },
+            "ScheduleLifecycleInputReasonEnum": {
+                "enum": [
+                    "operational_change",
+                    "security_concern",
+                    "administrative_correction",
+                    "availability_change"
+                ],
+                "type": "string",
+                "description": "* `operational_change` - operational_change\n* `security_concern` - security_concern\n* `administrative_correction` - administrative_correction\n* `availability_change` - availability_change"
+            },
+            "ScheduleLifecyclePreview": {
+                "type": "object",
+                "properties": {
+                    "resource_id": {
+                        "type": "integer"
+                    },
+                    "practitioner": {
+                        "type": "string"
+                    },
+                    "department": {
+                        "type": "string"
+                    },
+                    "current_state": {
+                        "type": "string"
+                    },
+                    "proposed_state": {
+                        "type": "string"
+                    },
+                    "dependencies": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "blockers": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "blockers",
+                    "confirmation",
+                    "current_state",
+                    "department",
+                    "dependencies",
+                    "practitioner",
+                    "proposed_state",
+                    "resource_id"
+                ]
+            },
+            "ScheduleLifecycleResult": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "state": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "state"
                 ]
             },
             "ScheduleSetup": {
@@ -5734,6 +9170,12 @@
                         "type": "string",
                         "nullable": true
                     },
+                    "lifecycle_actions": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/LifecycleActionsEnum"
+                        }
+                    },
                     "roles": {
                         "type": "array",
                         "items": {
@@ -5753,6 +9195,7 @@
                     "email",
                     "full_name",
                     "is_active",
+                    "lifecycle_actions",
                     "must_change_password",
                     "phone",
                     "resend_available_at",
@@ -5948,6 +9391,36 @@
                     "staff_code"
                 ]
             },
+            "SubmitInput": {
+                "type": "object",
+                "properties": {
+                    "canonical_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "reason": {
+                        "type": "string",
+                        "maxLength": 500,
+                        "minLength": 8
+                    },
+                    "confirmation": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 128
+                    },
+                    "password": {
+                        "type": "string",
+                        "writeOnly": true,
+                        "maxLength": 256
+                    }
+                },
+                "required": [
+                    "canonical_id",
+                    "confirmation",
+                    "password",
+                    "reason"
+                ]
+            },
             "VerifyInput": {
                 "type": "object",
                 "properties": {
@@ -5956,7 +9429,7 @@
                         "format": "uuid"
                     },
                     "purpose": {
-                        "$ref": "#/components/schemas/PurposeEnum"
+                        "$ref": "#/components/schemas/VerifyInputPurposeEnum"
                     },
                     "code": {
                         "type": "string",
@@ -5969,6 +9442,15 @@
                     "code",
                     "purpose"
                 ]
+            },
+            "VerifyInputPurposeEnum": {
+                "enum": [
+                    "register",
+                    "link",
+                    "login"
+                ],
+                "type": "string",
+                "description": "* `register` - Register\n* `link` - Link\n* `login` - Login"
             }
         },
         "securitySchemes": {

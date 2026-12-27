@@ -89,3 +89,15 @@ Patient directory and profile views revalidate access and clear data on denial.
 The shared confirmation dialog clears passwords on expiry or stale review and
 requires a new preview. Backend authorization and expiry remain authoritative.
 See [B3N6 acceptance](phase-b3n6-frontend-acceptance.md).
+
+
+## B3N9 RBAC workspace
+
+The sidebar opens /administration/rbac. Internal tabs link to
+/administration/rbac/history and /administration/rbac/security-events.
+History is available to system superusers with admin.read. Events require
+facility-wide admin.read in the selected facility. The editor does not load
+audit rows. The audit pages use debounced filters, cursor navigation and
+Nepal time. Changing authorization scope remounts the table and discards
+obsolete responses. Filter values and event payloads are kept in component
+state. Facility selection uses the existing workspace control.

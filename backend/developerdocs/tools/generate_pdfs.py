@@ -19,8 +19,8 @@ from reportlab.platypus.tableofcontents import TableOfContents
 from reportlab.graphics.shapes import Drawing, Rect, String, Line
 
 DOCS = Path(__file__).resolve().parents[1]
-VERSION = "B3N8 | 1.0"
-DATE = "23 December 2026"
+VERSION = "B3N9 | 1.0"
+DATE = "24 December 2026"
 BLUE = colors.HexColor("#173b62")
 TEAL = colors.HexColor("#087e86")
 INK = colors.HexColor("#23374b")

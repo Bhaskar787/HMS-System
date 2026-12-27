@@ -66,6 +66,12 @@ export function SystemSuperuserRoute() {
   return user?.is_superuser ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
 }
 
+export function FacilityAuditRoute() {
+  const { user } = useAuth();
+  return user?.facility && user.facility_permissions?.includes("admin.read")
+    ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
+}
+
 export function PublicOnlyRoute() {
   const { user, status } = useAuth();
   const location = useLocation();

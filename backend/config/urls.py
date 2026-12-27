@@ -5,6 +5,7 @@ from apps.identity.token_views import SessionLogoutView, SessionRefreshView
 
 from apps.core.views import health_check
 from apps.identity.rbac_views import check_permission, list_modules, role_matrix, toggle_module
+from apps.identity.audit_workspace import permission_history, security_events
 from apps.identity.role_admin_views import (
     create_role_assignment,
     list_departments,
@@ -61,6 +62,8 @@ urlpatterns = [
     path("api/v1/permissions/", list_permission_codes, name="permission-codes-list"),
     path("api/v1/role-permission-changes/", list_role_permission_changes, name="role-permission-change-list"),
     path("api/v1/security-events/", list_security_events, name="security-event-list"),
+    path("api/v1/rbac/workspace/history/", permission_history, name="rbac-workspace-history"),
+    path("api/v1/rbac/workspace/security-events/", security_events, name="rbac-workspace-events"),
     path("api/v1/roles/<str:role_name>/permissions/", set_role_permissions, name="role-permissions-set"),
     path("api/v1/patient-access/departments/", access_views.access_departments),
     path("api/v1/patient-access/requests/", access_views.access_requests),

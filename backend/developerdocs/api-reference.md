@@ -169,3 +169,26 @@ An empty successful list is distinct from a denial or service failure. Refresh
 the session after a role assignment. Role creation uses
 `POST /api/v1/role-assignments/create/` with staff code, role, optional
 department and validity dates. It requires an existing active staff profile.
+
+
+## B3N9 RBAC workspace API
+
+GET /api/v1/rbac/workspace/history/ returns global role changes for system
+administrators with admin.read. GET /api/v1/rbac/workspace/security-events/
+returns events for the authorized facility with facility-wide admin.read.
+Use X-Facility-Code for facility context. Both return results, next and
+previous. Pass the opaque cursor with the same filters and scope to navigate.
+Cursors expire after one hour and bind to the user, scope and filters.
+New events after the first page are excluded from that traversal.
+
+Both accept page_size (25, 50, 100), sort (newest, oldest), actor (exact
+username), module and date_from/date_to (Nepal calendar dates). A single date
+bound implies a 366 day window. A pair may span at most 366 days.
+History also accepts role, permission and change_type (added, removed, both).
+History searches by permission, module or change type default to the last
+366 days when no dates are supplied. Specify dates to search earlier history.
+Events also accept action, resource_type and result (success, failure).
+Unsupported, repeated or invalid parameters return HTTP 400. The existing
+role-permission-changes and security-events endpoints retain their response
+shapes. The legacy event endpoint now blanks resource IDs outside its
+allowlist of administrative resource types.

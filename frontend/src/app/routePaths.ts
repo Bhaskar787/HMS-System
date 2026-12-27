@@ -6,6 +6,8 @@ export const routes = {
   home: "/",
   modules: "/administration/modules",
   matrix: "/administration/rbac",
+  permissionHistory: "/administration/rbac/history",
+  securityEvents: "/administration/rbac/security-events",
   staff: "/administration/assignments",
   staffCreate: "/administration/assignments/new",
   staffProfile: "/administration/assignments/:staffCode",

@@ -46,6 +46,7 @@ export default function AuthenticatedLayout() {
 
   const pageNames: Record<string, string> = {
     [routes.home]: "Overview", [routes.modules]: "Feature modules", [routes.matrix]: "Roles & permissions",
+    [routes.permissionHistory]: "Permission history", [routes.securityEvents]: "Security events",
     [routes.staff]: "Staff directory", [routes.access]: "My access", [routes.patientRegister]: "Patient registration",
     [routes.patientDirectory]: "Patients", [routes.patientAccess]: "Department access",
     [routes.patientSearch]: "Patient search",
