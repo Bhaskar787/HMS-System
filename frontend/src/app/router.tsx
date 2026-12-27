@@ -20,6 +20,11 @@ const PatientProfilePage = lazy(() => import("../features/patients/pages/Patient
 const PatientDirectoryPage = lazy(() => import("../features/patients/pages/PatientDirectoryPage"));
 const PatientDuplicatesPage = lazy(() => import("../features/patients/PatientDuplicatesPage"));
 const AppointmentManagementPage = lazy(() => import("../features/scheduling/AppointmentManagementPage"));
+const WalkInDeskPage = lazy(() => import("../features/queue/WalkInDeskPage"));
+const DoctorQueuePage = lazy(() => import("../features/queue/DoctorQueuePage"));
+const PublicBoardPage = lazy(() => import("../features/queue/PublicBoardPage"));
+const PublicTicketPage = lazy(() => import("../features/queue/PublicTicketPage"));
+const BoardsAdminPage = lazy(() => import("../features/queue/BoardsAdminPage"));
 const FacilityManagementPage = lazy(() => import("../features/administration/pages/FacilityManagementPage"));
 const PortalGuard = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalGuard })));
 const PortalHomePage = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalHomePage })));
@@ -47,6 +52,9 @@ export const router = createBrowserRouter([
   ] },
   { path: routes.setupPassword, element: <PasswordSetupPage /> },
   { path: routes.legacySetupPassword, element: <PasswordSetupPage /> },
+  // Public walk-in pages: no login (the secret code in the link is the key).
+  { path: routes.boardScreen, element: <PublicBoardPage /> },
+  { path: routes.ticketStatus, element: <PublicTicketPage /> },
   { element: <PublicOnlyRoute />, children: [{ path: routes.login, element: <LoginRoute /> }] },
   { element: <AuthenticatedRoute />, children: [{ element: <AuthenticatedLayout />, children: [
     { index: true, element: <Suspense fallback={<main className="dashboard-route-loading" role="status">Loading your hospital workspace…</main>}><DashboardPage /></Suspense> },
@@ -78,6 +86,11 @@ export const router = createBrowserRouter([
     ] },
     { element: <ModuleRoute module="appointments" />, children: [{ element: <PermissionRoute permission="appointments.read" />, children: [{ path: routes.appointments, element: <AppointmentManagementPage /> }, { element: <PermissionRoute permission="appointments.write" />, children: [{ path: routes.appointmentBook, element: <AppointmentManagementPage mode="book" /> }] }] }] },
     { element: <OwnClinicSessionsRoute />, children: [{ path: routes.myClinicSessions, element: <MyClinicSessionsPage /> }] },
+    { element: <ModuleRoute module="queue" />, children: [
+      { element: <PermissionRoute permission="queue.read" />, children: [{ path: routes.walkIn, element: <WalkInDeskPage /> }] },
+      { element: <PermissionRoute permission="emr.write" />, children: [{ path: routes.myQueue, element: <DoctorQueuePage /> }] },
+      { element: <PermissionRoute permission="admin.write" />, children: [{ path: routes.boards, element: <BoardsAdminPage /> }] },
+    ] },
     { element: <OwnPractitionerSetupRoute />, children: [
       { path: routes.myClinicalSetup, element: <DoctorSetupPage scope="self" /> },
       { path: routes.myClinicalSetupWorkflow, element: <DoctorSetupPage scope="self" /> },

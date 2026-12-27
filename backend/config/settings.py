@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "apps.patients",
     "apps.scheduling",
     "apps.portal",
+    "apps.queue",
 ]
 
 MIDDLEWARE = [
@@ -126,6 +127,8 @@ REST_FRAMEWORK = {
         "portal_booking": env("PORTAL_BOOKING_RATE", default="10/min"),
         "portal_cancel": env("PORTAL_CANCEL_RATE", default="20/min"),
         "portal_auth": "20/min",       # patient register / link / login, per IP
+        "queue_board": "120/min",      # public waiting-hall board page, per IP
+        "queue_ticket": "60/min",      # public ticket status page (QR on the slip), per IP
     },
 }
 
@@ -224,3 +227,6 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = True
 EMAIL_USE_SSL = False
+
+# Walk-in tickets (apps.queue): fee paid at the counter until Billing exists.
+WALK_IN_FEE_NPR = env("WALK_IN_FEE_NPR", default="505.00")

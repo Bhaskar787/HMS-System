@@ -71,6 +71,8 @@ export type ClinicalSchedule = {
   valid_from: string; valid_to: string | null; is_active: boolean; upcoming_slot_count: number;
   next_slot_date: string | null; next_slot_time: string | null;
   lifecycle_actions?: ("deactivate" | "restore")[];
+  session_type: "appointment" | "walk_in"; room: string;
+  walk_in_cutoff_minutes: number | null; walk_in_capacity: number | null;
 };
 
 export const fetchModules = () => api<ModuleFlag[]>("/api/v1/modules/");
@@ -83,7 +85,7 @@ export const fetchDoctorSetup = (scope: "facility" | "self" = "facility") => api
 export const registerPractitioner = (data: { staff_code?: string; council: string; registration_no: string; specialty: string; valid_until?: string | null }, scope: "facility" | "self" = "facility") => api<DoctorSetup>(`/api/v1/clinical-setup/practitioners/${setupScopeQuery(scope)}`, { method: "POST", body: JSON.stringify(data) });
 export const fetchClinicalSchedules = (scope: "facility" | "self" = "facility") => api<ClinicalSchedule[]>(`/api/v1/clinical-setup/schedules/${setupScopeQuery(scope)}`);
 export const fetchMyClinicalSessions = () => api<ClinicalSchedule[]>("/api/v1/clinical-setup/my-sessions/");
-export const createClinicalSchedule = (data: { staff_code?: string; department_code?: string; weekday: number; start_time: string; end_time: string; slot_minutes: number; valid_from: string; valid_to?: string | null }, scope: "facility" | "self" = "facility") => api<ClinicalSchedule & { slots_created: number; already_existed: boolean }>(`/api/v1/clinical-setup/schedules/${setupScopeQuery(scope)}`, { method: "POST", body: JSON.stringify(data) });
+export const createClinicalSchedule = (data: { staff_code?: string; department_code?: string; weekday: number; start_time: string; end_time: string; slot_minutes: number; valid_from: string; valid_to?: string | null; session_type?: "appointment" | "walk_in"; room?: string; walk_in_cutoff_minutes?: number }, scope: "facility" | "self" = "facility") => api<ClinicalSchedule & { slots_created: number; already_existed: boolean }>(`/api/v1/clinical-setup/schedules/${setupScopeQuery(scope)}`, { method: "POST", body: JSON.stringify(data) });
 export const fetchAssignments = () => api<RoleAssignment[]>("/api/v1/role-assignments/");
 export const fetchRoles = () => api<RoleName[]>("/api/v1/roles/");
 export const fetchPermissionCodes = () => api<string[]>("/api/v1/permissions/");
