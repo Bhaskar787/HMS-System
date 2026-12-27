@@ -2,12 +2,15 @@
 all booking rules live in services.py."""
 
 import uuid
+from functools import cached_property
 
 from django.db.models import Count, Q
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -19,12 +22,16 @@ from apps.identity.access import department_for_request, facility_for_request
 from apps.identity.selectors import active_role_assignments
 
 from . import services
+from .scope import staff_scope
+from .selectors import bookable_doctors
 from .models import Appointment
 from .serializers import (
     AppointmentSerializer,
+    AppointmentFilterSerializer,
     BookSerializer,
     CancelSerializer,
     FreeSlotQuerySerializer,
+    FreeSlotRangeQuerySerializer,
     RescheduleSerializer,
     PractitionerChoiceSerializer,
     SchedulingDepartmentSerializer,
@@ -64,26 +71,38 @@ class FreeSlotsView(APIView):
         return Response(SlotSerializer(slots, many=True).data)
 
 
+class FreeSlotRangeView(APIView):
+    permission_classes = CAN_READ
+
+    @extend_schema(parameters=[FreeSlotRangeQuerySerializer], responses=SlotSerializer(many=True))
+    def get(self, request):
+        query = FreeSlotRangeQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        facility = facility_for_request(request)
+        if facility is None:
+            return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
+        values = query.validated_data
+        slots = services.free_slots_range(values["practitioner_id"], values["date_from"], values["days"], facility.pk)
+        department = department_for_request(request)
+        if department is not None:
+            slots = slots.filter(department=department)
+        return Response(SlotSerializer(slots.select_related("practitioner__staff", "department"), many=True).data)
+
+
 class SchedulingDepartmentsView(APIView):
     """Departments that have schedulable practitioners at this facility."""
     permission_classes = CAN_READ
 
+    @extend_schema(responses=SchedulingDepartmentSerializer(many=True))
     def get(self, request):
         facility = facility_for_request(request)
         if facility is None:
             return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
         scoped_department = department_for_request(request)
-        active_registration = Q(staff__practitioner__valid_until__isnull=True) | Q(
-            staff__practitioner__valid_until__gte=timezone.localdate()
-        )
-        schedule_validity = Q(staff__practitioner__doctor_schedules__valid_to__isnull=True) | Q(
-            staff__practitioner__doctor_schedules__valid_to__gte=timezone.localdate()
-        )
-        departments = Department.objects.filter(
-            facility=facility, is_active=True, staff__status=StaffProfile.Status.ACTIVE,
-            staff__practitioner__isnull=False, staff__practitioner__doctor_schedules__is_active=True,
-        ).filter(active_registration, schedule_validity).annotate(
-            practitioner_count=Count("staff__practitioner", distinct=True)
+        from .selectors import available_slots
+        slots = available_slots().filter(facility=facility)
+        departments = Department.objects.filter(pk__in=slots.values("department_id")).annotate(
+            practitioner_count=Count("schedule_slots__practitioner", filter=Q(schedule_slots__pk__in=slots.values("pk")), distinct=True)
         ).order_by("name")
         if scoped_department is not None:
             departments = departments.filter(pk=scoped_department.pk)
@@ -94,24 +113,22 @@ class SchedulingPractitionersView(APIView):
     """Search active, currently registered practitioners within the selected facility."""
     permission_classes = CAN_READ
 
+    @extend_schema(responses=PractitionerChoiceSerializer(many=True), parameters=[
+        OpenApiParameter("q", OpenApiTypes.STR, description="Name or specialty search."),
+        OpenApiParameter("department_code", OpenApiTypes.STR, description="Filter by department code."),
+    ])
     def get(self, request):
         facility = facility_for_request(request)
         if facility is None:
             return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
         scoped_department = department_for_request(request)
-        practitioners = PractitionerProfile.objects.filter(
-            staff__facility=facility,
-            staff__status=StaffProfile.Status.ACTIVE,
-            doctor_schedules__facility=facility,
-            doctor_schedules__is_active=True,
-        ).filter(Q(valid_until__isnull=True) | Q(valid_until__gte=timezone.localdate())).filter(
-            Q(doctor_schedules__valid_to__isnull=True) | Q(doctor_schedules__valid_to__gte=timezone.localdate())
-        ).distinct()
+        practitioners = bookable_doctors(facility_id=facility.pk,
+            department_id=scoped_department.pk if scoped_department else None)
         department_code = request.query_params.get("department_code")
         if department_code:
-            practitioners = practitioners.filter(staff__department__code=department_code, staff__department__facility=facility)
-        if scoped_department is not None:
-            practitioners = practitioners.filter(doctor_schedules__department=scoped_department)
+            from .selectors import eligible_slots
+            practitioners = practitioners.filter(pk__in=eligible_slots().filter(
+                facility=facility, department__code=department_code).values("practitioner_id"))
         search = request.query_params.get("q", "").strip()
         if search:
             practitioners = practitioners.filter(
@@ -125,6 +142,8 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
     """List, view and book appointments, and move them through their statuses."""
 
     serializer_class = AppointmentSerializer
+    from .pagination import AppointmentPagination
+    pagination_class = AppointmentPagination
 
     def get_permissions(self):
         """Looking needs 'read'; booking and desk actions need 'write';
@@ -138,6 +157,12 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         return [rule() for rule in rules]
 
     def get_queryset(self):
+        if self.action == "list":
+            filters = AppointmentFilterSerializer(data=self.request.query_params)
+            filters.is_valid(raise_exception=True)
+            validated_filters = filters.validated_data
+        else:
+            validated_filters = {}
         qs = Appointment.objects.select_related("slot__department", "patient", "practitioner__staff")
         facility = facility_for_request(self.request)
         if facility is None:
@@ -173,24 +198,56 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
                 uuid.UUID(patient_id)        # patient ids are UUIDs now; a bad one matches nothing
             except ValueError:
                 return qs.none()
-        date = self.request.query_params.get("date")
+        date = validated_filters.get("date")
         if patient_id:
             qs = qs.filter(patient_id=patient_id)
         if date:
             qs = qs.filter(appointment_date=date)
-        practitioner_id = self.request.query_params.get("practitioner_id")
+        practitioner_id = validated_filters.get("practitioner_id")
         if practitioner_id:
             qs = qs.filter(practitioner_id=practitioner_id)
-        department_code = self.request.query_params.get("department_code")
+        department_code = validated_filters.get("department_code")
         if department_code:
             qs = qs.filter(slot__department__code=department_code, slot__department__facility=facility)
-        appointment_status = self.request.query_params.get("status")
+        appointment_status = validated_filters.get("status")
         if appointment_status:
             qs = qs.filter(status=appointment_status)
-        patient_q = self.request.query_params.get("patient_q", "").strip()
+        patient_q = validated_filters.get("patient_q", "")
         if patient_q:
             qs = qs.filter(Q(patient__name__icontains=patient_q) | Q(patient__uhid__icontains=patient_q))
-        return qs
+        return qs.order_by("-created_at", "-pk") if self.action == "list" else qs
+
+    def _audit_read(self, request, resource_id, metadata):
+        record_security_event(request=request, actor=request.user, facility=facility_for_request(request),
+            action="appointment.viewed" if self.action == "retrieve" else "appointment.listed",
+            result="success", resource_type="appointment", resource_id=resource_id, metadata=metadata)
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        department = department_for_request(request)
+        self._audit_read(request, "list", {"department_id": department.pk if department else None,
+            "page": int(request.query_params.get("page", 1)), "results": len(response.data["results"])})
+        return response
+
+    def retrieve(self, request, *args, **kwargs):
+        response = super().retrieve(request, *args, **kwargs)
+        self._audit_read(request, kwargs["pk"], {})
+        return response
+
+    @cached_property
+    def clinical_practitioner_id(self):
+        from apps.identity.access import user_has_permission
+
+        facility = facility_for_request(self.request)
+        department = department_for_request(self.request)
+        if not facility or not user_has_permission(self.request.user, "emr.write", facility=facility, department=department):
+            return None
+        if not active_role_assignments(self.request.user).filter(facility=facility, group__name="Doctor").exists():
+            return None
+        return PractitionerProfile.objects.filter(staff__user=self.request.user, staff__facility=facility, staff__status=StaffProfile.Status.ACTIVE).values_list("pk", flat=True).first()
+
+    def can_treat_appointment(self, appointment):
+        return self.clinical_practitioner_id == appointment.practitioner_id
 
     def _can_manage_facility_appointments(self, facility, department):
         from apps.identity.access import user_has_permission
@@ -199,19 +256,14 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
             self.request.user, code, facility=facility, department=department
         ) for code in ("appointments.write", "admin.write"))
 
-    def _audit_transition(self, request, appointment, action):
-        record_security_event(
-            request=request,
-            actor=request.user,
-            facility=appointment.slot.facility,
-            action=action,
-            result="success",
-            resource_type="appointment",
-            resource_id=appointment.pk,
-            metadata={"status": appointment.status},
-        )
+    def _audit_denial(self, action, resource_id=""):
+        record_security_event(request=self.request, actor=self.request.user,
+            facility=facility_for_request(self.request), action=f"appointment.{action}",
+            result="failure", resource_type="appointment", resource_id=resource_id)
 
-    @extend_schema(request=BookSerializer, responses={201: AppointmentSerializer})
+    @extend_schema(request=BookSerializer, responses={201: AppointmentSerializer},
+        parameters=[OpenApiParameter("Idempotency-Key", OpenApiTypes.STR, OpenApiParameter.HEADER,
+                                     description="Optional unique key for retrying the same booking.")])
     def create(self, request):
         """Book a slot. Online bookings are held for 10 minutes; others are booked at once."""
         data = BookSerializer(data=request.data)
@@ -220,31 +272,39 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         if facility is None:
             return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
         try:
-            appt = services.book(**data.validated_data, facility_id=facility.pk)
+            from .booking_intents import book_with_key
+            appt = book_with_key(data.validated_data, scope=staff_scope(request), key=request.headers.get("Idempotency-Key"))
+        except PermissionDenied:
+            self._audit_denial("book")
+            raise
         except services.BookingError as error:
+            self._audit_denial("book")
             return refused(error)
-        self._audit_transition(request, appt, "appointment.booked")
-        return Response(AppointmentSerializer(appt).data, status=status.HTTP_201_CREATED)
+        return Response(self.get_serializer(appt).data, status=status.HTTP_201_CREATED)
 
     def _run(self, func, *args):
-        appt = self.get_object()  # 404 if the id doesn't exist
         try:
-            appt = func(appt.id, *args)
+            appt = self.get_object()  # 404 for missing or out-of-scope records
+            scope = staff_scope(self.request, "emr.write", own_practitioner=True) if self.action in (
+                "start_consultation", "complete") else staff_scope(self.request)
+            appt = func(appt.id, *args, scope=scope)
+        except (PermissionDenied, NotFound):
+            self._audit_denial(self.action, self.kwargs.get("pk", ""))
+            raise
         except services.BookingError as error:
+            self._audit_denial(self.action, self.kwargs.get("pk", ""))
             return refused(error)
-        action_name = {"mark_no_show": "no_show", "start_consultation": "consultation_started"}.get(
-            self.action, self.action
-        )
-        self._audit_transition(self.request, appt, f"appointment.{action_name}")
-        return Response(AppointmentSerializer(appt).data)
+        return Response(self.get_serializer(appt).data)
 
     # --- desk actions (front office: appointments.write) ---
 
     @extend_schema(request=None, responses=AppointmentSerializer)
     @action(detail=True, methods=["post"])
     def confirm(self, request, pk=None):
-        """Held to booked (after online payment). 409 if the 10 minutes are over."""
-        return self._run(services.confirm)
+        """Staff cannot confirm payment-required holds without payment evidence."""
+        record_security_event(request=request, actor=request.user, facility=facility_for_request(request),
+            action="appointment.confirm", result="failure", resource_type="appointment", resource_id=pk)
+        raise PermissionDenied("Manual payment confirmation is unavailable.")
 
     @extend_schema(request=CancelSerializer, responses=AppointmentSerializer)
     @action(detail=True, methods=["post"])
@@ -265,7 +325,7 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         if facility is None:
             return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
         return self._run(
-            lambda appointment_id, slot_id: services.reschedule(appointment_id, slot_id, facility_id=facility.pk),
+            services.reschedule,
             data.validated_data["slot_id"],
         )
 
@@ -278,7 +338,7 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
     @extend_schema(request=None, responses=AppointmentSerializer)
     @action(detail=True, methods=["post"], url_path="no-show")
     def no_show(self, request, pk=None):
-        """Patient booked but didn't come. Only 30 minutes or more after the slot starts."""
+        """Mark a booked visit after the session end and configured grace period."""
         return self._run(services.mark_no_show)
 
     # --- consultation (doctor: emr.write) ---

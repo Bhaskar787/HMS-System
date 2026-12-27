@@ -21,6 +21,7 @@ from apps.queue.models import WalkInTicket
 from apps.queue.services import QueueError, issue_ticket, next_walk_in_session
 from apps.scheduling.models import DoctorSchedule, Slot
 from apps.scheduling.services import BookingError, book, generate_slots, weekday_of
+from apps.scheduling.tests_helpers import activate_doctor, admin_scope
 
 WALK_IN = DoctorSchedule.SessionType.WALK_IN
 
@@ -47,6 +48,7 @@ class QueueTestBase(TestCase):
         staff = StaffProfile.objects.create(
             staff_code=code, full_name=name, facility=facility, department=department, designation="Doctor",
         )
+        activate_doctor(staff)        # slots are only generated for an active doctor with a login and Doctor role
         return PractitionerProfile.objects.create(
             staff=staff, council=PractitionerProfile.Council.NMC, registration_no=reg_no,
         )
@@ -181,7 +183,7 @@ class IssueTicketTests(QueueTestBase):
     def test_patient_with_an_appointment_that_day_gets_no_ticket(self):
         self.session(self.today, (9, 0), (11, 0), kind=DoctorSchedule.SessionType.APPOINTMENT)
         generate_slots(self.today, self.today)
-        book(self.sita.pk, Slot.objects.order_by("start_at").first().pk)
+        book(self.sita.pk, Slot.objects.order_by("start_at").first().pk, scope=admin_scope(self.facility.pk))
         with self.assertRaisesMessage(QueueError, "already has an appointment"):
             self.issue()
 
@@ -190,7 +192,7 @@ class IssueTicketTests(QueueTestBase):
         generate_slots(self.today, self.today)
         self.issue()
         with self.assertRaisesMessage(BookingError, "walk-in ticket"):
-            book(self.sita.pk, Slot.objects.order_by("start_at").first().pk)
+            book(self.sita.pk, Slot.objects.order_by("start_at").first().pk, scope=admin_scope(self.facility.pk))
 
     # --- which patients ---
 

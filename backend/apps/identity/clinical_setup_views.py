@@ -1,5 +1,8 @@
 """Admin workflow for turning Doctor-role staff into schedulable practitioners."""
-from datetime import timedelta
+from drf_spectacular.utils import extend_schema
+from apps.core import schema_serializers as shapes
+
+from datetime import date, timedelta
 
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -16,10 +19,12 @@ from rest_framework.response import Response
 from apps.core.audit import record_security_event
 from apps.core.models import Department
 from apps.core.modules import is_module_enabled
+from apps.identity.delegation import management_scope
 from apps.identity.access import department_for_request, department_scope_is_valid, facility_for_request, staff_profile_for, user_has_permission
 from apps.identity.models import PractitionerProfile, RoleAssignment, StaffProfile
 from apps.scheduling import services as scheduling_services
 from apps.scheduling.models import Appointment, DoctorSchedule, Slot
+from apps.scheduling.selectors import available_slots
 
 
 class PractitionerSetupSerializer(serializers.Serializer):
@@ -95,6 +100,7 @@ class ClinicalSetupAccess(BasePermission):
         if is_module_enabled(facility, "admin") and user_has_permission(
             user, "admin.write", facility=facility, department=department
         ):
+            request.clinical_management_scope = management_scope(request)
             request.clinical_setup_scope = "facility"
             return True
         if self._can_manage_own_record(user, facility, department):
@@ -104,12 +110,41 @@ class ClinicalSetupAccess(BasePermission):
 
     @staticmethod
     def _can_manage_own_record(user, facility, department):
-        if not is_module_enabled(facility, "appointments") or not user_has_permission(
-            user, "emr.write", facility=facility, department=department
-        ):
+        staff = _own_doctor_staff(user, facility, department)
+        return bool(staff and is_module_enabled(facility, "appointments") and user_has_permission(
+            user, "appointments.manage_own_setup", facility=facility, department=staff.department
+        ))
+
+
+def _own_doctor_staff(user, facility, department):
+    if not user.is_authenticated or not user.is_active:
+        return None
+    staff = staff_profile_for(user)
+    if not staff or staff.facility_id != facility.pk or staff.status != StaffProfile.Status.ACTIVE:
+        return None
+    if department is not None and department.pk != staff.department_id:
+        return None
+    today = timezone.localdate()
+    active_doctor = RoleAssignment.objects.filter(
+        user=user, facility=facility, group__name="Doctor", revoked_at__isnull=True,
+        valid_from__lte=today,
+    ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=today)).filter(
+        Q(department__isnull=True) | Q(department_id=staff.department_id)
+    ).exists()
+    return staff if active_doctor else None
+
+
+class OwnClinicalSessionsAccess(BasePermission):
+    message = "An active doctor assignment and appointment read access are required."
+
+    def has_permission(self, request, view):
+        facility = facility_for_request(request)
+        if facility is None or not department_scope_is_valid(request):
             return False
-        staff = staff_profile_for(user)
-        return bool(staff and _doctor_staff(facility).filter(pk=staff.pk).exists())
+        staff = _own_doctor_staff(request.user, facility, department_for_request(request))
+        return bool(staff and user_has_permission(
+            request.user, "appointments.read", facility=facility, department=staff.department
+        ))
 
 
 def _target_staff(request, facility, staff_code=""):
@@ -120,7 +155,12 @@ def _target_staff(request, facility, staff_code=""):
         return _staff_with_doctor_role(facility, staff.staff_code)
     if not staff_code:
         raise serializers.ValidationError({"staff_code": "Select a Doctor-role staff member."})
-    return _staff_with_doctor_role(facility, staff_code)
+    staff = _staff_with_doctor_role(facility, staff_code)
+    scope = getattr(request, "clinical_management_scope", None)
+    if scope and not scope.contains_department(staff.department):
+        from rest_framework.exceptions import PermissionDenied
+        raise PermissionDenied("Practitioner is outside your department.")
+    return staff
 
 
 def _doctor_staff(facility):
@@ -188,16 +228,11 @@ def _practitioner_data(staff):
 
 
 def _bookable_slots(queryset):
-    now = timezone.now()
-    return queryset.filter(start_at__gt=now, is_blocked=False).exclude(
-        appointments__status__in=[Appointment.Status.BOOKED, Appointment.Status.CHECKED_IN, Appointment.Status.IN_CONSULTATION]
-    ).exclude(
-        appointments__status=Appointment.Status.HELD,
-        appointments__hold_expires_at__gt=now,
-    ).distinct()
+    return queryset.filter(pk__in=available_slots().values("pk"))
 
 
-def _schedule_data(schedule):
+def _schedule_data(schedule, request=None):
+    from apps.scheduling.lifecycle_services import allowed_actions
     available = _bookable_slots(Slot.objects.filter(schedule=schedule)).order_by("start_at")
     next_slot = available.first()
     return {
@@ -218,13 +253,29 @@ def _schedule_data(schedule):
         "valid_from": schedule.valid_from.isoformat(),
         "valid_to": schedule.valid_to.isoformat() if schedule.valid_to else None,
         "is_active": schedule.is_active,
+        "lifecycle_actions": allowed_actions(request, schedule, "schedule"),
         "upcoming_slot_count": available.count(),
         "next_slot_date": timezone.localtime(next_slot.start_at).date().isoformat() if next_slot else None,
         "next_slot_time": timezone.localtime(next_slot.start_at).strftime("%H:%M") if next_slot else None,
     }
 
 
-@extend_schema(methods=["POST"], request=PractitionerSetupSerializer)
+@extend_schema(responses=shapes.ClinicalSchedule(many=True))
+@api_view(["GET"])
+@permission_classes([OwnClinicalSessionsAccess])
+def my_clinical_sessions(request):
+    """Read the signed-in doctor's sessions without granting setup access."""
+    facility, error = _facility(request)
+    if error:
+        return error
+    schedules = DoctorSchedule.objects.filter(
+        facility=facility, practitioner__staff__user=request.user,
+    ).select_related("department", "practitioner__staff").order_by("weekday", "start_time")
+    return Response([_schedule_data(schedule, request) for schedule in schedules])
+
+
+@extend_schema(methods=["GET"], responses=shapes.PractitionerReadiness(many=True))
+@extend_schema(methods=["POST"], request=PractitionerSetupSerializer, responses={201: shapes.PractitionerReadiness})
 @api_view(["GET", "POST"])
 @permission_classes([ClinicalSetupAccess])
 def clinical_practitioners(request):
@@ -234,6 +285,9 @@ def clinical_practitioners(request):
         return error
     if request.method == "GET":
         staff_rows = _doctor_staff(facility)
+        scope = getattr(request, "clinical_management_scope", None)
+        if scope and scope.department:
+            staff_rows = staff_rows.filter(department=scope.department)
         if getattr(request, "clinical_setup_scope", "facility") == "self":
             staff_rows = staff_rows.filter(user=request.user)
         return Response([_practitioner_data(staff) for staff in staff_rows.order_by("full_name")])
@@ -255,7 +309,8 @@ def clinical_practitioners(request):
     return Response(_practitioner_data(staff), status=status.HTTP_201_CREATED)
 
 
-@extend_schema(methods=["POST"], request=ScheduleSetupSerializer)
+@extend_schema(methods=["GET"], responses=shapes.ClinicalSchedule(many=True))
+@extend_schema(methods=["POST"], request=ScheduleSetupSerializer, responses={200: shapes.ClinicalScheduleSaved, 201: shapes.ClinicalScheduleSaved})
 @api_view(["GET", "POST"])
 @permission_classes([ClinicalSetupAccess])
 def clinical_schedules(request):
@@ -267,9 +322,12 @@ def clinical_schedules(request):
         schedules = DoctorSchedule.objects.filter(facility=facility).select_related(
             "department", "practitioner__staff"
         ).order_by("practitioner__staff__full_name", "weekday", "start_time")
+        scope = getattr(request, "clinical_management_scope", None)
+        if scope and scope.department:
+            schedules = schedules.filter(department=scope.department, practitioner__staff__department=scope.department)
         if getattr(request, "clinical_setup_scope", "facility") == "self":
             schedules = schedules.filter(practitioner__staff__user=request.user)
-        return Response([_schedule_data(schedule) for schedule in schedules])
+        return Response([_schedule_data(schedule, request) for schedule in schedules])
 
     payload = ScheduleSetupSerializer(data=request.data)
     payload.is_valid(raise_exception=True)
@@ -280,6 +338,13 @@ def clinical_schedules(request):
             profile = getattr(staff, "practitioner", None)
             if profile is None:
                 raise serializers.ValidationError({"staff_code": "Add the practitioner registration details before creating a schedule."})
+            # Serialize creation and generation with booking and other setup requests.
+            PractitionerProfile.objects.select_for_update().get(pk=profile.pk)
+            from .lifecycle_services import lock_active_scope
+            lock_active_scope(facility)
+            staff.refresh_from_db()
+            if staff.status != StaffProfile.Status.ACTIVE or not staff.user_id or not staff.user.is_active:
+                raise serializers.ValidationError({"staff_code": "An active practitioner is required."})
             if profile.valid_until and profile.valid_until < data["valid_from"]:
                 raise serializers.ValidationError({"valid_from": "The practitioner registration expires before this schedule starts."})
             department = staff.department
@@ -288,6 +353,7 @@ def clinical_schedules(request):
                 department = get_object_or_404(Department, facility=facility, code=requested_code, is_active=True)
             if department is None:
                 raise serializers.ValidationError({"department_code": "Choose an active department for this practitioner."})
+            lock_active_scope(facility, department)
             if staff.department_id and department.pk != staff.department_id:
                 raise serializers.ValidationError({"department_code": "The selected department must match the staff record's department."})
             schedule, created = DoctorSchedule.objects.get_or_create(
@@ -301,12 +367,28 @@ def clinical_schedules(request):
                 },
             )
             if not schedule.is_active:
-                schedule.is_active = True
-                schedule.save(update_fields=["is_active"])
+                return Response({"detail": "Use the authorized lifecycle restoration workflow."},
+                                status=status.HTTP_409_CONFLICT)
+            if created:
+                from apps.core.lifecycle import LifecycleConflict
+                from django.db.models import Q
+                previous = DoctorSchedule.objects.filter(
+                    practitioner=profile, facility=facility, department=department, is_active=False,
+                    weekday=schedule.weekday, start_time__lt=schedule.end_time,
+                    end_time__gt=schedule.start_time,
+                ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=schedule.valid_from))
+                if schedule.valid_to:
+                    previous = previous.filter(valid_from__lte=schedule.valid_to)
+                if previous.exists():
+                    raise LifecycleConflict("Restore the existing inactive session through its lifecycle workflow.")
+            scheduling_services.validate_no_overlapping_schedules(
+                schedule, schedule.valid_from, schedule.valid_to or date.max)
             generation_end = min(data["valid_to"] or (timezone.localdate() + timedelta(days=30)), timezone.localdate() + timedelta(days=30))
             slots_created = 0
             if data["valid_from"] <= generation_end:
-                slots_created = scheduling_services.generate_slots(data["valid_from"], generation_end)
+                slots_created = scheduling_services.generate_slots(data["valid_from"], generation_end,
+                    facility_id=facility.pk, department_id=department.pk,
+                    practitioner_id=profile.pk, schedule_id=schedule.pk)
             record_security_event(request=request, actor=request.user, facility=facility,
                 action="clinical.schedule.saved", result="success", resource_type="doctor_schedule",
                 resource_id=schedule.pk, metadata={"staff_code": staff.staff_code, "slots_created": slots_created})

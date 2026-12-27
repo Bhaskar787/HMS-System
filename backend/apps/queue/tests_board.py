@@ -12,7 +12,8 @@ from apps.queue.models import DisplayBoard, WalkInTicket
 from apps.queue.services import _pick_room, call_next, issue_ticket, new_board_code
 from apps.queue.tests import QueueTestBase, make_staff
 from apps.scheduling import services as scheduling
-from apps.scheduling.models import DoctorSchedule, Slot
+from apps.scheduling.models import Appointment, DoctorSchedule, Slot
+from apps.scheduling.tests_helpers import admin_scope
 
 APPOINTMENT = DoctorSchedule.SessionType.APPOINTMENT
 
@@ -38,11 +39,12 @@ class BoardTestBase(QueueTestBase):
             issue_ticket(patient.pk, self.doctor.pk, self.facility, now=self.at(self.today, 10), **extra)
         scheduling.generate_slots(self.today, self.today)
         slots = Slot.objects.filter(practitioner=self.bikash)
-        with_doctor = scheduling.book(self.gita.pk, slots.get(start_at=self.at(self.today, 11)).pk)
-        scheduling.check_in(with_doctor.pk)
-        scheduling.start_consultation(with_doctor.pk)
-        arrived = scheduling.book(self.mina.pk, slots.get(start_at=self.at(self.today, 11, 15)).pk)
-        scheduling.check_in(arrived.pk)
+        scope = admin_scope(self.facility.pk)
+        with_doctor = scheduling.book(self.gita.pk, slots.get(start_at=self.at(self.today, 11)).pk, scope=scope)
+        arrived = scheduling.book(self.mina.pk, slots.get(start_at=self.at(self.today, 11, 15)).pk, scope=scope)
+        # Only the statuses matter here (check-in has its own time window in scheduling).
+        Appointment.objects.filter(pk=with_doctor.pk).update(status=Appointment.Status.IN_CONSULTATION)
+        Appointment.objects.filter(pk=arrived.pk).update(status=Appointment.Status.CHECKED_IN)
 
         clock = patch("django.utils.timezone.now", return_value=self.at(self.today, 11, 30))
         clock.start()

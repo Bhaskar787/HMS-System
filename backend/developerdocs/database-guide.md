@@ -1,51 +1,138 @@
 # Database guide
 
-PostgreSQL is the configured relational database. Django migrations are tracked separately for `core`, `identity`, `patients`, and `scheduling`. At inspection, patient UUID migration is `patients.0004_patient_uuid_primary_key`; scheduling real-FK and UUID alignment are represented by migrations `0006` and `0007`; scheduling has later lifecycle/constraint migration `0008`. Do not infer deployment state from migration files: use `showmigrations` against the intended database.
+## Identity and relationships
 
-## Key relationships
+PostgreSQL stores all HMS domain records. Patient primary keys are UUIDs. UHIDs
+are separate human-facing identifiers allocated using a locked number series.
+Staff users and patient portal users have distinct eligibility checks. A
+practitioner profile belongs to a staff profile. Role assignments join users,
+groups, facilities and optional departments with validity and revocation fields.
 
-```mermaid
-erDiagram
-  FACILITY ||--o{ DEPARTMENT : contains
-  FACILITY ||--o{ STAFF_PROFILE : employs
-  DEPARTMENT o|--o{ STAFF_PROFILE : assigns
-  USER o|--o| STAFF_PROFILE : login_for
-  STAFF_PROFILE ||--o| PRACTITIONER_PROFILE : clinical_identity
-  USER ||--o{ ROLE_ASSIGNMENT : receives
-  GROUP ||--o{ ROLE_ASSIGNMENT : role
-  FACILITY ||--o{ ROLE_ASSIGNMENT : scopes
-  DEPARTMENT o|--o{ ROLE_ASSIGNMENT : narrows
-  FACILITY ||--o{ PATIENT : registers
-  PATIENT ||--o{ PATIENT_IDENTIFIER : has
-  PRACTITIONER_PROFILE ||--o{ DOCTOR_SCHEDULE : schedules
-  FACILITY ||--o{ SLOT : owns
-  DEPARTMENT ||--o{ SLOT : hosts
-  SLOT ||--o{ APPOINTMENT : time_for
-  PATIENT ||--o{ APPOINTMENT : books
-```
+[Full model relationship inventory](reference/model-relationships.md) and
+[generated relationship diagram](diagrams/model-relationships.mmd) include
+actual foreign keys, nullable links and deletion behavior.
 
-## Keys and constraints
+:::figure database
 
-| Entity | Primary/business key | Relevant relationships/rules |
-|---|---|---|
-| Facility | Integer PK; unique `code` | Group code follows UHID prefix format |
-| Department | Integer PK; unique `(facility, code)` | Facility FK uses `PROTECT` |
-| User | Django auth PK | Optional one-to-one staff profile; groups underpin role catalog |
-| StaffProfile | Integer PK; unique `staff_code` | Facility required; department optional; one-to-one optional user |
-| PractitionerProfile | Integer PK | One-to-one staff; unique council/registration number |
-| RoleAssignment | Integer PK | User/group/facility, optional department, valid date range; active duplicate constraints; soft revocation |
-| Patient | UUID PK; unique UHID | Facility/category FKs; merge target and dependent clinical references; separate legacy-ID map |
-| PatientIdentifier | Integer PK | Patient FK; encrypted value, hash index and unique active `(kind, issuer, hash)` |
-| DoctorSchedule | Integer PK | Practitioner/facility/department, weekday and valid interval |
-| Slot | Integer PK | Facility/practitioner/department and times; unique practitioner/start time |
-| Appointment | Integer PK | Patient UUID FK, practitioner and slot; active-state uniqueness constraints |
+## Patient and scheduling records
 
-Use UUID `Patient.id` internally; UHID is the durable human-readable identifier. Scheduling foreign keys refer to the actual domain records; module boundaries do not turn these relationships into stringly typed IDs.
+A patient belongs to a registering facility and may have contacts, encrypted
+identifiers with lookup hashes, addresses, relationships and consent records.
+Restricted and merged records have special visibility rules. The presence of a
+merge model does not establish a complete merge or unmerge workflow.
 
-## Delete behavior
+A weekly DoctorSchedule links a practitioner, department and facility. Generated
+Slot rows link to that schedule. Appointments reference the patient, practitioner
+and slot. BookingRequest binds an optional retry key to its actor, facility and
+appointment. Active-state uniqueness constraints prevent competing bookings.
+The appointment captures its session end for deadline calculations.
 
-Important relationships use `PROTECT` to preserve facility/department/role integrity, `SET_NULL` for optional account/audit actor links, and `CASCADE` for owned dependent rows where appropriate. Patient and scheduling lifecycle history should be changed through domain services, not direct physical deletion. See each model's `on_delete` declaration for exact behavior before adding a relationship.
+PatientAccount links one user to one patient. OTPChallenge stores a keyed code
+digest and encrypted payload, not the code. OTPAbuseBucket tracks limits.
+AssistedVerification records authorized in-person recovery. SyntheticPortalProvenance
+marks only new local synthetic registrations. StaffEmailDelivery stores delivery
+metadata, without message bodies or credentials. SecurityAuditEvent and
+RolePermissionChange retain security history.
 
-## Migration safety
+## Deletion and migrations
 
-Review migration dependencies before changing a model. Run `python manage.py makemigrations --check --dry-run` for drift detection. Never run migration commands against production without the project's deployment process. Test databases must be explicitly isolated; do not approve Django's prompt to delete `test_hms_db` unless its data is known disposable.
+Historical relationship protection and the limits of Django deletion
+controls are described in [the lifecycle policy](record-lifecycle.md).
+
+PROTECT relationships prevent deletion of referenced rows. CASCADE and SET_NULL
+are used on specific dependent or optional links. Review the generated inventory
+and model definitions before any change. Preserve historical records and use
+authorized lifecycle operations. Application-level audit immutability does not
+prevent a database administrator from altering storage.
+
+Important migrations include patients 0004 for UUID primary keys, identity 0009
+for authentication lifecycle and 0010 for staff email onboarding, scheduling
+0009 for captured session deadlines and 0010 for booking idempotency, and portal
+0004 for synthetic provenance. Portal 0003 irreversibly retires legacy
+patient-only passwords and clears prior verification. Scheduling 0009 backfills
+from available schedule data, which may not reflect past schedule edits.
+Scheduling 0006 rejects unmapped legacy references. Inspect each migration and
+rehearse upgrades on an authorized protected clone before deployment.
+
+## Inspection
+
+Run `python manage.py showmigrations` and `python manage.py migrate --plan`
+against the intended environment. Use `python manage.py makemigrations --check
+--dry-run` for drift detection. Back up and verify restore before applying
+approved migrations. Do not use a development database for automated tests.
+
+## B3N2 lifecycle migration
+
+Identity migration 0012 changes the staff status choices to include suspended.
+It does not rewrite existing records. B3N1 migrations and 0012 must be applied
+only through the normal approved deployment process. Rehearse both fresh and
+upgrade migrations on disposable PostgreSQL databases before deployment.
+
+## B3N3 schedule lifecycle
+
+Identity migration 0013 widens ModulePermission.action from 20 to 40 characters
+for the approved lifecycle actions. Existing permissions and records are
+preserved. Run the normal migration and `python manage.py sync_rbac` during an
+authorized deployment. Customized role grants are retained for manual review.
+Schedule activity and manual slot blocks use existing fields. No schedule,
+appointment or audit history is deleted.
+
+## Patient correction storage
+
+PatientCorrectionHistory stores protected patient, actor and scope references,
+a per-patient version and encrypted evidence. A unique constraint protects
+version ordering. PatientContact.is_current retains superseded contacts.
+PatientAccount.contact_reverification_required blocks ownership after a login
+contact correction. Apply the new patient and portal migrations only through
+the normal reviewed deployment process.
+
+## Patient merge relationships
+
+Migration 0008 adds immutable merge requests and a nullable one-to-one link
+from the existing merge record to its request. Both patient references and
+staff references use protected foreign keys. Existing merge rows remain intact.
+The dependency fingerprint contains no raw patient values. Run migrations and
+RBAC synchronization through the approved deployment process.
+
+
+## B3N5 integration audit
+
+See the [B3N5 integration audit](phase-b3n5-integration-audit.md) for observed scope, lifecycle, confirmation, dependency and frontend limitations. The audit is historical. See the subsequent B3N5B and B3N5C sections for approved corrections.
+
+## B3N5C access history
+
+Patient migration 0009 adds protected patient department request and grant
+tables. A partial unique constraint permits one open grant per patient and
+department. Checks constrain expiry to 30 days and enforce closure consistency.
+Cross-table facility and eligibility checks run in transactional services.
+No data migration or automatic grant backfill is included.
+
+## B3N8 local provisioning
+
+The approved local example adds one StaffProfile and one facility-wide
+RoleAssignment to an existing user, plus two append-only security audit events.
+It does not change the user, role definitions or patient records. The initial
+association and assignment must be transactional. The standard invitation
+workflow creates a new user and cannot attach an existing one. See
+[security](security.md) for prerequisites and [B3N8 readiness](phase-b3n8-local-readiness.md)
+for verification. No schema change is required.
+
+
+## B3N9 audit indexes
+
+Core migration 0006 adds the facility, descending creation time and ID
+index for the event feed. Identity migration 0014 adds descending change
+time and ID indexes, with and without a role prefix. These use PostgreSQL
+concurrent index creation outside a transaction. Review migration state and
+index validity after an interrupted deployment before retrying. No migration
+was applied to the local development database during B3N9.
+
+On 100,000 synthetic events across five facilities, the facility query
+previously sorted 20,000 matching rows. The new index allowed a 26-row index
+scan. In one local run, execution changed from 5.107 ms and 1,449 shared
+buffer hits to 0.021 ms and 8 hits. A 50,000-row synthetic role history
+query used the time index and returned 26 rows in 0.013 ms. These timings
+depend on data and cache state. Actor foreign keys already have indexes.
+Action and result indexes were not added because their benefit depends on
+production selectivity. Permission delta filters inspect JSON within the
+authorized query and may require more work on large histories.

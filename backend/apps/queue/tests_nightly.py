@@ -43,3 +43,13 @@ class NightlyNoShowTests(DoctorQueueBase):
         with patch("django.utils.timezone.now", return_value=self.at(self.today + dt.timedelta(days=1), 0, 30)):
             call_command("mark_walk_in_no_shows", stdout=out)
         self.assertIn("Marked 3 walk-in tickets as no-show.", out.getvalue())
+
+class HmsJobRunnerTests(NightlyNoShowTests):
+    """The walk-in job also runs through the shared job runner (hms_job), with its lock."""
+
+    def test_runs_through_hms_job(self):
+        out = StringIO()
+        with patch("django.utils.timezone.now", return_value=self.at(self.today + dt.timedelta(days=1), 0, 30)):
+            call_command("hms_job", "mark_walk_in_no_shows", stdout=out)
+        self.assertIn("mark_walk_in_no_shows success", out.getvalue())
+        self.assertEqual(set(self.statuses().values()), {"no_show"})

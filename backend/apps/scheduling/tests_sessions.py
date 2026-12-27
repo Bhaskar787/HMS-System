@@ -92,8 +92,10 @@ class SessionTypeTests(TestCase):
 
     def test_walk_in_only_doctor_is_not_bookable_online(self):
         self.session((11, 0), (13, 0), WALK_IN)
-        self.assertFalse(bookable_doctors().exists())
+        generate_slots(self.day, self.day)
+        self.assertFalse(bookable_doctors().exists())          # walk-in sessions make no slots
         self.session((9, 0), (11, 0))
+        generate_slots(self.day, self.day)
         self.assertTrue(bookable_doctors().exists())
 
     # --- doctor setup API ---

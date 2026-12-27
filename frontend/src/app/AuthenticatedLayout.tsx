@@ -1,8 +1,10 @@
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { toast } from "sonner";
 import { Check, ChevronDown, ChevronRight, LogOut, Minus, Plus, Type, ZoomIn, ZoomOut } from "lucide-react";
 import { useAuth } from "../features/auth/AuthProvider";
+import { authorizationScope } from "../features/auth/access";
 import FeedbackMessage from "../shared/components/FeedbackMessage";
 import { Icon } from "../shared/components/ui";
 import { routes } from "./routePaths";
@@ -29,16 +31,28 @@ export default function AuthenticatedLayout() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [textScale, setTextScale] = useState(() => readDisplayPreference("hms-text-scale", ["90", "100", "110"], "100") as DisplayScale);
   const [pageScale, setPageScale] = useState(() => readDisplayPreference("hms-page-scale", ["90", "100", "110"], "100") as DisplayScale);
+  useEffect(() => {
+    // Portalled menus live outside the workspace element.
+    const root = document.documentElement;
+    root.style.setProperty("--hms-text-scale", String(Number(textScale) / 100));
+    root.style.setProperty("--hms-page-scale", String(Number(pageScale) / 100));
+    return () => {
+      root.style.removeProperty("--hms-text-scale");
+      root.style.removeProperty("--hms-page-scale");
+    };
+  }, [textScale, pageScale]);
   const groups = sidebarGroups(user);
   if (!user) return null;
 
   const pageNames: Record<string, string> = {
     [routes.home]: "Overview", [routes.modules]: "Feature modules", [routes.matrix]: "Roles & permissions",
+    [routes.permissionHistory]: "Permission history", [routes.securityEvents]: "Security events",
     [routes.staff]: "Staff directory", [routes.access]: "My access", [routes.patientRegister]: "Patient registration",
-    [routes.patientDirectory]: "Patients",
+    [routes.patientDirectory]: "Patients", [routes.patientAccess]: "Department access",
     [routes.patientSearch]: "Patient search",
     [routes.doctors]: "Doctor setup",
     [routes.myClinicalSetup]: "My practitioner setup",
+    [routes.myClinicSessions]: "My clinic sessions",
     [routes.appointments]: "Appointments", [routes.unauthorized]: "Access restricted",
     [routes.changePassword]: "Password update required",
     [routes.facilities]: "Hospital facilities",
@@ -56,11 +70,11 @@ export default function AuthenticatedLayout() {
     try { window.localStorage.setItem(kind === "text" ? "hms-text-scale" : "hms-page-scale", value); } catch { /* Keep the setting for this session if storage is unavailable. */ }
   }
 
-  async function logout() {
+  function logout() {
     setError(null);
-    try { await signOut(); }
-    catch (reason) { setError(reason instanceof Error ? `Signed out locally; token revocation failed: ${reason.message}` : "Signed out locally; token revocation failed."); }
+    const result = signOut();
     navigate(routes.login, { replace: true });
+    void result.catch(() => toast.error("Signed out on this device. Server session revocation could not be confirmed."));
   }
 
   return <div className={`app-frame ${collapsed ? "sidebar-collapsed" : ""}`} style={displayStyle}>
@@ -76,7 +90,7 @@ export default function AuthenticatedLayout() {
         <div className="topbar-leading"><button className="mobile-menu" type="button" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Icon name="menu"/></button><div className="breadcrumb"><span>HMS</span><Icon name="chevron" size={14}/><strong>{currentPage}</strong></div></div>
         <div className="topbar-actions"><label className="language-picker"><span className="sr-only">Interface language</span><select aria-label="Interface language" defaultValue="en"><option value="en">EN</option><option value="ne" disabled>नेपाली · coming soon</option></select></label><DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="display-trigger" type="button" aria-label="Display settings" title="Display settings"><Type size={17}/></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="display-dropdown" align="end" sideOffset={9}><DropdownMenu.Label className="display-dropdown-title">Display settings</DropdownMenu.Label><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Label className="display-setting-label">Text size</DropdownMenu.Label><DropdownMenu.RadioGroup value={textScale} onValueChange={(value) => updateDisplayPreference("text", value as DisplayScale)} className="display-options">{(["90", "100", "110"] as const).map((value) => <DropdownMenu.RadioItem className="display-option" key={`text-${value}`} value={value}><span>{value === "90" ? <Minus size={14}/> : value === "110" ? <Plus size={14}/> : <Type size={14}/>} {value === "90" ? "Smaller" : value === "110" ? "Larger" : "Default"}</span><small>{value}%</small><DropdownMenu.ItemIndicator><Check size={14}/></DropdownMenu.ItemIndicator></DropdownMenu.RadioItem>)}</DropdownMenu.RadioGroup><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Label className="display-setting-label">Dashboard scale</DropdownMenu.Label><DropdownMenu.RadioGroup value={pageScale} onValueChange={(value) => updateDisplayPreference("page", value as DisplayScale)} className="display-options">{(["90", "100", "110"] as const).map((value) => <DropdownMenu.RadioItem className="display-option" key={`page-${value}`} value={value}><span>{value === "90" ? <ZoomOut size={14}/> : value === "110" ? <ZoomIn size={14}/> : <Type size={14}/>} {value === "90" ? "Zoom out" : value === "110" ? "Zoom in" : "Default"}</span><small>{value}%</small><DropdownMenu.ItemIndicator><Check size={14}/></DropdownMenu.ItemIndicator></DropdownMenu.RadioItem>)}</DropdownMenu.RadioGroup></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root><DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="profile-trigger" type="button" aria-label="Open account menu"><span className="avatar">{(user.staff?.full_name ?? user.username).slice(0, 1).toUpperCase()}</span><span className="profile-copy"><strong>{user.staff?.full_name ?? user.username}</strong><small>{user.username}</small></span><ChevronDown size={15} className="profile-caret"/></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="profile-dropdown" align="end" sideOffset={10}><DropdownMenu.Label className="profile-dropdown-head"><strong>{user.staff?.full_name ?? user.username}</strong><span>{user.roles.map((role) => role.role).join(", ") || "Staff account"}</span></DropdownMenu.Label><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Group className="profile-context"><DropdownMenu.Label className="profile-context-label">CURRENT FACILITY</DropdownMenu.Label><div className="profile-context-value"><span>Facility</span><strong>{user.facility ?? facility}</strong></div>{department && <div className="profile-context-value"><span>Department</span><strong>{department}</strong></div>}</DropdownMenu.Group><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Item className="profile-logout" onSelect={() => void logout()}><LogOut size={16}/>Sign out</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root></div>
       </header>
-      <main className="content-area">{error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}<Outlet /></main>
+      <main className="content-area" key={authorizationScope(user)}>{error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}<Outlet /></main>
       <footer className="app-footer"><span>Authorized hospital staff only</span><span>Facility context: {user.facility ?? facility}</span></footer>
     </div>
   </div>;

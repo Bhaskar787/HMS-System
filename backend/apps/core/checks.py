@@ -2,7 +2,7 @@
 fail on the first patient who has a citizenship number."""
 
 from django.conf import settings
-from django.core.checks import Error, register
+from django.core.checks import Error, Tags, register
 
 from . import crypto
 
@@ -40,4 +40,24 @@ def check_field_keys(app_configs=None, **kwargs):
         errors.append(
             Error("FIELD_HASH_KEY must differ from FIELD_ENCRYPTION_KEY.", id="core.E003")
         )
+    return errors
+
+
+@register(Tags.security, deploy=True)
+def check_production_transport(app_configs=None, **kwargs):
+    """Reject unsafe production settings during deployment checks."""
+    if settings.HMS_ENVIRONMENT != "production":
+        return []
+    errors = []
+    if settings.DEBUG:
+        errors.append(Error("DEBUG must be disabled in production.", id="core.E010"))
+    if not settings.ALLOWED_HOSTS or "*" in settings.ALLOWED_HOSTS:
+        errors.append(Error("Configure explicit production allowed hosts.", id="core.E011"))
+    if not settings.SECURE_SSL_REDIRECT or settings.SECURE_HSTS_SECONDS <= 0:
+        errors.append(Error("Production requires HTTPS redirects and HSTS.", id="core.E012"))
+    if not settings.SESSION_COOKIE_SECURE or not settings.CSRF_COOKIE_SECURE:
+        errors.append(Error("Production cookies must be secure.", id="core.E013"))
+    origins = [*settings.CORS_ALLOWED_ORIGINS, *settings.CSRF_TRUSTED_ORIGINS]
+    if any(not origin.startswith("https://") for origin in origins):
+        errors.append(Error("Production browser origins must use HTTPS.", id="core.E014"))
     return errors

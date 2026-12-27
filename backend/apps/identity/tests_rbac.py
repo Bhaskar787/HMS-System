@@ -500,6 +500,10 @@ class RbacApiTests(APITestCase):
         )
         self.client.force_authenticate(self.it)
         self.client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+        denied = self.client.put("/api/v1/roles/Doctor/permissions/", {"permissions": ["emr.read"]}, format="json")
+        self.assertEqual(denied.status_code, 403)
+        self.it.is_superuser = True
+        self.it.save(update_fields=["is_superuser"])
         response = self.client.put(
             "/api/v1/roles/Doctor/permissions/",
             {"permissions": ["emr.read"]},
@@ -567,7 +571,12 @@ class RbacApiTests(APITestCase):
         )
 
         history = self.client.get("/api/v1/role-permission-changes/")
-        self.assertEqual(history.status_code, 200)
+        self.assertEqual(history.status_code, 403)
+        self.it.is_superuser = True
+        self.it.save(update_fields=["is_superuser"])
+        self.assertEqual(self.client.get("/api/v1/role-permission-changes/").status_code, 200)
+        self.it.is_superuser = False
+        self.it.save(update_fields=["is_superuser"])
         events = self.client.get("/api/v1/security-events/")
         self.assertEqual(events.status_code, 200)
         self.assertEqual(len(events.data), 2)

@@ -1,40 +1,64 @@
 # Testing and verification
 
-## Backend
+## Safe database setup
 
-Activate `backend/.venv`, change into `backend/`, and use Django's test runner:
+Use a dedicated disposable PostgreSQL instance or database. Never run Django
+tests against hms_db or an unknown test database. Create a separate local
+PostgreSQL database and role with permission to create test databases, or
+pre-provision a uniquely named disposable test database. Verify its host,
+port and ownership before running tests. Django normally creates a test_
+prefixed database from DATABASE_URL and destroys it afterward. Never approve
+an existing database deletion unless it is confirmed disposable.
+
+For example, in a private test shell set DATABASE_URL to the authorized
+local disposable base database. Use placeholders for credentials
 
 ```sh
-python manage.py test apps.core
-python manage.py test apps.identity
-python manage.py test apps.patients
-python manage.py test apps.scheduling
-python manage.py test
-python manage.py check
-python manage.py makemigrations --check --dry-run
-python -m compileall apps config
+export DATABASE_URL='postgresql://<test-user>:<password>@127.0.0.1:<test-port>/hms_otp_dev_regression'
+export HMS_ENVIRONMENT=test
+cd backend
+source .venv/bin/activate
+python manage.py test --noinput
 ```
 
-Focused suites include `apps.identity.tests_rbac_admin`, `apps.identity.tests_token_admin`, `apps.core.tests_admin`, `apps.patients.tests_admin`, and `apps.scheduling.tests_admin`. Use a dedicated disposable PostgreSQL test database for production-engine behavior. If `test_hms_db` already exists, stop and establish ownership before using `--keepdb` or deletion; never delete a database of unknown purpose.
+The example is a template. Use an independently provisioned disposable
+instance and a valid URL. Configure all required Django keys privately.
+Do not reuse the local OTP provider in production. Remove only test resources
+whose ownership and disposal have been verified.
 
-## Frontend
-
-From `frontend/`:
+## Backend checks
 
 ```sh
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python -m compileall -q apps config
+python manage.py spectacular --validate --fail-on-warn --file /tmp/hms-schema.yaml
+```
+
+The full suite exercises authorization, portal, scheduling and other workflows.
+Focused suites can be selected by app or module. Run migration rehearsals on
+fresh and authorized synthetic upgrade databases. Never use the development
+database for destructive test setup.
+
+## Frontend checks
+
+```sh
+cd frontend
 pnpm test
 pnpm lint
 pnpm build
 ```
 
-Tests use Node's built-in test runner (`tests/*.test.mjs`). Build includes TypeScript project checking (`tsc -b`) and Vite production bundling.
+Build includes TypeScript checking and Vite bundling. Node tests cover client
+logic and contracts. Browser verification should use synthetic accounts on an
+isolated database. Rehearse invitation, password setup, recovery, portal OTP,
+booking and cancellation with the configured local providers. Verify disabled
+modules, wrong facility access, retry behavior and responsive layouts.
+Do not capture credentials, OTPs or patient information in screenshots.
 
-## Results captured
+## Evidence
 
-For the Patient Directory change on 2026-12-17, 170 backend tests passed across `apps.patients.tests_directory`, `apps.patients.tests`, `apps.patients.tests_search` and `apps.scheduling.tests`, using a fresh uniquely named disposable PostgreSQL test database. The test runner destroyed that database after completion. Frontend `pnpm test` passed 25 tests, `pnpm lint` passed, and `pnpm build` passed. Django `check`, migration dry-run (`No changes detected`), Python compilation and `git diff --check` passed. OpenAPI generation completes but the repository-wide command reports existing serializer inference errors on unrelated APIViews. See [progress](development-progress.md) for scope.
-
-Recent preceding project verification also reported 302 relevant backend tests and 70 admin-focused tests passing. Those runs predate the Patient Directory change and do not replace the focused 170-test result above.
-
-## Integration limits
-
-The Django tests exercise API and service behavior using configured test DBs; browser-level end-to-end and React component-rendering tests are not present in the inspected frontend test directory. The new frontend tests cover query construction/API integration through the existing Node runner, not rendered loading/empty/error interactions. Do not claim a live browser/API integration test unless one is separately run. PostgreSQL locking behavior needs PostgreSQL-backed tests.
+The B3M request reported 506 backend and 53 frontend tests passing before this
+documentation phase. The application suites were not rerun for B3M. Strict
+OpenAPI validation and documentation generation were run in B3M using a
+non-connected placeholder database configuration. See the phase audit.

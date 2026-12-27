@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { CalendarDays, ShieldCheck, UserRound } from "lucide-react";
-import { PortalAuthPage } from "../portal/PortalPages";
+import { AuthLayout } from "./AuthLayout";
+import { PortalAuthPage } from "../portal/PortalAuthForm";
 
 type LoginPageProps = {
   facility: string;
@@ -35,34 +35,9 @@ export default function LoginPage({ facility, onFacilityChange, onSubmit, audien
   }
 
   return (
-    <main className="auth-screen">
-      <section className="auth-story" aria-label="Hospital Management System">
-        <div className="auth-brand">
-          <span className="auth-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 40 40" fill="none"><rect width="40" height="40" rx="13" fill="currentColor" /><path d="M18 9h4v9h9v4h-9v9h-4v-9H9v-4h9V9Z" fill="#123B47" /></svg>
-          </span>
-          <span><strong>HMS</strong><small>Hospital Management System</small></span>
-        </div>
-        <div className="auth-story-copy">
-          <span className="auth-kicker"><span /> CONNECTED CARE OPERATIONS</span>
-          <h1>One place for every step of care.</h1>
-          <p>Bring your teams together around a clear patient record, coordinated appointments, and secure access at every facility.</p>
-        </div>
-        <div className="auth-preview" aria-hidden="true">
-          <div className="preview-topline"><span className="preview-dot" /> ONE CONNECTED WORKSPACE<span className="preview-date">SECURE STAFF ACCESS</span></div>
-          <div className="preview-row"><span className="preview-icon"><UserRound size={17} strokeWidth={1.8}/></span><span><strong>Patient access</strong><small>Registration and records</small></span><span className="preview-check" aria-hidden="true">✓</span></div>
-          <div className="preview-row"><span className="preview-icon"><CalendarDays size={17} strokeWidth={1.8}/></span><span><strong>Appointments</strong><small>Schedules and queues</small></span><span className="preview-count">P1</span></div>
-          <div className="preview-row preview-row-muted"><span className="preview-icon"><ShieldCheck size={18} strokeWidth={1.8}/></span><span><strong>Secure by role</strong><small>Access matched to your work</small></span><span className="preview-check" aria-hidden="true">✓</span></div>
-        </div>
-        <p className="auth-story-footer">BUILT FOR THE PEOPLE WHO CARE FOR PEOPLE</p>
-      </section>
+    <AuthLayout panelClass={audience === "patient" ? "auth-panel-patient" : undefined}
+      footerLabel={audience === "staff" ? "Authorized staff only" : "Private patient access"}>
 
-      <section className={`auth-panel ${audience === "patient" ? "auth-panel-patient" : ""}`}>
-        <div className="auth-mobile-brand">
-          <span className="auth-brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><rect width="40" height="40" rx="13" fill="currentColor" /><path d="M18 9h4v9h9v4h-9v9h-4v-9H9v-4h9V9Z" fill="#123B47" /></svg></span>
-          <span><strong>HMS</strong><small>Hospital Management System</small></span>
-        </div>
-        <div className="auth-form-wrap">
           <div className="login-audience-switch" role="group" aria-label="Choose sign-in type"><button type="button" className={audience === "staff" ? "is-active" : ""} aria-pressed={audience === "staff"} onClick={() => onAudienceChange("staff")}>Staff</button><button type="button" className={audience === "patient" ? "is-active" : ""} aria-pressed={audience === "patient"} onClick={() => onAudienceChange("patient")}>Patient</button></div>
           {audience === "patient" ? <PortalAuthPage /> : <>
           <div className="auth-heading"><span className="auth-welcome">STAFF PORTAL</span><h2>Welcome back</h2><p>Sign in with your hospital account to continue.</p></div>
@@ -77,18 +52,15 @@ export default function LoginPage({ facility, onFacilityChange, onSubmit, audien
             </span></label>
             <label className="auth-field"><span>Password</span><span className="auth-input-wrap">
               <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="8.5" width="12" height="9" rx="2" /><path d="M6.5 8.5V6a3.5 3.5 0 0 1 7 0v2.5M10 12v2" /></svg>
-              <input type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" required />
+              <input type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password or 8-digit invitation code" autoComplete="current-password" required />
               <button className="password-toggle" type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}>{showPassword ? "Hide" : "Show"}</button>
-            </span></label>
+            </span><small>New staff can use the one-time code from their HMS email.</small></label>
             {(error ?? externalError) && <p className="auth-error" role="alert">{error ?? externalError}</p>}
             <button className="auth-submit" type="submit" disabled={busy}>{busy ? <><span className="auth-spinner" /> Verifying your access…</> : <>Sign in securely <span aria-hidden="true">→</span></>}</button>
           </form>
           <div className="auth-security-note"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4.7c0 3.7-2.5 6.4-6 7.8-3.5-1.4-6-4.1-6-7.8V5l6-2.5Z" /><path d="m7.5 9.8 1.7 1.7 3.5-3.6" /></svg><span><strong>Private staff access</strong><small>Your permissions are checked for this facility.</small></span></div>
           <p className="auth-help">Need help signing in? Contact your hospital administrator.</p>
           </>}
-        </div>
-        <footer className="auth-footer"><span>© 2026 Hospital Management System</span><span>{audience === "staff" ? "Authorized staff only" : "Private patient access"}</span></footer>
-      </section>
-    </main>
+    </AuthLayout>
   );
 }
