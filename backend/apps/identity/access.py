@@ -71,27 +71,29 @@ def _scoped_assignments(user, facility: Facility | None, department: Department 
     return qs
 
 
-def granted_permission_codes(user, *, facility=None, department=None) -> set[str]:
+def granted_permission_codes(user, *, facility=None, department=None, explicit_only=False) -> set[str]:
     """Permissions from today's role assignments, ignoring module switches."""
     if not getattr(user, "is_authenticated", False):
         return set()
     if not getattr(user, "is_active", False):
         return set()
-    if getattr(user, "is_superuser", False):
+    if getattr(user, "is_superuser", False) and not explicit_only:
         staff = staff_profile_for(user)
         if staff is not None and (
             staff.status != StaffProfile.Status.ACTIVE or not staff.facility.is_active
         ):
             return set()
-        from .models import ModulePermission
+        from .rbac_catalog import all_permission_codes, permission_code
 
-        return set(ModulePermission.objects.values_list("code", flat=True))
+        return {permission_code(module, action) for module, action in all_permission_codes()}
     group_ids = list(_scoped_assignments(user, facility, department).values_list("group_id", flat=True))
     if not group_ids:
         return set()
+    from .rbac_catalog import all_permission_codes, permission_code
+    catalog = {permission_code(module, action) for module, action in all_permission_codes()}
     return set(
         RolePermission.objects.filter(group_id__in=group_ids).values_list("permission__code", flat=True)
-    )
+    ) & catalog
 
 
 def effective_permission_codes(user, *, facility=None, department=None) -> set[str]:

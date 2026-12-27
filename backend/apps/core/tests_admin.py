@@ -249,6 +249,24 @@ class CoreAdminSecurityTests(TestCase):
         with self.assertRaisesMessage(ValueError, "immutable"):
             SecurityAuditEvent.objects.filter(pk=self.event.pk).update(action="changed")
 
+    def test_department_only_admin_cannot_read_unpartitioned_facility_audit(self):
+        scoped = get_user_model().objects.create_user(
+            username="department-auditor", password="test", is_staff=True,
+        )
+        StaffProfile.objects.create(
+            staff_code="DEPT-AUDITOR", full_name="Department Auditor", user=scoped,
+            facility=self.facility, department=self.department,
+        )
+        RoleAssignment.objects.create(
+            user=scoped, group=Group.objects.get(name="Hospital administrator"),
+            facility=self.facility, department=self.department, valid_from=date.today(),
+        )
+        self.grant_view_permissions(scoped, SecurityAuditEvent)
+        self.client.force_login(scoped)
+        headers = {"HTTP_X_FACILITY_CODE": self.facility.code}
+        self.assertEqual(self.client.get(self.url(SecurityAuditEvent, "changelist"), **headers).status_code, 403)
+        self.assertEqual(self.client.get(self.url(SecurityAuditEvent, "change", self.event.pk), **headers).status_code, 403)
+
     def test_all_registered_core_admins_disable_actions_inlines_and_foreign_key_editing(self):
         from django.contrib import admin
 

@@ -1,216 +1,373 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { bookingKey, clearBookingKey } from "../../shared/api/bookingIntent";
+import { ApiError } from "../../shared/api/session";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { ArrowLeft, CalendarPlus, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
-import { bookAppointment, cancelAppointment, checkInAppointment, completeAppointment, confirmAppointment, fetchAppointments, fetchFreeSlots, fetchSchedulingDepartments, markNoShow, rescheduleAppointment, searchPractitioners, startConsultation, type Appointment, type FreeSlot, type PractitionerChoice, type SchedulingDepartment } from "./api";
+import {
+  bookAppointment, cancelAppointment, checkInAppointment, completeAppointment,
+  fetchAppointment, fetchAppointmentPage, fetchFreeSlotRange, fetchSchedulingDepartments, markNoShow,
+  rescheduleAppointment, searchPractitioners, startConsultation,
+  type Appointment, type FreeSlot, type PractitionerChoice, type SchedulingDepartment,
+} from "./api";
+import { appointmentActions } from "./appointmentPresentation";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
 import { useAuth } from "../auth/AuthProvider";
 import { hasPermission, isModuleEnabled } from "../auth/access";
 import { searchPatients, type PatientSearchResult } from "../patients/api";
-import { Badge, Button, ConfirmDialog, DataTable, EmptyState, PageHeader, TextInput } from "../../shared/components/ui";
+import { Button, ConfirmDialog, DataTable, EmptyState, PageHeader, TextInput } from "../../shared/components/ui";
 import { formatHospitalDateTime, formatHospitalTime } from "../../shared/formatting";
+import { routes } from "../../app/routePaths";
 
-function kathmanduToday() {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+function nepalDate(value: Date | string = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kathmandu", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date(value));
   const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-function slotPeriod(value: string) {
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kathmandu", hour: "2-digit", hourCycle: "h23" }).format(new Date(value)));
-  return hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
+function addDays(date: string, days: number) {
+  const value = new Date(`${date}T12:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
 }
 
-export default function AppointmentManagementPage() {
+function dayLabel(date: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kathmandu", weekday: "long", day: "numeric", month: "long", year: "numeric",
+  }).format(new Date(`${date}T12:00:00+05:45`));
+}
+
+const statuses = ["held", "booked", "checked_in", "in_consultation", "completed", "cancelled", "no_show", "expired", "rescheduled"];
+const label = (value: string) => value.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
+const errorMessage = (reason: unknown) => reason instanceof Error ? reason.message : "Something went wrong. Please try again.";
+
+export default function AppointmentManagementPage({ mode = "list" }: { mode?: "list" | "book" }) {
   const { user, facility } = useAuth();
+  return <AppointmentWorkspace key={`${user?.username}:${facility}:${mode}`} mode={mode}/>;
+}
+
+function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
+  const { user, facility } = useAuth();
+  const navigate = useNavigate();
+  const bookingScope = JSON.stringify(["staff", user?.username, facility]);
+  const [params] = useSearchParams();
+  const rescheduleId = params.get("reschedule");
+  const validReschedule = !rescheduleId || /^\d+$/.test(rescheduleId);
   const canBook = hasPermission(user, "appointments.write");
   const canTreat = hasPermission(user, "emr.write");
   const canSearchPatients = hasPermission(user, "registration.read") && isModuleEnabled(user, "registration");
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [departments, setDepartments] = useState<SchedulingDepartment[]>([]);
-  const [practitioners, setPractitioners] = useState<PractitionerChoice[]>([]);
-  const [facilityPractitioners, setFacilityPractitioners] = useState<PractitionerChoice[]>([]);
+  const [doctors, setDoctors] = useState<PractitionerChoice[]>([]);
+  const appliedFilters = useRef({ date: "", department: "", doctor: "", status: "", patient: "" });
+  const listVersion = useRef(0);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
+  const intent = useRef<{ payload: string; key: string; data: { patient_id: string; slot_id: number; channel: "counter" } } | null>(null);
+  const [uncertain, setUncertain] = useState(false);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [filters, setFilters] = useState({ date: "", department: "", doctor: "", status: "", patient: "" });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [detail, setDetail] = useState<Appointment | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
+  const [reason, setReason] = useState("");
+  const [doctor, setDoctor] = useState("");
+  const [department, setDepartment] = useState("");
+  const [doctorQuery, setDoctorQuery] = useState("");
+  const [doctorMatches, setDoctorMatches] = useState<{ key: string; rows: PractitionerChoice[] } | null>(null);
+  const [date, setDate] = useState(nepalDate);
   const [slots, setSlots] = useState<FreeSlot[]>([]);
-  const [availabilitySearched, setAvailabilitySearched] = useState(false);
-  const [practitionerId, setPractitionerId] = useState("");
-  const [practitionerQuery, setPractitionerQuery] = useState("");
-  const [departmentCode, setDepartmentCode] = useState("");
-  const [date, setDate] = useState(kathmanduToday());
-  const [listDate, setListDate] = useState("");
-  const [listDepartment, setListDepartment] = useState("");
-  const [listPractitioner, setListPractitioner] = useState("");
-  const [listStatus, setListStatus] = useState("");
-  const [listPatientQuery, setListPatientQuery] = useState("");
-  const [patientId, setPatientId] = useState("");
+  const [slotRevision, setSlotRevision] = useState(0);
+  const mutationInFlight = useRef(false);
+  const [slotLoading, setSlotLoading] = useState(false);
+  const [slotError, setSlotError] = useState("");
+  const [slotId, setSlotId] = useState("");
+  const [target, setTarget] = useState<Appointment | null>(null);
   const [patientQuery, setPatientQuery] = useState("");
-  const [patientResults, setPatientResults] = useState<PatientSearchResult[]>([]);
+  const [patients, setPatients] = useState<PatientSearchResult[]>([]);
+  const [patient, setPatient] = useState<PatientSearchResult | null>(null);
+  const [searched, setSearched] = useState(false);
   const [patientPage, setPatientPage] = useState(1);
   const [patientCount, setPatientCount] = useState(0);
-  const [patientSearchDone, setPatientSearchDone] = useState(false);
-  const [selectedPatient, setSelectedPatient] = useState<PatientSearchResult | null>(null);
-  const [slotId, setSlotId] = useState("");
-  const [rescheduleTarget, setRescheduleTarget] = useState<number | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
-  const [detailTarget, setDetailTarget] = useState<Appointment | null>(null);
-  const [cancelReason, setCancelReason] = useState("");
-  const [busy, setBusy] = useState(false);
 
-  async function reload() {
-    setAppointments(await fetchAppointments({
-      date: listDate || undefined,
-      department_code: listDepartment || undefined,
-      practitioner_id: listPractitioner || undefined,
-      status: listStatus || undefined,
-      patient_q: listPatientQuery.trim() || undefined,
-    }));
-  }
   useEffect(() => {
-    void Promise.all([fetchAppointments(), fetchSchedulingDepartments(), searchPractitioners()])
-      .then(([items, departmentRows, practitionerRows]) => { setAppointments(items); setDepartments(departmentRows); setPractitioners(practitionerRows); setFacilityPractitioners(practitionerRows); })
-      .catch((reason: Error) => toast.error(reason.message || "Could not load scheduling data"));
+    let active = true;
+    void Promise.all([fetchSchedulingDepartments(), searchPractitioners()]).then(([deps, docs]) => {
+      if (active) { setDepartments(deps); setDoctors(docs); }
+    }).catch((err: unknown) => { if (active) setError(errorMessage(err)); });
+    return () => { active = false; };
   }, []);
+
   useEffect(() => {
-    if (!canBook) return;
-    let cancelled = false;
+    if (mode !== "list") return;
+    let active = true;
+    const version = ++listVersion.current;
+    const f = appliedFilters.current;
+    void fetchAppointmentPage({ page, date: f.date, department_code: f.department,
+      practitioner_id: f.doctor, status: f.status, patient_q: f.patient }).then((result) => {
+      if (active && version === listVersion.current) { setAppointments(result.results); setTotal(result.count); setHasNext(Boolean(result.next)); }
+    }).catch((err: unknown) => { if (active) setError(errorMessage(err)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [mode, page]);
+
+  useEffect(() => {
+    if (mode !== "book" || (!doctorQuery.trim() && !department)) return;
+    let active = true;
+    const key = `${department}|${doctorQuery}`;
+    const code = departments.find((item) => String(item.id) === department)?.code ?? "";
     const timer = window.setTimeout(() => {
-      void searchPractitioners(practitionerQuery, departmentCode)
-        .then((rows) => { if (!cancelled) setPractitioners(rows); })
-        .catch((reason: Error) => { if (!cancelled) toast.error(reason.message || "Could not search practitioners"); });
-    }, 220);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [practitionerQuery, departmentCode, canBook]);
+      void searchPractitioners(doctorQuery, code).then((rows) => {
+        if (active) setDoctorMatches({ key, rows });
+      }).catch((err: unknown) => { if (active) toast.error(errorMessage(err)); });
+    }, 200);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [mode, doctorQuery, department, departments]);
 
-  const chosenPractitioner = practitioners.find((practitioner) => String(practitioner.id) === practitionerId);
-  const chosenSlot = slots.find((slot) => String(slot.id) === slotId);
-  const groupedSlots = useMemo(() => ["Morning", "Afternoon", "Evening"].map((period) => ({
-    period,
-    rows: slots.filter((slot) => slotPeriod(slot.start_at) === period),
-  })).filter((group) => group.rows.length), [slots]);
+  useEffect(() => {
+    if (mode !== "book" || !rescheduleId || !validReschedule) return;
+    let active = true;
+    void fetchAppointment(Number(rescheduleId)).then((item) => {
+      if (!active) return;
+      if (item.status !== "booked") { setError("This appointment can no longer be rescheduled."); return; }
+      setTarget(item); setSlotLoading(true); setDoctor(String(item.practitioner_id));
+      setDate(item.appointment_date < nepalDate() ? nepalDate() : item.appointment_date);
+    }).catch((err: unknown) => { if (active) setError(errorMessage(err)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [mode, rescheduleId, validReschedule]);
 
-  async function searchSlots(event: FormEvent) {
-    event.preventDefault();
-    if (!practitionerId || !date) return;
-    setBusy(true); setSlotId(""); setSlots([]); setAvailabilitySearched(false);
-    try {
-      const available = await fetchFreeSlots(Number(practitionerId), date);
-      setSlots(available); setAvailabilitySearched(true);
-      if (!available.length) toast.info("No open slots on this date. Try another date or search for the next available day.");
+  useEffect(() => {
+    if (mode !== "book" || !doctor || !date) return;
+    let active = true;
+    void fetchFreeSlotRange(Number(doctor), date).then((items) => {
+      if (active) setSlots(items);
+    }).catch((err: unknown) => { if (active) setSlotError(errorMessage(err)); })
+      .finally(() => { if (active) setSlotLoading(false); });
+    return () => { active = false; };
+  }, [mode, doctor, date, slotRevision]);
+
+  const groups = useMemo(() => {
+    const grouped = new Map<string, FreeSlot[]>();
+    for (const slot of slots) {
+      if (target && (slot.practitioner_id !== target.practitioner_id || slot.department_name !== target.department_name)) continue;
+      const day = nepalDate(slot.start_at);
+      grouped.set(day, [...(grouped.get(day) ?? []), slot]);
     }
-    catch (reason) { toast.error(reason instanceof Error ? reason.message : "Could not load available times"); }
-    finally { setBusy(false); }
+    return [...grouped.entries()];
+  }, [slots, target]);
+  const selectedSlot = slots.find((slot) => String(slot.id) === slotId);
+  const matchKey = `${department}|${doctorQuery}`;
+  const visibleDoctors = (doctorMatches?.key === matchKey ? doctorMatches.rows : doctors).filter((item) =>
+    (!department || item.department_id === Number(department)) &&
+    (!doctorQuery || `${item.name} ${item.specialty}`.toLowerCase().includes(doctorQuery.toLowerCase()))
+  );
+
+  function resetSlots() {
+    setSlots([]); setSlotId(""); setSlotError(""); setSlotLoading(true);
   }
-  async function findNextAvailability() {
-    if (!practitionerId || !date) return;
-    setBusy(true); setSlots([]); setSlotId(""); setAvailabilitySearched(false);
-    const loadingToast = toast.loading("Checking the next 30 days for an open appointment time…");
+  async function reload(next = filters) {
+    appliedFilters.current = next;
+    const version = ++listVersion.current;
+    setBusy(true); setError("");
     try {
-      const start = new Date(`${date}T12:00:00+05:45`);
-      for (let offset = 1; offset <= 30; offset += 1) {
-        const next = new Date(start.getTime() + offset * 86400000);
-        const nextDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu", year: "numeric", month: "2-digit", day: "2-digit" }).format(next);
-        const available = await fetchFreeSlots(Number(practitionerId), nextDate);
-        if (available.length) {
-          setDate(nextDate); setSlots(available); setAvailabilitySearched(true);
-          toast.dismiss(loadingToast);
-          toast.success(`Found ${available.length} open ${available.length === 1 ? "time" : "times"} on ${nextDate}.`);
-          return;
-        }
-      }
-      setAvailabilitySearched(true);
-      toast.dismiss(loadingToast);
-      toast.info("No open slots were found in the next 30 days. Ask an administrator to review this practitioner's schedule.");
-    } catch (reason) {
-      toast.dismiss(loadingToast);
-      toast.error(reason instanceof Error ? reason.message : "Could not find the next available day");
-    } finally { setBusy(false); }
-  }
-  async function lookupPatients(page = patientPage) {
-    setBusy(true); setSelectedPatient(null); setPatientId(""); setPatientSearchDone(false);
-    try { const response = await searchPatients(patientQuery.trim(), page); setPatientPage(response.page); setPatientResults(response.results); setPatientCount(response.count); setPatientSearchDone(true); }
-    catch (reason) { toast.error(reason instanceof Error ? reason.message : "Could not search patients"); }
+      const result = await fetchAppointmentPage({ page,
+        date: next.date, department_code: next.department, practitioner_id: next.doctor,
+        status: next.status, patient_q: next.patient,
+      });
+      if (version === listVersion.current) { setAppointments(result.results); setTotal(result.count); setHasNext(Boolean(result.next)); }
+    } catch (err) { setError(errorMessage(err)); }
     finally { setBusy(false); }
   }
-  async function book(event: FormEvent) {
-    event.preventDefault();
-    if (!patientId || !slotId || !chosenSlot || !chosenPractitioner) return;
+  async function action(fn: (id: number) => Promise<Appointment>, item: Appointment, message: string) {
+    if (mutationInFlight.current) return;
+    mutationInFlight.current = true;
     setBusy(true);
-    try {
-      const appointment = await bookAppointment({ patient_id: patientId, slot_id: Number(slotId), channel: "counter" });
-      toast.success(`Appointment booked for ${appointment.patient_name} (${appointment.patient_uhid}) with ${appointment.practitioner_name} on ${formatHospitalDateTime(appointment.start_at)}. Reference: ${appointment.id}.`, { duration: 7000 });
-      setSlots([]); setPatientId(""); setSlotId(""); setSelectedPatient(null); setPatientResults([]); setPatientQuery(""); setAvailabilitySearched(false); setPatientSearchDone(false);
-      await reload();
-    } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "Could not book appointment. Search again for current availability.");
-      setSlots([]); setSlotId("");
-    } finally { setBusy(false); }
-  }
-  async function runAction(action: (id: number) => Promise<Appointment>, item: Appointment, success: string) {
-    setBusy(true);
-    try { await action(item.id); toast.success(success); await reload(); }
-    catch (reason) { toast.error(reason instanceof Error ? reason.message : "Could not update appointment"); }
-    finally { setBusy(false); }
+    try { await fn(item.id); toast.success(message); await reload(); }
+    catch (err) { toast.error(errorMessage(err)); }
+    finally { mutationInFlight.current = false; setBusy(false); }
   }
   async function cancel() {
-    if (!cancelTarget || !cancelReason.trim()) return;
+    if (!cancelTarget || !reason.trim() || mutationInFlight.current) return;
+    mutationInFlight.current = true;
     setBusy(true);
-    try { await cancelAppointment(cancelTarget.id, cancelReason.trim()); toast.success("Appointment cancelled and its slot released."); setCancelTarget(null); setCancelReason(""); await reload(); }
-    catch (reason) { toast.error(reason instanceof Error ? reason.message : "Could not cancel appointment"); }
+    try {
+      await cancelAppointment(cancelTarget.id, reason.trim()); setCancelTarget(null); setReason("");
+      toast.success("Appointment cancelled."); await reload();
+    } catch (err) { toast.error(errorMessage(err)); }
+    finally { mutationInFlight.current = false; setBusy(false); }
+  }
+  async function findPatients(page = 1) {
+    setBusy(true); setPatient(null); setSearched(false);
+    try { const result = await searchPatients(patientQuery.trim(), page); setPatients(result.results); setPatientPage(result.page); setPatientCount(result.count); setSearched(true); }
+    catch (err) { toast.error(errorMessage(err)); }
     finally { setBusy(false); }
   }
-  async function reschedule(event: FormEvent) {
-    event.preventDefault(); if (rescheduleTarget === null || !slotId) return;
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!selectedSlot || (!target && !patient) || mutationInFlight.current) return;
+    mutationInFlight.current = true;
+    setUncertain(false);
     setBusy(true);
-    try { const updated = await rescheduleAppointment(rescheduleTarget, Number(slotId)); toast.success(`Appointment moved to ${formatHospitalDateTime(updated.start_at)} with ${updated.practitioner_name}.`); setRescheduleTarget(null); setSlots([]); setSlotId(""); await reload(); }
-    catch (reason) { toast.error(reason instanceof Error ? reason.message : "Could not reschedule appointment"); setSlots([]); setSlotId(""); }
-    finally { setBusy(false); }
-  }
-  function startReschedule(item: Appointment) {
-    setRescheduleTarget(item.id); setPractitionerId(String(item.practitioner_id)); setPractitionerQuery(item.practitioner_name);
-    setDepartmentCode(""); setDate(item.appointment_date); setSlots([]); setSlotId(""); window.scrollTo({ top: 0, behavior: "smooth" });
+    try {
+      if (target) await rescheduleAppointment(target.id, selectedSlot.id);
+      else if (patient) {
+        const data = { patient_id: patient.id, slot_id: selectedSlot.id, channel: "counter" as const };
+        const payload = JSON.stringify(data);
+        if (intent.current?.payload !== payload) intent.current = { payload, key: await bookingKey(bookingScope, data), data };
+        await bookAppointment(data, intent.current.key);
+        await clearBookingKey(bookingScope, data);
+        intent.current = null;
+      }
+      toast.success(target ? "Appointment rescheduled." : "Appointment booked.");
+      navigate(routes.appointments);
+    } catch (err) {
+      if (!target && intent.current) setUncertain(!(err instanceof ApiError) || err.status >= 500);
+      toast.error(errorMessage(err)); resetSlots();
+      // Refresh availability without replaying the mutation.
+      setSlotRevision(value => value + 1);
+    } finally { mutationInFlight.current = false; setBusy(false); }
   }
 
-  return <div className="page-stack">
-    <PageHeader eyebrow="Patient care · Scheduling" title="Appointments" description="Find a practitioner, review live availability, and manage facility appointments." />
-    {canBook && <>
-      <form className="card appointment-search form-grid" onSubmit={(event) => void searchSlots(event)}>
-        <h2 className="form-span">{rescheduleTarget === null ? "Find an appointment time" : "Choose a new appointment time"}</h2>
-        <div className="appointment-search-department"><label>Department<select value={departmentCode} onChange={(event) => { setDepartmentCode(event.target.value); setPractitionerId(""); setSlots([]); setSlotId(""); setAvailabilitySearched(false); }}>
-          <option value="">All departments</option>{departments.map((department) => <option key={department.id} value={department.code}>{department.name} ({department.practitioner_count})</option>)}
-        </select></label><Button type="submit" disabled={busy || !practitionerId || !date}>{busy ? "Loading availability…" : "Show available times"}</Button></div>
-        <label>Practitioner<input type="search" value={practitionerQuery} onChange={(event) => { setPractitionerQuery(event.target.value); setPractitionerId(""); setSlots([]); setSlotId(""); setAvailabilitySearched(false); }} placeholder="Search by name or specialty" autoComplete="off" aria-describedby="practitioner-help" />
-          <span id="practitioner-help" className="field-help">Select a practitioner to see their schedule. Practitioner IDs are handled automatically.</span>
-          {practitionerQuery.trim() && !practitionerId && <div className="practitioner-options" role="listbox" aria-label="Practitioner search results">
-            {practitioners.length ? practitioners.map((practitioner) => <button type="button" role="option" aria-selected="false" key={practitioner.id} onClick={() => { setPractitionerId(String(practitioner.id)); setPractitionerQuery(practitioner.name); }}>
-              <strong>{practitioner.name}</strong><span>{[practitioner.designation, practitioner.specialty, practitioner.department_name].filter(Boolean).join(" · ")}</span>
-            </button>) : <p>No active practitioners match. Try another name or department.</p>}
-          </div>}
-        </label>
-        <label>Date<input type="date" required min={kathmanduToday()} value={date} onChange={(event) => { setDate(event.target.value); setSlots([]); setSlotId(""); setAvailabilitySearched(false); }} /></label>
-      </form>
-
-      {slots.length === 0 && practitionerId && date && !availabilitySearched && !busy && <p className="availability-hint">Choose “Show available times” to check the live schedule for this practitioner.</p>}
-      {slots.length === 0 && availabilitySearched && !busy && <div className="availability-empty"><EmptyState title="No available times" description="There are no open slots for this practitioner on that date." /><Button type="button" variant="secondary" onClick={() => void findNextAvailability()}>Find next available day</Button></div>}
-      {slots.length > 0 && <section className="card slot-picker">
-        <div className="slot-picker-heading"><div><p className="page-eyebrow">Live availability · {facility}</p><h2>{rescheduleTarget === null ? "Choose a time" : "Choose a replacement time"}</h2><p>{chosenPractitioner?.name ?? practitioners.find((item) => String(item.id) === practitionerId)?.name} · {date}</p></div><Badge tone="success">{slots.length} available</Badge></div>
-        {groupedSlots.map((group) => <fieldset className="slot-period" key={group.period}><legend>{group.period}</legend><div className="slot-options">{group.rows.map((slot) => <button type="button" key={slot.id} className={`slot-option ${slotId === String(slot.id) ? "selected" : ""}`} aria-pressed={slotId === String(slot.id)} onClick={() => { setSlotId(String(slot.id)); setSelectedPatient(null); setPatientId(""); }}>
-          <strong>{formatHospitalTime(slot.start_at)}</strong><span>until {formatHospitalTime(slot.end_at)}</span>
-        </button>)}</div></fieldset>)}
-        {rescheduleTarget !== null && <form className="slot-confirm-row" onSubmit={(event) => void reschedule(event)}><p>{chosenSlot ? `New time: ${formatHospitalDateTime(chosenSlot.start_at)}` : "Select a time to continue."}</p><Button disabled={busy || !slotId}>{busy ? "Updating…" : "Confirm reschedule"}</Button><Button variant="secondary" type="button" onClick={() => { setRescheduleTarget(null); setSlots([]); setSlotId(""); }}>Keep current appointment</Button></form>}
+  if (mode === "book") return <div className="page-stack appointment-workflow">
+    <Link className="appointment-back" to={routes.appointments}><ArrowLeft size={16}/> Back to appointments</Link>
+    <PageHeader eyebrow="Patient care · Scheduling" title={rescheduleId ? "Reschedule appointment" : "Book an appointment"} description="Choose a doctor to see available times in Nepal time." />
+    {!validReschedule && <FeedbackMessage kind="error">Invalid appointment reference.</FeedbackMessage>}
+    {uncertain && <Button variant="secondary" disabled={busy} onClick={() => void retryBooking()}>Check / retry same booking</Button>}
+    {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
+    {(!rescheduleId || target) && <>
+      <section className="card appointment-doctor-picker">
+        <h2>1. Choose a doctor</h2>
+        <div className="appointment-picker-fields">
+          <label>Department<select disabled={Boolean(rescheduleId) || busy} value={department} onChange={(event) => {
+            setDepartment(event.target.value); setDoctor(""); setDoctorQuery(""); setSlots([]); setSlotId(""); setSlotLoading(false);
+          }}><option value="">All departments</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label>Search doctors<TextInput disabled={Boolean(rescheduleId) || busy} type="search" placeholder="Name or specialty" value={doctorQuery} onChange={(event) => setDoctorQuery(event.target.value)} /></label>
+          <label>Doctor<select disabled={Boolean(rescheduleId) || busy} value={doctor} onChange={(event) => { resetSlots(); setDoctor(event.target.value); setSlotLoading(Boolean(event.target.value)); }}>
+            <option value="">Select a doctor</option>
+            {doctor && !visibleDoctors.some((item) => String(item.id) === doctor) && <option value={doctor}>{target?.practitioner_name ?? doctors.find((item) => String(item.id) === doctor)?.name ?? "Selected doctor"}</option>}
+            {visibleDoctors.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.specialty || item.department_name || "Doctor"}</option>)}
+          </select></label>
+        </div>
+      </section>
+      {doctor && <section className="card slot-picker">
+        <div className="slot-picker-heading"><div><p className="page-eyebrow">Live availability</p><h2>2. Choose a time</h2><p>Open slots for the next 14 days from the selected date.</p></div></div>
+        <div className="availability-controls">
+          <label>Start date<input type="date" min={nepalDate()} value={date} onChange={(event) => {
+            if (!event.target.value) return;
+            resetSlots(); setDate(event.target.value);
+          }}/></label>
+          <Button type="button" variant="secondary" disabled={date <= nepalDate()} onClick={() => { resetSlots(); setDate(addDays(date, -14) < nepalDate() ? nepalDate() : addDays(date, -14)); }}>Previous</Button>
+          <Button type="button" variant="secondary" onClick={() => { resetSlots(); setDate(addDays(date, 14)); }}>Next 14 days</Button>
+        </div>
+        {slotLoading ? <p role="status">Loading available times…</p> : slotError ? <FeedbackMessage kind="error">{slotError}</FeedbackMessage> : !groups.length
+          ? <EmptyState title="No open times in this period" description="Try the next 14 days or choose another doctor." />
+          : groups.map(([day, rows]) => <fieldset className="slot-period" key={day}><legend>{dayLabel(day)}</legend>
+            <div className="slot-options">{rows.map((slot) => <button key={slot.id} type="button" className={`slot-option ${slotId === String(slot.id) ? "selected" : ""}`} aria-pressed={slotId === String(slot.id)} onClick={() => setSlotId(String(slot.id))}>
+              <strong>{formatHospitalTime(slot.start_at)}</strong><span>Until {formatHospitalTime(slot.end_at)}</span>
+            </button>)}</div></fieldset>)}
       </section>}
-
-      {slots.length > 0 && slotId && rescheduleTarget === null && <form className="card booking-confirmation" onSubmit={(event) => void book(event)}>
-        <div><p className="page-eyebrow">Booking · Step 2</p><h2>Find and confirm the patient</h2><p>Patient records are searched through your facility access. Restricted-record rules are applied by the server.</p></div>
-        {!canSearchPatients ? <FeedbackMessage kind="error">Your account can book appointments but does not have patient-search permission. Ask an administrator to grant the required access.</FeedbackMessage> : <>
-          <label>Search patient by UHID, name, or phone<TextInput value={patientQuery} onChange={(event) => { setPatientQuery(event.target.value); setPatientPage(1); setPatientSearchDone(false); setPatientResults([]); setSelectedPatient(null); setPatientId(""); }} placeholder="e.g. UHID, patient name, or phone" /></label>
-          <Button type="button" variant="secondary" disabled={busy || patientQuery.trim().length < 2} onClick={() => void lookupPatients()}>{busy ? "Searching…" : "Search patients"}</Button>
-          {patientResults.length > 0 && <div className="patient-choice-list" role="radiogroup" aria-label="Patient search results">{patientResults.map((patient) => <button className={`patient-choice ${patientId === patient.id ? "selected" : ""}`} type="button" role="radio" aria-checked={patientId === patient.id} key={patient.id} onClick={() => { setPatientId(patient.id); setSelectedPatient(patient); }}><strong>{patient.name}</strong><span>{patient.uhid} · {patient.sex} · {patient.status}</span></button>)}{patientCount > 20 && <div className="pagination-controls"><button type="button" disabled={busy || patientPage <= 1} onClick={() => void lookupPatients(patientPage - 1)}>Previous</button><span>Page {patientPage} · {patientCount} matches</span><button type="button" disabled={busy || patientPage * 20 >= patientCount} onClick={() => void lookupPatients(patientPage + 1)}>Next</button></div>}</div>}
-          {patientSearchDone && patientResults.length === 0 && <p className="field-help">No matching patient found. Search by UHID, full name, or phone number.</p>}
-          {selectedPatient && chosenSlot && <div className="booking-summary" aria-live="polite"><h3>Review before booking</h3><dl><div><dt>Patient</dt><dd>{selectedPatient.name} · {selectedPatient.uhid}</dd></div><div><dt>Practitioner</dt><dd>{chosenPractitioner?.name ?? chosenSlot.practitioner_name}</dd></div><div><dt>Department</dt><dd>{chosenPractitioner?.department_name ?? chosenSlot.department_name}</dd></div><div><dt>Date and time</dt><dd>{formatHospitalDateTime(chosenSlot.start_at)} – {formatHospitalTime(chosenSlot.end_at)}</dd></div><div><dt>Facility</dt><dd>{facility}</dd></div></dl><Button disabled={busy}>{busy ? "Booking…" : "Confirm and book appointment"}</Button></div>}
-        </>}
+      {selectedSlot && <form className="card booking-confirmation" onSubmit={(event) => void submit(event)}>
+        <div><p className="page-eyebrow">Review booking</p><h2>{target ? "Confirm new time" : "3. Find the patient"}</h2>
+          <p>{selectedSlot.practitioner_name} · {formatHospitalDateTime(selectedSlot.start_at)} · {facility}</p></div>
+        {!target && (!canSearchPatients ? <FeedbackMessage kind="error">Patient search permission is required to book.</FeedbackMessage> : <>
+          <label>Patient name, UHID or phone<TextInput value={patientQuery} onChange={(event) => {
+            setPatientQuery(event.target.value); setPatient(null); setPatients([]); setSearched(false);
+          }} placeholder="Search patient"/></label>
+          <Button type="button" variant="secondary" disabled={busy || patientQuery.trim().length < 2} onClick={() => void findPatients()}>Search patients</Button>
+          <div className="patient-choice-list">{patients.map((item) => <button key={item.id} type="button" className={`patient-choice ${patient?.id === item.id ? "selected" : ""}`} aria-pressed={patient?.id === item.id} onClick={() => setPatient(item)}>
+            <strong>{item.name}</strong><span>{item.uhid} · {item.sex}</span></button>)}</div>
+          {searched && patientCount > 20 && <div className="pagination-controls">
+            <Button type="button" variant="secondary" disabled={busy || patientPage <= 1} onClick={() => void findPatients(patientPage - 1)}>Previous</Button>
+            <span>Page {patientPage} · {patientCount} matches</span>
+            <Button type="button" variant="secondary" disabled={busy || patientPage * 20 >= patientCount} onClick={() => void findPatients(patientPage + 1)}>Next</Button>
+          </div>}
+          {searched && !patients.length && <p>No matching patients found.</p>}
+        </>)}
+        {patient && !target && <p>Selected patient · {patient.name} · {patient.uhid}</p>}
+        <Button disabled={busy || (!target && (!canSearchPatients || !patient))}>{busy ? "Saving…" : target ? "Confirm reschedule" : "Confirm booking"}</Button>
       </form>}
     </>}
+    {rescheduleId && validReschedule && !target && !error && <p role="status">Loading appointment…</p>}
+  </div>;
 
-    <section className="card appointment-list"><div className="list-heading"><div><p className="page-eyebrow">Facility schedule</p><h2>Appointments</h2></div><div className="list-tools"><label>Date<input type="date" value={listDate} onChange={(event) => setListDate(event.target.value)} /></label><label>Department<select value={listDepartment} onChange={(event) => setListDepartment(event.target.value)}><option value="">All departments</option>{departments.map((item) => <option key={item.id} value={item.code}>{item.name}</option>)}</select></label><label>Practitioner<select value={listPractitioner} onChange={(event) => setListPractitioner(event.target.value)}><option value="">All practitioners</option>{facilityPractitioners.map((practitioner) => <option key={practitioner.id} value={practitioner.id}>{practitioner.name}</option>)}</select></label><label>Status<select value={listStatus} onChange={(event) => setListStatus(event.target.value)}><option value="">All statuses</option>{["held", "booked", "checked_in", "in_consultation", "completed", "cancelled", "expired", "rescheduled"].map((item) => <option key={item} value={item}>{item.replaceAll("_", " ")}</option>)}</select></label><label>Patient<TextInput value={listPatientQuery} onChange={(event) => setListPatientQuery(event.target.value)} placeholder="Name or UHID" /></label><Button variant="secondary" type="button" disabled={busy} onClick={() => { setBusy(true); void reload().catch((reason: Error) => toast.error(reason.message)).finally(() => setBusy(false)); }}>Apply filters</Button></div></div>
-      {appointments.length === 0 ? <EmptyState title="No appointments found" description="Adjust your filters or refresh to check this facility’s schedule." /> : <DataTable><thead><tr><th>Date</th><th>Time</th><th>Patient</th><th>Practitioner</th><th>Department</th><th>Status</th><th>Channel</th><th>Actions</th></tr></thead><tbody>{appointments.map((item) => <tr key={item.id}><td>{item.appointment_date}</td><td>{formatHospitalTime(item.start_at)} – {formatHospitalTime(item.end_at)}</td><td><strong>{item.patient_name}</strong><span className="table-subtitle">{item.patient_uhid}</span></td><td>{item.practitioner_name}</td><td>{item.department_name}</td><td><Badge tone={item.status === "completed" ? "success" : item.status === "cancelled" || item.status === "no_show" ? "warning" : "info"}>{item.status.replaceAll("_", " ")}</Badge></td><td>{item.channel.replaceAll("_", " ")}</td><td><div className="row-actions"><Button variant="quiet" className="button-sm" onClick={() => setDetailTarget(item)}>View</Button>{canBook && item.status === "held" && <Button variant="quiet" className="button-sm" disabled={busy} onClick={() => void runAction(confirmAppointment, item, "Appointment confirmed.")}>Confirm</Button>}{canBook && ["held", "booked"].includes(item.status) && <><Button variant="quiet" className="button-sm" disabled={busy} onClick={() => { setCancelTarget(item); setCancelReason(""); }}>Cancel</Button><Button variant="quiet" className="button-sm" disabled={busy} onClick={() => startReschedule(item)}>Reschedule</Button></>}{canBook && item.status === "booked" && <><Button variant="quiet" className="button-sm" disabled={busy} onClick={() => void runAction(checkInAppointment, item, "Patient checked in.")}>Check in</Button><Button variant="quiet" className="button-sm" disabled={busy} onClick={() => void runAction(markNoShow, item, "Appointment marked no-show.")}>No-show</Button></>}{canTreat && item.status === "checked_in" && <Button variant="quiet" className="button-sm" disabled={busy} onClick={() => void runAction(startConsultation, item, "Consultation started.")}>Start consultation</Button>}{canTreat && item.status === "in_consultation" && <Button variant="quiet" className="button-sm" disabled={busy} onClick={() => void runAction(completeAppointment, item, "Consultation completed.")}>Complete</Button>}</div></td></tr>)}</tbody></DataTable>}</section>
-    {detailTarget && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailTarget(null); }}><section className="dialog appointment-detail" role="dialog" aria-modal="true" aria-labelledby="appointment-detail-title"><h2 id="appointment-detail-title">Appointment details</h2><p>Reference {detailTarget.id}</p><dl><div><dt>Patient</dt><dd>{detailTarget.patient_name} · {detailTarget.patient_uhid}</dd></div><div><dt>Practitioner</dt><dd>{detailTarget.practitioner_name}</dd></div><div><dt>Department</dt><dd>{detailTarget.department_name}</dd></div><div><dt>Date and time</dt><dd>{formatHospitalDateTime(detailTarget.start_at)} – {formatHospitalTime(detailTarget.end_at)}</dd></div><div><dt>Facility</dt><dd>{facility}</dd></div><div><dt>Status</dt><dd>{detailTarget.status.replaceAll("_", " ")}</dd></div><div><dt>Booking channel</dt><dd>{detailTarget.channel.replaceAll("_", " ")}</dd></div>{detailTarget.cancel_reason && <div><dt>Cancellation reason</dt><dd>{detailTarget.cancel_reason}</dd></div>}</dl><Button variant="secondary" type="button" onClick={() => setDetailTarget(null)}>Close</Button></section></div>}
-    <ConfirmDialog open={Boolean(cancelTarget)} title="Cancel appointment" description="This will cancel the appointment and release its time slot." confirmLabel={busy ? "Cancelling…" : "Cancel appointment"} onCancel={() => setCancelTarget(null)} onConfirm={() => void cancel()}><label className="dialog-field">Reason for cancellation<TextInput maxLength={200} required value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} placeholder="Enter a brief reason" /></label></ConfirmDialog>
+  async function retryBooking() {
+    const pending = intent.current;
+    if (!pending || mutationInFlight.current) return;
+    mutationInFlight.current = true; setBusy(true);
+    try {
+      await bookAppointment(pending.data, pending.key);
+      await clearBookingKey(bookingScope, pending.data);
+      intent.current = null; setUncertain(false);
+      toast.success("Appointment booked."); navigate(routes.appointments);
+    } catch (err) {
+      if (err instanceof ApiError && err.status < 500) setUncertain(false);
+      toast.error(errorMessage(err));
+    } finally { mutationInFlight.current = false; setBusy(false); }
+  }
+  return <div className="page-stack">
+    <PageHeader eyebrow="Patient care · Scheduling" title="Appointments" description="Review and manage appointments at your facility." />
+    <div className="appointment-page-tools">
+      {canBook && <Link className="appointment-primary-link" to={routes.appointmentBook}><CalendarPlus size={17}/> Find appointment time</Link>}
+    </div>
+    {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
+    <section className="card appointment-list">
+      <div className="appointment-list-header"><div><p className="page-eyebrow">Facility schedule</p><h2>Appointment list</h2><p>Recently created bookings appear first.</p></div></div>
+      <form className="appointment-filters" onSubmit={(event) => { event.preventDefault(); if (page !== 1) { appliedFilters.current = filters; setPage(1); } else void reload(); }}>
+        <label>Date<input type="date" value={filters.date} onChange={(event) => setFilters({ ...filters, date: event.target.value })}/></label>
+        <label>Department<select value={filters.department} onChange={(event) => setFilters({ ...filters, department: event.target.value })}>
+          <option value="">All departments</option>{departments.map((item) => <option key={item.id} value={item.code}>{item.name}</option>)}</select></label>
+        <label>Doctor<select value={filters.doctor} onChange={(event) => setFilters({ ...filters, doctor: event.target.value })}>
+          <option value="">All doctors</option>{doctors.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>Status<select value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })}>
+          <option value="">All statuses</option>{statuses.map((item) => <option key={item} value={item}>{label(item)}</option>)}</select></label>
+        <label>Patient<TextInput value={filters.patient} onChange={(event) => setFilters({ ...filters, patient: event.target.value })} placeholder="Name or UHID"/></label>
+        <Button variant="secondary" disabled={busy}>Apply filters</Button>
+        <Button type="button" variant="quiet" disabled={busy} onClick={() => {
+          const clear = { date: "", department: "", doctor: "", status: "", patient: "" }; setFilters(clear); void reload(clear);
+        }}>Clear</Button>
+      </form>
+      {loading ? <p className="appointment-list-note" role="status">Loading appointments…</p> : !appointments.length
+        ? <EmptyState title="No appointments found" description="Change the filters or book an appointment." />
+        : <DataTable><thead><tr><th>Date / time</th><th>Patient</th><th>Doctor</th><th>Department</th><th>Status</th><th>Channel</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{appointments.map((item) => {
+            const actions = appointmentActions(item, canBook, canTreat);
+            return <tr key={item.id}>
+            <td data-label="Date / time"><strong>{item.appointment_date}</strong><span className="table-subtitle">{formatHospitalTime(item.start_at)} – {formatHospitalTime(item.end_at)}</span></td>
+            <td data-label="Patient"><strong>{item.patient_name}</strong><span className="table-subtitle">{item.patient_uhid}</span></td>
+            <td data-label="Doctor">{item.practitioner_name}</td><td data-label="Department">{item.department_name}</td>
+            <td data-label="Status"><span className={`appointment-status status-${item.status}`}>{label(item.status)}</span></td><td data-label="Channel">{label(item.channel)}</td>
+            <td data-label="Actions"><DropdownMenu.Root><DropdownMenu.Trigger asChild><button type="button" className="appointment-menu-trigger" aria-label={`Actions for ${item.patient_name}`}><MoreHorizontal size={20}/></button></DropdownMenu.Trigger>
+              <DropdownMenu.Portal><DropdownMenu.Content className="appointment-menu" align="end" sideOffset={5}>
+                <DropdownMenu.Item onSelect={() => setDetail(item)}>View details</DropdownMenu.Item>
+                {actions.reschedule && <DropdownMenu.Item disabled={busy} onSelect={() => navigate(`${routes.appointmentBook}?reschedule=${item.id}`)}>Reschedule</DropdownMenu.Item>}
+                {actions.cancel && <DropdownMenu.Item disabled={busy} className="danger" onSelect={() => { setCancelTarget(item); setReason(""); }}>Cancel appointment</DropdownMenu.Item>}
+                {actions.checkIn && <DropdownMenu.Item disabled={busy} onSelect={() => void action(checkInAppointment, item, "Patient checked in.")}>Check in</DropdownMenu.Item>}
+                {actions.checkIn && <DropdownMenu.Item disabled={busy || !actions.noShow} onSelect={() => void action(markNoShow, item, "Appointment marked no-show.")}>Mark no-show</DropdownMenu.Item>}
+                {actions.start && <DropdownMenu.Item disabled={busy} onSelect={() => void action(startConsultation, item, "Consultation started.")}>Start consultation</DropdownMenu.Item>}
+                {actions.complete && <DropdownMenu.Item disabled={busy} onSelect={() => void action(completeAppointment, item, "Consultation completed.")}>Complete consultation</DropdownMenu.Item>}
+              </DropdownMenu.Content></DropdownMenu.Portal>
+            </DropdownMenu.Root></td>
+          </tr>; })}</tbody></DataTable>}
+    </section>
+    {mode === "list" && <div className="appointment-page-tools"><span>Page {page} · {total} appointments</span><Button variant="secondary" disabled={page <= 1 || busy} onClick={() => setPage(p => p - 1)}>Previous</Button><Button variant="secondary" disabled={!hasNext || busy} onClick={() => setPage(p => p + 1)}>Next</Button></div>}
+    {detail && <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null); }}>
+      <section className="dialog appointment-detail" role="dialog" aria-modal="true" aria-labelledby="appointment-detail-title">
+        <h2 id="appointment-detail-title">Appointment details</h2><p>Reference {detail.id}</p>
+        <dl>{[["Patient", `${detail.patient_name} · ${detail.patient_uhid}`], ["Doctor", detail.practitioner_name], ["Department", detail.department_name],
+          ["Date and time", `${formatHospitalDateTime(detail.start_at)} – ${formatHospitalTime(detail.end_at)}`], ["Facility", facility],
+          ["Status", label(detail.status)], ["Channel", label(detail.channel)], ...(detail.cancel_reason ? [["Cancellation reason", detail.cancel_reason]] : [])]
+          .map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+        <Button variant="secondary" type="button" onClick={() => setDetail(null)}>Close</Button>
+      </section>
+    </div>}
+    <ConfirmDialog open={Boolean(cancelTarget)} title="Cancel appointment" description="This releases the appointment slot." confirmLabel={busy ? "Cancelling…" : "Cancel appointment"} onCancel={() => setCancelTarget(null)} onConfirm={() => void cancel()}>
+      <label className="dialog-field">Reason for cancellation<TextInput maxLength={200} required value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Enter a brief reason"/></label>
+    </ConfirmDialog>
   </div>;
 }

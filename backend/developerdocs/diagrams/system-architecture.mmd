@@ -1,10 +1,14 @@
 flowchart LR
-  Browser[React + TypeScript + Vite] -->|JSON + JWT + facility context| API[Django REST API]
-  API --> Core[core]
-  API --> Identity[identity]
-  API --> Patients[patients]
-  API --> Scheduling[scheduling]
+  Browser[React / TypeScript / Vite] -->|JSON and JWT| API[Django REST API]
+  API --> Core[Core]
+  API --> Identity[Identity]
+  API --> Patients[Patients]
+  API --> Scheduling[Scheduling]
+  API --> Portal[Portal]
   Core --> DB[(PostgreSQL)]
   Identity --> DB
   Patients --> DB
   Scheduling --> DB
+  Portal --> DB
+  Identity --> Mail[SMTP or local email outbox]
+  Portal --> SMS[SMS provider interface]

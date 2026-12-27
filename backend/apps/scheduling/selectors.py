@@ -1,27 +1,86 @@
 """Read-only lookups that other modules (e.g. the patient portal) may call,
 so they don't query scheduling's tables themselves."""
 
-from django.db.models import Q
+from zoneinfo import ZoneInfo
+
+from django.db.models import Exists, F, IntegerField, OuterRef, Q
+from django.db.models.functions import Cast, Extract, ExtractWeekDay, TruncDate, TruncTime
 from django.utils import timezone
 
-from apps.identity.models import PractitionerProfile, StaffProfile
+from apps.identity.models import PractitionerProfile, RoleAssignment, StaffProfile
 
-from .models import Appointment, DoctorSchedule
+from .models import Appointment, Slot
 
 
-def bookable_doctors(today=None):
-    """Active doctors who have an active schedule that is still valid today or later."""
-    today = today or timezone.localdate()
-    with_schedule = (
-        DoctorSchedule.objects.filter(is_active=True)
-        .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=today))
-        .values("practitioner_id")
+def eligible_slots(*, future_only=True):
+    """The common eligibility boundary for discovery and transactional booking."""
+    tz = ZoneInfo("Asia/Kathmandu")
+    today = timezone.localdate()
+    roles = RoleAssignment.objects.filter(
+        user_id=OuterRef("practitioner__staff__user_id"), group__name="Doctor",
+        facility_id=OuterRef("facility_id"), revoked_at__isnull=True,
+        valid_from__lte=today,
+    ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=OuterRef("slot_day"))).filter(
+        Q(department__isnull=True) | Q(department_id=OuterRef("department_id"),
+            department_id__exact=OuterRef("practitioner__staff__department_id"))
     )
-    return (
-        PractitionerProfile.objects.filter(pk__in=with_schedule, staff__status=StaffProfile.Status.ACTIVE)
-        .select_related("staff", "staff__department")
-        .order_by("staff__full_name")
-    )
+    return Slot.objects.annotate(
+        slot_day=TruncDate("start_at", tzinfo=tz),
+        slot_end_day=TruncDate("end_at", tzinfo=tz),
+        slot_weekday=ExtractWeekDay("start_at", tzinfo=tz),
+        slot_clock=TruncTime("start_at", tzinfo=tz),
+        end_clock=TruncTime("end_at", tzinfo=tz),
+        doctor_role=Exists(roles),
+    ).annotate(
+        elapsed_seconds=Cast(Extract("end_at", "epoch") - Extract("start_at", "epoch"), IntegerField()),
+        offset_seconds=Cast(Extract("slot_clock", "epoch") - Extract("schedule__start_time", "epoch"), IntegerField()),
+    ).annotate(
+        grid_offset=F("offset_seconds") % (F("schedule__slot_minutes") * 60),
+    ).filter(
+        is_blocked=False,
+        facility__is_active=True, department__is_active=True,
+        department__facility_id=F("facility_id"),
+        schedule__is_active=True, schedule__facility_id=F("facility_id"),
+        schedule__department_id=F("department_id"),
+        schedule__practitioner_id=F("practitioner_id"),
+        practitioner__staff__status=StaffProfile.Status.ACTIVE,
+        practitioner__staff__user__is_active=True,
+        practitioner__staff__facility_id=F("facility_id"),
+        doctor_role=True, schedule__valid_from__lte=F("slot_day"),
+        slot_weekday=F("schedule__weekday") + 1,
+        slot_clock__gte=F("schedule__start_time"),
+        end_clock__lte=F("schedule__end_time"), slot_day=F("slot_end_day"),
+        elapsed_seconds=F("schedule__slot_minutes") * 60, grid_offset=0,
+    ).filter(
+        Q(practitioner__staff__department__isnull=True) |
+        Q(practitioner__staff__department_id=F("department_id"))
+    ).filter(
+        Q(schedule__valid_to__isnull=True) | Q(schedule__valid_to__gte=F("slot_day"))
+    ).filter(
+        Q(practitioner__valid_until__isnull=True) | Q(practitioner__valid_until__gte=F("slot_day"))
+    ).filter(**({"start_at__gt": timezone.now()} if future_only else {}))
+
+
+def available_slots():
+    now = timezone.now()
+    occupied = Appointment.objects.filter(status__in=[
+        Appointment.Status.BOOKED, Appointment.Status.CHECKED_IN, Appointment.Status.IN_CONSULTATION
+    ]).values("slot_id")
+    holds = Appointment.objects.filter(status=Appointment.Status.HELD, hold_expires_at__gt=now).values("slot_id")
+    return eligible_slots().exclude(pk__in=occupied).exclude(pk__in=holds)
+
+
+def bookable_doctors(today=None, facility_id=None, department_id=None):
+    slots = available_slots()
+    if today:
+        slots = slots.filter(slot_day__gte=today)
+    if facility_id is not None:
+        slots = slots.filter(facility_id=facility_id)
+    if department_id is not None:
+        slots = slots.filter(department_id=department_id)
+    return PractitionerProfile.objects.filter(pk__in=slots.values("practitioner_id")).select_related(
+        "staff", "staff__department"
+    ).order_by("staff__full_name")
 
 
 def appointments_for_patient(patient_id):
@@ -29,7 +88,7 @@ def appointments_for_patient(patient_id):
     return (
         Appointment.objects.filter(patient_id=patient_id)
         .select_related("slot", "slot__department", "practitioner__staff")
-        .order_by("-slot__start_at")
+        .order_by("-slot__start_at", "-pk")
     )
 
 

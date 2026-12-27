@@ -10,6 +10,8 @@ from apps.core.audit import record_security_event
 from apps.core.models import FacilityModule
 from apps.core.modules import ensure_facility_modules, set_module_enabled
 
+from .delegation import management_scope, is_system_admin, role_is_delegatable
+from rest_framework.exceptions import PermissionDenied
 from .access import department_for_request, department_scope_is_valid, effective_permission_codes, facility_for_request
 from .models import RolePermission
 from .permissions import require_module, require_permission
@@ -68,6 +70,8 @@ def toggle_module(request, code):
     facility, error = _facility_or_400(request)
     if error:
         return error
+    if management_scope(request).department:
+        raise PermissionDenied("Module changes require facility-wide access.")
     payload = ToggleModuleSerializer(data=request.data)
     payload.is_valid(raise_exception=True)
     try:
@@ -168,8 +172,34 @@ def me_access_payload(request):
             department=department_for_request(request),
         )
     )
+    if not department_scope_is_valid(request):
+        permissions = []
+    # Patient merge operations require explicit role grants even for superusers.
+    from .access import granted_permission_codes
+    explicit_wide = granted_permission_codes(request.user, facility=facility, explicit_only=True) if facility else set()
+    explicit_scoped = granted_permission_codes(request.user, facility=facility,
+        department=department_for_request(request), explicit_only=True) if facility else set()
+    merge_codes = {"registration.review_duplicates", "registration.merge_patient", "registration.read_merge_history"}
+    permissions = [p for p in permissions if p not in merge_codes or
+        p in (explicit_scoped if p == "registration.review_duplicates" else explicit_wide)]
+    from rest_framework.exceptions import PermissionDenied
+    administration = None
+    if facility:
+        try:
+            scope = management_scope(request)
+        except PermissionDenied:
+            pass
+        else:
+            administration = {
+                "department": scope.department.code if scope.department else None,
+                "delegatable_roles": [name for name in ROLES if is_system_admin(request.user) or role_is_delegatable(name)],
+            }
     return {
+        "administration": administration,
         "facility": facility.code if facility else None,
         "permissions": permissions,
+        "facility_permissions": sorted(p for p in effective_permission_codes(request.user, facility=facility)
+            if p not in {"registration.grant_patient_access", "registration.revoke_patient_access"}
+            or p in explicit_wide) if facility and department_scope_is_valid(request) else [],
         "modules": modules,
     }

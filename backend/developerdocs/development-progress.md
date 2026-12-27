@@ -1,36 +1,115 @@
-# Development progress record
+# Development progress
 
-This record separates source-confirmed implementation from verification evidence. Repository history is available through Git; the current checked-out branch at documentation inspection was `bhaskar`, with HEAD `d6a3e53` (merge from `gitlab/main`). The working tree already contained application modifications and untracked files before this documentation work. No phase status is inferred from a task prompt alone.
+| Phase | Status and scope |
+|---|---|
+| B2B1–B2B6 | Django Admin security hardening for tokens, RBAC, patients, scheduling, core, identity and portal |
+| B3A–B3I | Authorization delegation, authentication lifecycle, patient portal ownership, scheduling and integration hardening |
+| B3J | Opt-in local OTP delivery with encrypted private outbox |
+| B3K | Explicit synthetic provenance for authorized local development database use |
+| B3L | Staff invitation, email delivery, assisted password reset and automatic sign-in after setup |
+| B3M | Documentation consolidation and PDF regeneration |
+| C1 | In development by another team member on a separate branch |
+| C2A and later | Pending |
 
-| Phase / area | Objective and implementation found | Key source areas | Status |
-|---|---|---|---|
-| Core and identity foundation | Facility/department context, custom user, staff profiles, practitioner profiles, roles, dated role assignments, module switches, security audit events | `backend/apps/core/`, `backend/apps/identity/` | Implemented; broader suite has recent verification evidence below |
-| Patient identity, MPI and directory | UUID patient primary key, separate UHID, registration/search/detail, facility-scoped paginated directory filters, masked directory contact, encrypted identifiers and privacy filters | `backend/apps/patients/`; migration `0004_patient_uuid_primary_key.py`; `frontend/src/features/patients/` | Completed and verified for this task; no schema migration required |
-| Scheduling and appointments | Real FKs, department/practitioner choices, weekly schedules, slot generation, free-slot query, booking and appointment transitions | `backend/apps/scheduling/`, `identity/clinical_setup_views.py` | Implemented; routes are mounted; tests exist |
-| Frontend architecture and workflows | React feature folders, React Router 7, auth provider, route guards, shared API client, patient, administration and scheduling features | `frontend/src/app/`, `features/`, `shared/` | Implemented in current tree; this doc pass did not rerun frontend checks |
-| B2B1 token Django Admin | Raw refresh token is excluded from display/edit; blacklist records are read-only and deletion restricted | `identity/admin.py`, `identity/tests_token_admin.py` | Implemented; 70 admin-focused tests in aggregate were recently reported passed; inspect testing guide for scope |
-| B2B2 RBAC Django Admin | RBAC and group registrations constrained/read-only; role assignment lifecycle protected | `identity/admin.py`, `identity/tests_rbac_admin.py` | Implemented; same aggregate admin test evidence |
-| B2B3 Patient Django Admin | Patient and sensitive related-record admin operations restricted; privacy and facility scope applied | `patients/admin.py`, `patients/tests_admin.py` | Implemented; same aggregate admin test evidence |
-| B2B4 Scheduling Django Admin | Scheduling model admin is facility/department scoped and lifecycle writes restricted | `scheduling/admin.py`, `scheduling/tests_admin.py` | Implemented; same aggregate admin test evidence |
-| B2B5 Core/Identity Django Admin | Core configuration and security audit records are read-only; user/admin scope and safe token policies included; `NumberSeriesAdmin` uses existing `admin.read` | `core/admin.py`, `core/admin_security.py`, `identity/admin.py`, tests | Implemented; same aggregate admin test evidence |
-| Timestamp base model | Current worktree has `AuditedModel(TimeStampedModel)` with `created_at`/`updated_at` inherited | `core/models.py` | Implemented in working tree; migration/check/test status should be verified before treating as complete |
-| Future HMS modules | Module catalog includes future clinical and operational areas; corresponding APIs/UI are not generally present | `core` module catalog, `identity/rbac_catalog.py` | Partially implemented as catalog/configuration only; do not treat as operational modules |
+## Verification evidence
 
-## Verification evidence available at documentation time
+The B3M request reports 506 backend tests and 53 frontend tests passing, with
+TypeScript build, lint, Django checks, migration drift, OpenAPI validation and
+Python compilation passing. These are prior reported results. See
+[documentation audit](phase-b3m-documentation-audit.md) for checks actually
+performed during B3M.
 
-Recent project work recorded 302 tests across relevant core, identity, patients and scheduling suites passing in an isolated test database, and a separate aggregate of 70 Django Admin-focused tests passing. Django checks, migration dry-run, Python compilation and `git diff --check` were also reported clean in the immediately preceding admin-security work. These are historical run results, not reruns performed while authoring these documents. This documentation pass did not run the application or tests. Confirm current tree results using [testing guide](testing.md).
+Gmail SMTP configuration and authentication were manually verified previously.
+Actual invitation delivery and the complete browser recovery journey remain
+unverified. Production readiness also requires approved SMS and payment
+integrations, operational scheduling, shared throttling, protected backups,
+independent audit protection and deployment review.
 
-The previous Phase B2 validation hit an existing `test_hms_db already exists` prompt when Django attempted to create its test database. Do not answer “yes” unless that database is disposable and its owner has confirmed it; instead configure an isolated disposable test database.
+## Phase B3N2
 
-## Patient Directory task verification (2026-12-17)
+Facility, department and staff lifecycle actions reuse scoped authorization,
+dependency previews, single-use confirmations and security audit events.
+The staff suspended status adds an identity migration. No hard deletion,
+employment reinstatement, queue or schedule retirement features are included.
+See [record lifecycle](record-lifecycle.md) for policy and limitations.
 
-- Backend: 170 tests across `apps.patients.tests_directory`, `apps.patients.tests`, `apps.patients.tests_search` and `apps.scheduling.tests` passed using a newly named disposable PostgreSQL test database; Django removed that test database after the run.
-- Frontend: 25 Node tests passed; `pnpm lint` passed; `pnpm build` passed (TypeScript and Vite).
-- Django `check` passed. `makemigrations --check --dry-run` reported `No changes detected`; no migration was created.
-- Python `compileall` and `git diff --check` passed.
-- OpenAPI schema generation completed and the directory response is documented. The repository-wide generator still reports serializer inference errors for unrelated APIViews; the new directory operation has an explicit unique operation ID.
-- Component-level browser tests are not present in the current frontend test setup; the new frontend API contract and route access behavior are covered by the existing Node test approach.
+## Phase B3N3
 
-## Completion semantics
+Schedule and manual slot lifecycle management uses scoped permissions,
+dependency previews, single-use confirmations and security audit events.
+Identity migration 0013 widens the permission action field. Existing appointment
+history and manual blocks remain preserved. See [record lifecycle](record-lifecycle.md)
+and [scheduling security](scheduling-security.md).
 
-“Implemented” does not imply production deployment, scheduled job orchestration, or verification on every database backend. API/UI integrations are mapped in [frontend integration](frontend-integration.md). Future modules and source areas not independently verified are listed as pending in [known limitations](known-limitations.md).
+## B3N4A — Patient portal and consent lifecycle
+
+Implemented scoped portal suspension and restoration, append-only consent
+management, session revocation and shared lifecycle confirmations. Verification
+results are recorded with the phase completion report.
+
+## B3N4B
+
+Implemented scoped patient correction, versioned encrypted history, contact
+reverification and permission-aware profile controls. See record-lifecycle.md
+for the authorization matrix and patient-portal-otp.md for ownership rules.
+
+## B3N5B
+
+Implemented registration/deactivation serialization and facility-wide portal
+management context. The approved default Hospital administrator grant adds
+registration write. Customized role grants remain preserved. Verification
+results and open policy proposals are recorded in the B3N5 integration audit
+and patient-authorization documentation.
+
+## B3N5C department access
+
+Implemented explicit request, independent approval, renewal and revocation
+with protected history and scoped authorization. Verification is recorded in
+the phase report and test suite. No queue or Phase C1 changes.
+
+## B3N6 frontend lifecycle integration
+
+Reviewed lifecycle navigation, authorization context and confirmation handling.
+Verification and browser coverage limitations are recorded in
+[B3N6 acceptance](phase-b3n6-frontend-acceptance.md).
+
+## B3N7 approved policy assessment
+
+Manual hard deletion is deferred for all current business models. See
+[the eligibility matrix](hard-delete-eligibility.md). No new deletion policy,
+permission or schema change was introduced.
+
+## B3N8 local readiness
+
+Full regression and isolated migration rehearsals passed. See the
+[B3N8 readiness report](phase-b3n8-local-readiness.md) for results, smoke-test
+coverage and limitations. Initial verification did not modify the development database.
+The approved local provisioning follow-up is recorded in the readiness report.
+
+## B3N8 final documentation and local provisioning
+
+The integration follow-up passed 632 backend and 76 frontend tests. The
+synthetic browser check verified authorized Block/Unblock and Department
+Access, plus denial for a superuser without staff. Read-only local checks
+verified the newly provisioned A01 administrator and audit records.
+[B3N8 readiness](phase-b3n8-local-readiness.md) distinguishes these checks
+from manual acceptance and documents remaining limitations. B3N7 hard
+deletion and patient merge reversal remain deferred. Production integrations
+and future modules remain separate.
+
+
+## B3N9 RBAC workspace
+
+Separated role editing, global permission history and facility security
+events into independently routed pages. Added scoped cursor APIs,
+validated filters and PostgreSQL ordering indexes. Existing role grants and
+audit records are preserved. See [security](security.md) and
+[API reference](api-reference.md) for the contracts.
+
+Verification on disposable PostgreSQL passed 636 backend tests and 76 frontend
+tests. The final focused audit suite passed four tests after the search window
+default was added. TypeScript, Vite build, ESLint, Django checks, migration
+drift, strict OpenAPI validation, Python compilation and Git diff checks passed.
+Synthetic browser sessions verified facility event access, denial of global
+history for a facility administrator, and system administrator history access.
+The index migrations were exercised on the disposable instance only.

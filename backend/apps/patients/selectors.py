@@ -4,9 +4,10 @@ import re
 
 from apps.core.models import Facility
 
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch
+from django.utils import timezone
 
-from .models import Patient, PatientContact
+from .models import Patient, PatientContact, PatientDepartmentAccessGrant
 from .normalize import normalize_contact, normalize_name
 from .uhid import is_valid_uhid
 
@@ -39,7 +40,7 @@ def search_patients(query, *, facility: Facility):
         numbers = {n for n in numbers if len(n) >= MIN_PHONE_DIGITS}
         if not numbers:
             return Patient.objects.none(), "none"
-        found = patients.filter(contacts__value_normalized__in=numbers).distinct()
+        found = patients.filter(contacts__value_normalized__in=numbers, contacts__is_current=True).distinct()
         return found.order_by("name_normalized", "pk"), "phone"
 
     name = normalize_name(text)
@@ -99,10 +100,38 @@ def directory_patients(*, facility: Facility, filters: dict):
     ).prefetch_related(Prefetch(
         "contacts",
         queryset=PatientContact.objects.filter(
-            is_primary=True,
+            is_primary=True, is_current=True,
             belongs_to=PatientContact.BelongsTo.SELF,
             kind__in=(PatientContact.Kind.MOBILE, PatientContact.Kind.LANDLINE),
         ).only("id", "patient_id", "kind", "value"),
         to_attr="directory_primary_contacts",
     ))
     return patients, search_kind
+
+
+def patients_in_department(patients, *, facility, department):
+    """A current explicit grant establishes scope, never operation permission."""
+    if not facility or not department or department.facility_id != facility.pk:
+        return patients.none()
+    grants = PatientDepartmentAccessGrant.objects.filter(
+        patient_id=OuterRef("pk"), facility=facility, facility__is_active=True,
+        department=department, department__facility=facility, department__is_active=True,
+        closed_at__isnull=True, expires_at__gt=timezone.now(),
+        patient__registered_facility=facility, patient__is_restricted=False,
+    ).exclude(patient__status=Patient.Status.MERGED)
+    return patients.filter(Exists(grants), registered_facility=facility, is_restricted=False).exclude(
+        status=Patient.Status.MERGED
+    )
+
+
+def authorized_patients(request, facility, permissions=("registration.read",)):
+    from apps.identity.access import department_for_request, department_scope_is_valid, user_has_permission
+    patients = visible_patient_queryset(facility)
+    if not department_scope_is_valid(request):
+        return patients.none()
+    department = department_for_request(request)
+    if not all(user_has_permission(request.user, p, facility=facility, department=department) for p in permissions):
+        return patients.none()
+    if all(user_has_permission(request.user, p, facility=facility) for p in permissions):
+        return patients
+    return patients_in_department(patients, facility=facility, department=department)

@@ -4,11 +4,12 @@ from datetime import date
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.cache import cache
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.core.models import Facility, SecurityAuditEvent
-from apps.identity.models import RoleAssignment, StaffProfile
+from apps.identity.models import ModulePermission, RoleAssignment, RolePermission, StaffProfile
 from apps.identity.rbac import sync_rbac
 
 from .models import Patient, PatientContact
@@ -149,12 +150,19 @@ class PatientSearchApiTests(APITestCase):
         detail = self.client.get(url)
         self.assertEqual(detail.status_code, 200)
         self.assertEqual(detail.json()["uhid"], self.ram.uhid)
-        updated = self.client.patch(url, {"name": "Ram Updated"}, format="json")
+        cache.clear()
+        body = {"changes": {"name_local": "राम"}, "reason": "Documented correction"}
+        self.assertEqual(self.client.patch(url, body, format="json").status_code, 403)
+        RolePermission.objects.get_or_create(group=Group.objects.get(name="Front office"),
+            permission=ModulePermission.objects.get(code="registration.correct_patient"))
+        preview = self.client.post(url + "correction-preview/", body, format="json")
+        self.assertEqual(preview.status_code, 200)
+        updated = self.client.patch(url, {**body, "confirmation": preview.data["confirmation"], "password": "x"}, format="json")
         self.assertEqual(updated.status_code, 200)
-        self.assertEqual(updated.json()["name"], "Ram Updated")
+        self.assertEqual(updated.json()["name_local"], "राम")
         self.assertEqual(self.client.patch(url, {"uhid": "A01-0000002-9"}, format="json").status_code, 400)
         self.assertEqual(SecurityAuditEvent.objects.filter(action="patient.viewed").count(), 1)
-        self.assertEqual(SecurityAuditEvent.objects.filter(action="patient.updated").count(), 1)
+        self.assertEqual(SecurityAuditEvent.objects.filter(action="patient.demographics.corrected").count(), 1)
 
     def test_patient_detail_hides_foreign_restricted_and_merged_records(self):
         foreign = Patient.objects.create(

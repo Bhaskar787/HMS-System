@@ -28,8 +28,8 @@ export function RBACMatrix({ admin, canAdmin }: { admin: Admin; canAdmin: boolea
           <colgroup><col className="rbac-role-column" />{modules.map((module) => <col key={module.code} className="rbac-module-column" />)}</colgroup>
           <thead><tr><th scope="col">Role</th>{modules.map((module) => <th key={module.code} title={module.code} scope="col">{module.name}</th>)}</tr></thead>
           <tbody>{admin.matrix.map((row) => <tr key={row.role}><th scope="row">{row.role}</th>{modules.map((module) => {
-            const grants = ["read", "write", "approve"].filter((action) => row.permissions.includes(`${module.code}.${action}`));
-            return <td key={module.code} className={grants.length ? "grant" : "empty"}>{grants.length ? grants.map((action) => action[0].toUpperCase()).join(" · ") : "—"}</td>;
+            const grants = ["read", "write", "approve", "manage_own_setup", "recover_account"].filter((action) => row.permissions.includes(`${module.code}.${action}`));
+            return <td key={module.code} className={grants.length ? "grant" : "empty"}>{grants.length ? grants.map((action) => action === "manage_own_setup" ? "Own setup" : action[0].toUpperCase()).join(" · ") : "—"}</td>;
           })}</tr>)}</tbody>
         </table>
       </div>
@@ -39,12 +39,12 @@ export function RBACMatrix({ admin, canAdmin }: { admin: Admin; canAdmin: boolea
       <label className="form-field">Role<select value={admin.selectedRole} onChange={(event) => admin.onRoleSelect(event.target.value)}>
         {admin.roles.map((role) => <option key={role.name} value={role.name}>{role.name}</option>)}
       </select></label>
-      <p className="hint">Permission changes affect every current and future holder of this role, at the next API request. Administrative writes require <code>admin.write</code>.</p>
-      {admin.selectedRole === "Doctor" && <p className="clinical-role-help"><strong>Doctor self setup:</strong> <code>emr.write</code>, an active Doctor assignment and the Appointments module are required for the doctor’s personal setup. Facility-wide setup requires <code>admin.write</code>.</p>}
+      <p className="hint">Permission changes affect every current and future holder of this role, at the next API request. Global edits require a system superuser.</p>
+      {admin.selectedRole === "Doctor" && <p className="clinical-role-help"><strong>Doctor self setup:</strong> <code>appointments.manage_own_setup</code>, an active Doctor assignment and the Appointments module are required for the doctor’s personal setup. Facility-wide setup requires <code>admin.write</code>.</p>}
       <div className="permission-editor">{modules.map((module) => {
         const options = admin.permissionCodes.filter((code) => code.startsWith(`${module.code}.`));
         return options.length ? <fieldset key={module.code}><legend>{module.name}</legend>
-          {["read", "write", "approve"].map((action) => {
+          {["read", "write", "approve", "manage_own_setup"].map((action) => {
             const code = `${module.code}.${action}`;
             if (!options.includes(code)) return null;
             return <label key={code} className="check-option"><input type="checkbox" checked={admin.editedPermissions.includes(code)} onChange={(event) => admin.toggleRolePermission(code, event.target.checked)} /><span>{permissionGrantLabel(code)}</span></label>;

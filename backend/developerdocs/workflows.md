@@ -1,83 +1,127 @@
 # End-to-end workflows
 
-## Authentication
+## Staff access
 
-1. Staff submits username/password and facility code on `/login`.
-2. Client POSTs credentials to `/auth/login/`, stores access/refresh tokens in session storage, and stores facility context.
-3. Auth provider loads `/auth/me/`; backend resolves role assignments and facility/module permissions.
-4. API calls send bearer token and `X-Facility-Code`. One in-flight refresh is shared; a 401 causes one retry after refresh.
-5. Logout submits refresh token to `/auth/logout/` for blacklist, then clears local tokens.
-
-```mermaid
-sequenceDiagram
-  participant U as Staff
-  participant F as React client
-  participant I as Identity API
-  U->>F: username, password, facility
-  F->>I: POST /auth/login/
-  I-->>F: access + refresh
-  F->>I: GET /auth/me/ with bearer + facility
-  I-->>F: user, role, module/permission context
-  F->>I: protected API request
-  I-->>F: scoped response or authorization error
-```
+An authorized administrator creates a staff account, confirms the work email
+and selects an allowed role and context. The employee enters the username and
+one-time invitation code on the login screen. The server exchanges it for a
+short-lived setup authorization. After choosing a permanent password, the
+current client requests a staff session and opens the role-aware workspace.
+Normal sign-in uses the permanent password. See
+[staff onboarding](staff-onboarding-email.md) for assisted reset and resend.
 
 ## Patient registration
 
-1. Registration screen loads options (category and geography) and validates required inputs in the browser.
-2. `POST /patients/` is authorized by `registration.write` and the registration module.
-3. Serializer performs shape/business validation. The service runs transactionally, checks likely duplicates, allocates UHID using a locked number series and creates patient plus related records.
-4. Uniqueness/integrity conflicts return a safe validation/409 response; success returns safe patient output with UUID and UHID.
-5. Frontend uses the UUID for subsequent detail or appointment booking.
+Staff select an authorized facility and open registration. The API validates
+permissions and module status, checks duplicates and creates the patient and
+related records in a transaction. A locked number series allocates the UHID.
+The UUID identifies the record in API operations. Restricted and merged records
+follow the existing visibility policy.
 
-```mermaid
-sequenceDiagram
-  participant UI as Registration UI
-  participant API as Patients API
-  participant S as Registration service
-  participant DB as PostgreSQL
-  UI->>API: POST /patients/ (validated form)
-  API->>API: authentication, module, facility, permission
-  API->>S: validated data + actor + facility
-  S->>DB: atomic duplicate check, number series lock, records
-  DB-->>S: patient UUID + UHID
-  S-->>API: created patient
-  API-->>UI: 201 safe patient response
-```
+## Patient portal
 
-## Patient search and profile
+A new patient submits registration and consent, receives a challenge and verifies
+the mobile code. Existing records require authorized in-person verification and
+a recovery ticket before linking. Login uses a fresh OTP. The server binds
+patient access to the configured facility and the verified account.
+Local synthetic verification cannot establish real mobile ownership.
 
-Search submits `q` to `/patients/search/`. Backend checks registration read and facility scope, normalizes the query, matches supported UHID/phone/name paths, filters merged and restricted rows according to policy, paginates, returns safe fields and records a security event without storing raw search text. Profile GET/PATCH uses the UUID route and repeats facility/privacy checks. A missing or inaccessible record is not disclosed as a different-facility record.
+## Scheduling
 
-## Doctor setup and scheduling
+An administrator assigns a Doctor role and registers the practitioner.
+An authorized administrator or doctor with own-setup permission creates a weekly
+session. Generate slots, then select the department, practitioner and date.
+Staff booking locks the chosen slot and checks eligibility. Online bookings
+create a timed hold and require approved confirmation. Demo confirmation is
+limited to explicitly enabled development or test environments.
 
-1. Administrator assigns a Doctor role to the staff login. The role is for access; it does not itself create clinical identity.
-2. Authorized setup creates a `PractitionerProfile` on the same `StaffProfile` (council, registration number, specialty/validity).
-3. Admin or eligible doctor self-service saves weekday sessions with department, time range, slot length and start date.
-4. Slot-generation command materializes future `Slot` rows from active schedules; the system has commands but no configured worker/scheduler container.
-5. Reception selects department/practitioner/date, requests free slots, selects a patient UUID and books.
-6. Service locks slot and checks it remains free, same facility, and patient/practitioner eligibility. Competing bookings cannot both commit; database uniqueness constraints reinforce the rule.
-7. Appointment moves through held/booked, checked-in, in-consultation and completed, or terminal cancelled/expired/no-show/rescheduled states using action endpoints.
+Check in on the appointment's Kathmandu date through the session deadline.
+The assigned practitioner starts and completes consultation. Cancellation,
+rescheduling, expiry and no-show use the authorized lifecycle services.
+See [scheduling security](scheduling-security.md) for deadlines and retries.
 
-```mermaid
-flowchart LR
-  Staff[StaffProfile + Doctor role] -->|clinical registration| Practitioner[PractitionerProfile]
-  Practitioner --> Schedule[Weekly schedule]
-  Schedule -->|generate_slots command| Slots[Slot rows]
-  Slots -->|facility scoped free-slots query| Choice[Choose slot]
-  Patient[Patient UUID] --> Booking[Transactional booking]
-  Choice --> Booking
-  Booking -->|counter/phone| Booked[booked]
-  Booking -->|online| Held[held, expires]
-  Held -->|confirm| Booked
-  Booked --> Checkin[checked_in]
-  Checkin --> Consult[in_consultation]
-  Consult --> Completed[completed]
-  Booked --> Cancelled[cancelled / rescheduled / no_show]
-```
+## Administration
 
-If availability changes between search and booking, booking fails with HTTP 409; the client should refresh slot options and explain the conflict. A weekly schedule start date is not necessarily the first available day: generation must match weekday, validity interval and configured horizon.
+Role assignments have facility, optional department and validity dates.
+Global role edits and privileged delegation require a system superuser.
+Other administrators can manage only eligible accounts and roles within
+their delegated scope. Audit records preserve security-sensitive changes.
+The frontend displays effective access and the backend enforces it independently.
 
-## Administration and RBAC
+## B3N2 organizational lifecycle
 
-Admin creates staff account/profile, then assigns an existing catalog role at a facility/optional department and date range. Access is computed from active, unrevoked assignments plus global role grants and facility module flags. Assignment removal is soft revocation. Role grant edits are global and require explicit confirmation; a change audit stores actor and before/after permission codes. Scoped security event history is read-only. Django Admin further constrains operational models; it is not a bypass for application lifecycle rules.
+Open Hospital facilities or the department section of Staff directory to review
+status and dependencies. Select the action, choose an approved reason and confirm.
+Resolve blockers through the relevant existing workflows before retrying.
+Staff profile actions support suspension, eligible reactivation and terminal
+departure. Departure requires password confirmation and preserves history.
+Reassign access through the normal delegation workflow when a new role is needed.
+
+## B3N3 schedule and slot management
+
+Open Doctor setup or My practitioner setup and select a session action.
+Review dependencies, choose a reason and confirm. Resolve active appointments
+through their existing workflows before retrying. Restore an inactive session
+from the inactive filter. View generated slots to block or unblock eligible
+future times. Doctors see lifecycle actions only for their own authorized
+sessions. The backend rechecks permissions and dependencies on confirmation.
+
+## Patient portal lifecycle
+
+From an authorized patient profile, review portal status and consent history.
+Suspend or restore portal access using the confirmation dialog, reason and
+current password. Patients sign in again with OTP after restoration. Record
+consent only after obtaining and documenting it. Withdrawals retain the original
+record and are confirmed with a password.
+
+## Patient corrections
+
+Open a patient profile, select Edit profile, choose the permitted correction
+type and provide a reason. Review the proposed change. Sensitive changes require
+the staff password. A stale review must be prepared again. Authorized staff can
+review masked correction history. Contact changes require assisted identity
+verification and trusted OTP before replacement login ownership can be established.
+
+## Duplicate review
+
+Open Duplicate review from the patient directory or profile. Search for the
+source, compare possible matches, select the canonical record and review
+dependencies. Submit the reason and password. A different authorized
+administrator reviews and approves the pending request with their own password.
+Use merge history to navigate to the canonical record. Reversal is deferred.
+
+Patient registration uses the existing demographic and identifier checks.
+Contact matches are review suggestions and shared family numbers remain valid.
+
+## B3N5B registration scope
+
+Authorized Hospital administrators now have the default registration write
+permission for ordinary registration. Correction actions additionally require
+their specific permissions and confirmation controls. Department-only general
+patient access requires the explicit grant workflow described below. Registration
+rechecks facility activity under the facility group lock before allocating a UHID.
+
+## Department access requests
+
+Use Patient care → Department access or request from an authorized patient
+profile. Central registration handles identities unavailable to department staff.
+A separate facility-wide administrator approves or rejects after password
+confirmation. Revocation and renewal preserve history. See patient-authorization.md.
+
+## B3N6 administration usability
+
+Use the selected facility and department when reviewing staff and lifecycle
+actions. Facility changes clear incompatible workspace state and show a success
+notice. Request department access from an authorized patient reference or use
+central registration for handoff. Independent approval and revocation require
+facility-wide authority and confirmation. See [B3N6 acceptance](phase-b3n6-frontend-acceptance.md).
+
+## B3N8 local administrator workflow
+
+After approved provisioning, sign out and sign back in. Select the assigned
+facility and open Doctor setup, then View generated slots. Review dependencies
+before confirming Block or Unblock. Department access shows the request form
+only when authorized. A separate eligible staff member must approve requests.
+If access is denied, check active staff, role validity, facility scope and
+module flags before considering any permission change. See
+[security](security.md) for provisioning.

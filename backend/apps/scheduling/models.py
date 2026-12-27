@@ -1,3 +1,7 @@
+import datetime as dt
+from zoneinfo import ZoneInfo
+
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
@@ -138,6 +142,13 @@ class Slot(TimeStampedModel):
         return f"Doctor #{self.practitioner_id} {timezone.localtime(self.start_at):%Y-%m-%d %H:%M}"
 
 
+def session_end_for_slot(slot):
+    """Resolve the session's end on the slot's Nepal calendar date."""
+    nepal = ZoneInfo("Asia/Kathmandu")
+    day = timezone.localtime(slot.start_at, nepal).date()
+    return dt.datetime.combine(day, slot.schedule.end_time, tzinfo=nepal)
+
+
 class Appointment(TimeStampedModel):
     class Status(models.TextChoices):
         HELD = "held", "Held (online, awaiting payment)"
@@ -170,6 +181,7 @@ class Appointment(TimeStampedModel):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.BOOKED)
     channel = models.CharField(max_length=10, choices=Channel.choices, default=Channel.COUNTER)
     hold_expires_at = models.DateTimeField(null=True, blank=True)
+    session_ends_at = models.DateTimeField(editable=False)
     checked_in_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.CharField(max_length=200, blank=True)
@@ -211,8 +223,27 @@ class Appointment(TimeStampedModel):
                 raise ValidationError({"appointment_date": "Date must match the slot start date."})
 
     def save(self, *args, **kwargs):
+        if not self.session_ends_at and self.slot_id:
+            self.session_ends_at = session_end_for_slot(self.slot)
         self.full_clean()
         return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Patient #{self.patient_id} → {self.slot} ({self.status})"
+
+
+class BookingRequest(models.Model):
+    """Successful booking intents. Stored in the same transaction as the appointment."""
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    facility = models.ForeignKey("core.Facility", on_delete=models.PROTECT)
+    audience = models.CharField(max_length=12)
+    operation = models.CharField(max_length=24, default="book")
+    key = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    appointment = models.ForeignKey(Appointment, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["actor", "facility", "audience", "operation", "key"], name="unique_booking_intent")]

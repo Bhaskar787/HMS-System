@@ -1,3 +1,5 @@
+from datetime import time
+
 from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.utils import timezone
@@ -84,13 +86,61 @@ class ClinicalSetupApiTests(TestCase):
         self.assertEqual([row["staff_code"] for row in response.data], ["DOC-1"])
         self.assertEqual(self.client.get("/api/v1/clinical-setup/schedules/").data, [])
 
-    def test_doctor_self_setup_requires_emr_write_grant(self):
+    def test_doctor_self_setup_requires_dedicated_grant(self):
         RolePermission.objects.filter(
-            group__name="Doctor", permission__code="emr.write",
+            group__name="Doctor", permission__code="appointments.manage_own_setup",
         ).delete()
         self.client.force_authenticate(self.doctor)
         denied = self.client.get("/api/v1/clinical-setup/practitioners/?scope=self")
         self.assertEqual(denied.status_code, 403)
+
+    def test_doctor_can_read_only_own_sessions_without_setup_grant(self):
+        other = self._user("other", "Doctor", "DOC-2", self.department)
+        for index, user in enumerate((self.doctor, other), start=1):
+            profile = PractitionerProfile.objects.create(
+                staff=user.staff_profile, council="NMC", registration_no=f"REG-{index}",
+            )
+            DoctorSchedule.objects.create(
+                facility=self.facility, department=self.department, practitioner=profile,
+                weekday=1, start_time=time(9), end_time=time(10), slot_minutes=30,
+                valid_from=timezone.localdate(),
+            )
+        RolePermission.objects.filter(group__name="Doctor", permission__code="appointments.manage_own_setup").delete()
+        self.client.force_authenticate(self.doctor)
+        url = "/api/v1/clinical-setup/my-sessions/"
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["staff_code"] for row in response.data], ["DOC-1"])
+        self.assertEqual(self.client.post(url, {}, format="json").status_code, 405)
+        self.assertEqual(self.client.get("/api/v1/clinical-setup/schedules/?scope=self").status_code, 403)
+        self.assertEqual(self.client.post("/api/v1/clinical-setup/schedules/?scope=self", {}, format="json").status_code, 403)
+
+    def test_my_sessions_requires_doctor_read_access_and_enabled_module(self):
+        url = "/api/v1/clinical-setup/my-sessions/"
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_authenticate(self.doctor)
+        RolePermission.objects.filter(group__name="Doctor", permission__code="appointments.read").delete()
+        self.assertEqual(self.client.get(url).status_code, 403)
+        sync_rbac()
+        FacilityModule.objects.filter(facility=self.facility, module_id="appointments").update(is_enabled=False)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_clinical_write_does_not_control_self_setup(self):
+        RolePermission.objects.filter(group__name="Doctor", permission__code="emr.write").delete()
+        self.client.force_authenticate(self.doctor)
+        response = self.client.get("/api/v1/clinical-setup/practitioners/?scope=self")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["staff_code"] for row in response.data], ["DOC-1"])
+
+    def test_revoking_self_setup_blocks_schedule_writes(self):
+        RolePermission.objects.filter(group__name="Doctor", permission__code="appointments.manage_own_setup").delete()
+        self.client.force_authenticate(self.doctor)
+        response = self.client.post("/api/v1/clinical-setup/schedules/?scope=self", {
+            "weekday": 1, "start_time": "09:00", "end_time": "10:00", "slot_minutes": 30,
+            "valid_from": timezone.localdate().isoformat(),
+        }, format="json")
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(DoctorSchedule.objects.exists())
 
     def test_doctor_self_setup_requires_appointments_module_at_facility(self):
         FacilityModule.objects.filter(facility=self.facility, module_id="appointments").update(is_enabled=False)
