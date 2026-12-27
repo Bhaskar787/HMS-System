@@ -125,3 +125,41 @@ only when authorized. A separate eligible staff member must approve requests.
 If access is denied, check active staff, role validity, facility scope and
 module flags before considering any permission change. See
 [security](security.md) for provisioning.
+
+### Shared visit integrity
+
+Scheduled booking and walk-in issuance check the same active-visit boundary
+under the practitioner lock. Rescheduling replaces the original transactionally.
+See [visit integrity](phase-c1i3b-visit-integrity.md).
+
+## C1I3C queue lifecycle integration
+
+Lifecycle previews include unresolved walk-in counts. Resolve affected work through authorized workflows before deactivation or departure. Suspension remains available for security incidents. See [C1I3C](phase-c1i3c-queue-lifecycle.md).
+
+## C1I3D discovery and scope
+
+Historical appointment filters, booking availability and walk-in discovery use separate authorized data sources. See [scope alignment](phase-c1i3d-scope-alignment.md) for permissions and endpoint details.
+
+## C1I3D scope alignment
+
+For booking use available slots, for walk-in issuance use eligible walk-in sessions, and for history use authorized historical records. Switching operational department reloads permissions and clears old workspace data.
+
+
+## C1I3E queue dashboard
+
+The staff dashboard separates scheduled appointments from walk-in activity. Use the operational department selector, date control and refresh to review authorized queue totals. See [C1I3E](phase-c1i3e-queue-dashboard-alignment.md).
+
+
+## C1I4A public queue
+
+Public ticket QR links open /t/:code. Waiting-hall displays use /board/:code. See [C1I4A](phase-c1i4a-public-queue-integration.md).
+
+
+## C1I4B queue audit
+
+Ticket transitions and waiting-hall board changes record transactional security events. See the [C1I4B coverage matrix](phase-c1i4b-transactional-audit.md).
+
+
+## Queue and clinical handover
+
+The handover covers ticket states, calling order, board rotation, printing acceptance and future encounter boundaries. See [C1I6 queue handover](phase-c1i6-queue-handover.md).

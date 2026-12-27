@@ -18,7 +18,7 @@ export default function TicketSlipDialog({ ticketId, onClose }: { ticketId: numb
     let cancelled = false;
     void fetchTicketPrint(ticketId)
       .then(async (data) => {
-        const image = await QRCode.toDataURL(ticketStatusUrl(data.public_code), { margin: 1, width: 220 });
+        const image = await QRCode.toDataURL(ticketStatusUrl(data.public_code), { margin: 4, width: 256, errorCorrectionLevel: "M" });
         if (!cancelled) { setSlip(data); setQr(image); }
       })
       .catch((reason: Error) => { if (!cancelled) setError(reason.message || "Could not load the ticket"); });

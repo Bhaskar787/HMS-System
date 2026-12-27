@@ -56,3 +56,28 @@ For the distinction between system and hospital administration, see
 records local provisioning, verification evidence and the acceptance checklist.
 Use [setup](setup.md) for startup and [local OTP](local-otp-development.md) for
 synthetic codes.
+
+
+## C1I3E queue dashboard
+
+[C1I3E queue dashboard alignment](phase-c1i3e-queue-dashboard-alignment.md) documents dashboard scope, API and acceptance.
+
+
+## C1I4A public queue
+
+[C1I4A public queue integration](phase-c1i4a-public-queue-integration.md) covers public ticket and board acceptance.
+
+
+## C1I4B queue audit
+
+[C1I4B transactional queue audit](phase-c1i4b-transactional-audit.md)
+
+
+## C1I5 acceptance
+
+See [queue integration acceptance](phase-c1i5-integration-acceptance.md) for the final test matrix, evidence and printing checklist.
+
+
+## Queue development freeze
+
+Start with the consolidated handover for architecture, permissions, endpoints and manual acceptance. See [C1I6 queue handover](phase-c1i6-queue-handover.md).

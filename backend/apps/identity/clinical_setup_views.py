@@ -20,7 +20,7 @@ from apps.core.audit import record_security_event
 from apps.core.models import Department
 from apps.core.modules import is_module_enabled
 from apps.identity.delegation import management_scope
-from apps.identity.access import department_for_request, department_scope_is_valid, facility_for_request, staff_profile_for, user_has_permission
+from apps.identity.access import department_for_request, department_scope_is_valid, facility_for_request, staff_profile_for, user_has_permission, user_has_scoped_permission
 from apps.identity.models import PractitionerProfile, RoleAssignment, StaffProfile
 from apps.scheduling import services as scheduling_services
 from apps.scheduling.models import Appointment, DoctorSchedule, Slot
@@ -111,9 +111,17 @@ class ClinicalSetupAccess(BasePermission):
     @staticmethod
     def _can_manage_own_record(user, facility, department):
         staff = _own_doctor_staff(user, facility, department)
-        return bool(staff and is_module_enabled(facility, "appointments") and user_has_permission(
-            user, "appointments.manage_own_setup", facility=facility, department=staff.department
-        ))
+        return bool(staff and is_module_enabled(facility, "appointments")
+            and _own_setup_departments(user, facility, department).exists())
+
+
+def _own_setup_departments(user, facility, selected=None):
+    departments = Department.objects.filter(facility=facility, is_active=True)
+    if selected:
+        departments = departments.filter(pk=selected.pk)
+    return departments.filter(pk__in=[d.pk for d in departments
+        if _own_doctor_staff(user, facility, d) and user_has_scoped_permission(
+            user, "appointments.manage_own_setup", facility=facility, department=d)])
 
 
 def _own_doctor_staff(user, facility, department):
@@ -122,15 +130,14 @@ def _own_doctor_staff(user, facility, department):
     staff = staff_profile_for(user)
     if not staff or staff.facility_id != facility.pk or staff.status != StaffProfile.Status.ACTIVE:
         return None
-    if department is not None and department.pk != staff.department_id:
-        return None
     today = timezone.localdate()
     active_doctor = RoleAssignment.objects.filter(
         user=user, facility=facility, group__name="Doctor", revoked_at__isnull=True,
         valid_from__lte=today,
-    ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=today)).filter(
-        Q(department__isnull=True) | Q(department_id=staff.department_id)
-    ).exists()
+    ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=today))
+    if department is not None:
+        active_doctor = active_doctor.filter(Q(department__isnull=True) | Q(department=department))
+    active_doctor = active_doctor.exists()
     return staff if active_doctor else None
 
 
@@ -143,7 +150,7 @@ class OwnClinicalSessionsAccess(BasePermission):
             return False
         staff = _own_doctor_staff(request.user, facility, department_for_request(request))
         return bool(staff and user_has_permission(
-            request.user, "appointments.read", facility=facility, department=staff.department
+            request.user, "appointments.read", facility=facility, department=department_for_request(request)
         ))
 
 
@@ -157,9 +164,6 @@ def _target_staff(request, facility, staff_code=""):
         raise serializers.ValidationError({"staff_code": "Select a Doctor-role staff member."})
     staff = _staff_with_doctor_role(facility, staff_code)
     scope = getattr(request, "clinical_management_scope", None)
-    if scope and not scope.contains_department(staff.department):
-        from rest_framework.exceptions import PermissionDenied
-        raise PermissionDenied("Practitioner is outside your department.")
     return staff
 
 
@@ -183,15 +187,6 @@ def _doctor_staff(facility):
 
 def _staff_with_doctor_role(facility, staff_code):
     staff = get_object_or_404(_doctor_staff(facility), staff_code=staff_code)
-    # Department-specific role assignments only apply to the matching staff department.
-    active_assignment = RoleAssignment.objects.filter(
-        user=staff.user, facility=facility, group__name="Doctor", revoked_at__isnull=True,
-        valid_from__lte=timezone.localdate(),
-    ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=timezone.localdate())).filter(
-        Q(department__isnull=True) | Q(department_id=staff.department_id)
-    ).exists()
-    if not active_assignment:
-        raise serializers.ValidationError({"staff_code": "An active Doctor role at this facility is required first."})
     return staff
 
 
@@ -225,6 +220,26 @@ def _practitioner_data(staff):
         "upcoming_slot_count": future_slots,
         "setup_state": state,
     }
+
+
+@extend_schema(responses=shapes.CategoryOption(many=True))
+@api_view(["GET"])
+@permission_classes([ClinicalSetupAccess])
+def clinical_departments(request):
+    facility, error = _facility(request)
+    if error:
+        return error
+    scope = getattr(request, "clinical_management_scope", None)
+    selected = department_for_request(request)
+    departments = Department.objects.filter(facility=facility, is_active=True).order_by("name")
+    if selected:
+        departments = departments.filter(pk=selected.pk)
+    if scope and scope.department:
+        departments = departments.filter(pk=scope.department.pk)
+    if getattr(request, "clinical_setup_scope", "") == "self":
+        departments = [d for d in departments if _own_doctor_staff(request.user, facility, d)
+            and user_has_scoped_permission(request.user, "appointments.manage_own_setup", facility=facility, department=d)]
+    return Response([{"id": d.pk, "code": d.code, "name": d.name} for d in departments])
 
 
 def _bookable_slots(queryset):
@@ -287,7 +302,12 @@ def clinical_practitioners(request):
         staff_rows = _doctor_staff(facility)
         scope = getattr(request, "clinical_management_scope", None)
         if scope and scope.department:
-            staff_rows = staff_rows.filter(department=scope.department)
+            from django.db.models import Exists, OuterRef
+            grants = RoleAssignment.objects.filter(user_id=OuterRef("user_id"), facility=facility,
+                group__name="Doctor", revoked_at__isnull=True, valid_from__lte=timezone.localdate()
+            ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=timezone.localdate())
+            ).filter(Q(department__isnull=True) | Q(department=scope.department))
+            staff_rows = staff_rows.filter(Exists(grants))
         if getattr(request, "clinical_setup_scope", "facility") == "self":
             staff_rows = staff_rows.filter(user=request.user)
         return Response([_practitioner_data(staff) for staff in staff_rows.order_by("full_name")])
@@ -324,9 +344,10 @@ def clinical_schedules(request):
         ).order_by("practitioner__staff__full_name", "weekday", "start_time")
         scope = getattr(request, "clinical_management_scope", None)
         if scope and scope.department:
-            schedules = schedules.filter(department=scope.department, practitioner__staff__department=scope.department)
+            schedules = schedules.filter(department=scope.department)
         if getattr(request, "clinical_setup_scope", "facility") == "self":
-            schedules = schedules.filter(practitioner__staff__user=request.user)
+            schedules = schedules.filter(practitioner__staff__user=request.user,
+                department__in=_own_setup_departments(request.user, facility, department_for_request(request)))
         return Response([_schedule_data(schedule, request) for schedule in schedules])
 
     payload = ScheduleSetupSerializer(data=request.data)
@@ -354,8 +375,18 @@ def clinical_schedules(request):
             if department is None:
                 raise serializers.ValidationError({"department_code": "Choose an active department for this practitioner."})
             lock_active_scope(facility, department)
-            if staff.department_id and department.pk != staff.department_id:
-                raise serializers.ValidationError({"department_code": "The selected department must match the staff record's department."})
+            scope = getattr(request, "clinical_management_scope", None)
+            if scope and not scope.contains_department(department):
+                from rest_framework.exceptions import PermissionDenied
+                raise PermissionDenied("Department is outside your authorized scope.")
+            if getattr(request, "clinical_setup_scope", "") == "self" and not user_has_scoped_permission(
+                request.user, "appointments.manage_own_setup", facility=facility, department=department
+            ):
+                from rest_framework.exceptions import PermissionDenied
+                raise PermissionDenied("No setup authority for this department.")
+            from apps.scheduling.lifecycle_services import _doctor_role
+            if not _doctor_role(staff, facility, department):
+                raise serializers.ValidationError({"department_code": "An active Doctor assignment is required for this department."})
             schedule, created = DoctorSchedule.objects.get_or_create(
                 facility=facility, department=department, practitioner=profile,
                 weekday=data["weekday"], start_time=data["start_time"], end_time=data["end_time"],

@@ -113,3 +113,32 @@ drift, strict OpenAPI validation, Python compilation and Git diff checks passed.
 Synthetic browser sessions verified facility event access, denial of global
 history for a facility administrator, and system administrator history access.
 The index migrations were exercised on the disposable instance only.
+
+## C1I3D scope alignment
+
+Phase C1I3D aligns operational assignment scope and workflow-specific department discovery. See phase-c1i3d-scope-alignment.md for policy, verification and local synchronization guidance.
+
+
+## C1I3E queue dashboard
+
+Phase C1I3E adds permission-aware queue dashboard aggregates and responsive workspace integration. See [verification and permission matrix](phase-c1i3e-queue-dashboard-alignment.md).
+
+
+## C1I4A public queue
+
+C1I4A corrects public ticket routing and verifies public board integration. See [C1I4A](phase-c1i4a-public-queue-integration.md).
+
+
+## C1I4B queue audit
+
+C1I4B completed transactional queue audit coverage and verified the existing Security events workspace. See [verification](phase-c1i4b-transactional-audit.md).
+
+
+## C1I5 acceptance
+
+See [queue integration acceptance](phase-c1i5-integration-acceptance.md) for the final test matrix, evidence and printing checklist.
+
+
+## C1I6 documentation freeze
+
+C1I5 recorded 805 backend, 307 queue/scheduling and 79 frontend tests passing. C1I6 consolidates documentation. Physical printing remains unverified. See [C1I6 queue handover](phase-c1i6-queue-handover.md).

@@ -25,6 +25,12 @@ class StaffEmailTests(TestCase):
         sync_rbac()
         self.facility = Facility.objects.create(code="A01", name="Synthetic", group_code="A01")
         self.admin = User.objects.create_superuser(username="system", email="system@example.test", password="Admin!Test92841")
+        from django.contrib.auth.models import Group
+        from django.utils import timezone
+        from apps.identity.models import RoleAssignment, StaffProfile
+        StaffProfile.objects.create(user=self.admin, staff_code="SYSTEM", full_name="System", facility=self.facility)
+        RoleAssignment.objects.create(user=self.admin, group=Group.objects.get(name="Hospital administrator"),
+                                      facility=self.facility, valid_from=timezone.localdate())
         self.client = APIClient(HTTP_X_FACILITY_CODE="A01")
         self.client.force_authenticate(self.admin)
         self.messages = []

@@ -24,7 +24,7 @@ class DeskActionServiceTests(QueueTestBase):
         self.session(self.today, (11, 0), (13, 0))
 
     def issue(self, patient=None, now=None):
-        return issue_ticket((patient or self.sita).pk, self.doctor.pk, self.facility,
+        return issue_ticket((patient or self.sita).pk, self.doctor.pk, self.facility, scope=self.issue_scope,
                             now=now or self.at(self.today, 10))
 
     def future_ticket(self):
@@ -203,8 +203,8 @@ class DeskApiTests(QueueTestBase):
         other = APIClient()
         other.force_authenticate(admin)
         other.credentials(HTTP_X_FACILITY_CODE="B01")
-        self.assertEqual(other.get(self.url(ticket)).status_code, 404)
-        self.assertEqual(other.post(self.url(ticket, "cancel"), {"reason": "x"}, format="json").status_code, 404)
+        self.assertEqual(other.get(self.url(ticket)).status_code, 403)
+        self.assertEqual(other.post(self.url(ticket, "cancel"), {"reason": "x"}, format="json").status_code, 403)
 
     def test_actions_are_audited(self):
         ticket = self.issue(self.sita)

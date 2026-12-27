@@ -1,15 +1,17 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { CheckCircle2, MoreHorizontal, Printer, XCircle } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
-import { hasPermission, isModuleEnabled } from "../auth/access";
+import { canUseQueue, hasPermission, isModuleEnabled } from "../auth/access";
 import { searchPatients, type PatientSearchResult } from "../patients/api";
-import { fetchSchedulingDepartments, searchPractitioners, type PractitionerChoice, type SchedulingDepartment } from "../scheduling/api";
+import { type PractitionerChoice, type SchedulingDepartment } from "../scheduling/api";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
-import { Badge, Button, ConfirmDialog, DataTable, EmptyState, PageHeader, TextInput } from "../../shared/components/ui";
+import { Button, ConfirmDialog, DataTable, EmptyState, PageHeader, TextInput } from "../../shared/components/ui";
 import { formatHospitalTime } from "../../shared/formatting";
 import {
-  cancelTicket, checkInTicket, fetchNextSession, fetchTickets, issueTicket, kathmanduToday,
-  PRIORITY_OPTIONS, STATUS_LABELS, statusTone, type NextSession, type PriorityReason, type TicketStatus, type WalkInTicket,
+  cancelTicket, checkInTicket, fetchNextSession, fetchTickets, fetchTicketHistoryOptions, fetchWalkInDiscovery, issueTicket, kathmanduToday,
+  PRIORITY_OPTIONS, STATUS_LABELS, type NextSession, type PriorityReason, type TicketStatus, type WalkInTicket,
 } from "./api";
 import TicketSlipDialog from "./TicketSlip";
 import "./queue.css";
@@ -26,13 +28,14 @@ function dayLabel(date: string) {
 
 export default function WalkInDeskPage() {
   const { user } = useAuth();
-  const canIssue = hasPermission(user, "queue.write");
+  const canIssue = canUseQueue(user, "queue.write");
+  const issuing = useRef(false);
+  const sessionRequest = useRef(0);
   const canSearchPatients = isModuleEnabled(user, "registration") && hasPermission(user, "registration.read");
 
   // --- issue form ---
   const [departments, setDepartments] = useState<SchedulingDepartment[]>([]);
   const [departmentCode, setDepartmentCode] = useState("");
-  const [doctorQuery, setDoctorQuery] = useState("");
   const [doctors, setDoctors] = useState<PractitionerChoice[]>([]);
   const [doctor, setDoctor] = useState<PractitionerChoice | null>(null);
   const [session, setSession] = useState<NextSession | null>(null);
@@ -45,7 +48,7 @@ export default function WalkInDeskPage() {
   const [receipt, setReceipt] = useState("");
 
   // --- day list ---
-  const [allDoctors, setAllDoctors] = useState<PractitionerChoice[]>([]);
+  const [allDoctors, setAllDoctors] = useState<{ id: number; name: string }[]>([]);
   const [tickets, setTickets] = useState<WalkInTicket[]>([]);
   const [listDate, setListDate] = useState(kathmanduToday());
   const [listDoctor, setListDoctor] = useState("");
@@ -56,15 +59,32 @@ export default function WalkInDeskPage() {
   const [cancelReason, setCancelReason] = useState("");
   const [slipTicketId, setSlipTicketId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [discoveryState, setDiscoveryState] = useState<"loading" | "ready" | "denied" | "error">("loading");
+  const [configuredDepartments, setConfiguredDepartments] = useState(0);
 
   async function reload() {
     setTickets(await fetchTickets({ date: listDate, practitioner_id: listDoctor, status: listStatus, patient_q: listPatient.trim() }));
   }
 
   useEffect(() => {
-    void Promise.all([fetchSchedulingDepartments(), searchPractitioners()])
-      .then(([departmentRows, doctorRows]) => { setDepartments(departmentRows); setDoctors(doctorRows); setAllDoctors(doctorRows); })
-      .catch((reason: Error) => toast.error(reason.message || "Could not load doctors"));
+    let active = true;
+    void fetchWalkInDiscovery()
+      .then(({ departments: departmentRows, practitioners: doctorRows, configured_department_count }) => {
+        if (active) { setDepartments(departmentRows); setDoctors(doctorRows);
+          setConfiguredDepartments(configured_department_count); setDiscoveryState("ready"); }
+      })
+      .catch((reason: unknown) => {
+        if (active) setDiscoveryState(reason instanceof Error && "status" in reason && reason.status === 403 ? "denied" : "error");
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void fetchTicketHistoryOptions().then(result => {
+      if (active) setAllDoctors(result.practitioners);
+    }).catch(() => { if (active) setAllDoctors([]); });
+    return () => { active = false; };
   }, []);
 
   // The list follows the date, doctor and status filters at once; the patient text applies on Refresh.
@@ -76,28 +96,30 @@ export default function WalkInDeskPage() {
     return () => { cancelled = true; };
   }, [listDate, listDoctor, listStatus]);
 
-  useEffect(() => {
-    if (!canIssue) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void searchPractitioners(doctorQuery, departmentCode)
-        .then((rows) => { if (!cancelled) setDoctors(rows); })
-        .catch((reason: Error) => { if (!cancelled) toast.error(reason.message || "Could not search doctors"); });
-    }, 220);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [doctorQuery, departmentCode, canIssue]);
+  const visibleDoctors = doctors.filter(item =>
+    !departmentCode || departments.find(dep => dep.code === departmentCode)?.id === item.department_id);
+  const historyDoctors = [...allDoctors, ...doctors.map(item => ({ id: item.id, name: item.name }))]
+    .filter((item, index, rows) => rows.findIndex(row => row.id === item.id) === index)
+    .sort((a, b) => a.name.localeCompare(b.name));
 
-  async function chooseDoctor(choice: PractitionerChoice) {
-    setDoctor(choice); setDoctorQuery(choice.name); setSession(null); setSessionMissing(false);
-    await loadSession(choice.id);
+  async function chooseDoctor(choice: PractitionerChoice | null) {
+    if (!choice) { clearDoctor(); return; }
+    setDoctor(choice); setSession(null); setSessionMissing(false);
+    await loadSession(choice.id, choice.department_id);
   }
 
-  async function loadSession(practitionerId: number) {
-    try { setSession(await fetchNextSession(practitionerId)); setSessionMissing(false); }
-    catch { setSession(null); setSessionMissing(true); }
+  async function loadSession(practitionerId: number, departmentId?: number | null) {
+    const version = ++sessionRequest.current;
+    try {
+      const next = await fetchNextSession(practitionerId, departmentId);
+      if (version === sessionRequest.current) { setSession(next); setSessionMissing(false); }
+    } catch {
+      if (version === sessionRequest.current) { setSession(null); setSessionMissing(true); }
+    }
   }
 
   function clearDoctor() {
+    sessionRequest.current++;
     setDoctor(null); setSession(null); setSessionMissing(false);
   }
 
@@ -110,18 +132,20 @@ export default function WalkInDeskPage() {
 
   async function issue(event: FormEvent) {
     event.preventDefault();
-    if (!doctor || !patient || !session) return;
+    if (!doctor || !patient || !session || issuing.current) return;
+    issuing.current = true;
     setBusy(true);
     try {
-      const ticket = await issueTicket({ patient_id: patient.id, practitioner_id: doctor.id, priority_reason: priority, payment_reference: receipt.trim() });
+      const ticket = await issueTicket({ patient_id: patient.id, practitioner_id: doctor.id,
+        department_id: doctor.department_id ?? undefined, priority_reason: priority, payment_reference: receipt.trim() });
       toast.success(`${ticket.token} issued to ${ticket.patient_name} for ${ticket.doctor_name}, ${dayLabel(ticket.session_date)} about ${formatHospitalTime(ticket.approx_time)}.`, { duration: 7000 });
       setPatient(null); setPatientResults([]); setPatientQuery(""); setPatientSearchDone(false); setPriority(""); setReceipt("");
       setSlipTicketId(ticket.id);
-      await Promise.all([loadSession(doctor.id), reload()]);
+      await Promise.all([loadSession(doctor.id, doctor.department_id), reload()]);
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : "Could not issue the ticket");
-      await loadSession(doctor.id);
-    } finally { setBusy(false); }
+      await Promise.allSettled([loadSession(doctor.id, doctor.department_id), reload()]);
+    } finally { issuing.current = false; setBusy(false); }
   }
 
   async function checkIn(ticket: WalkInTicket) {
@@ -139,7 +163,7 @@ export default function WalkInDeskPage() {
       toast.success(`${updated.token} cancelled. The place is free again.`);
       setCancelTarget(null); setCancelReason("");
       await reload();
-      if (doctor) await loadSession(doctor.id);
+      if (doctor) await loadSession(doctor.id, doctor.department_id);
     } catch (reason) { toast.error(reason instanceof Error ? reason.message : "Could not cancel"); }
     finally { setBusy(false); }
   }
@@ -148,6 +172,12 @@ export default function WalkInDeskPage() {
 
   return <div className="page-stack">
     <PageHeader eyebrow="Patient care · Queue" title="Walk-in tickets" description="Give walk-in patients a token for the doctor's next walk-in session, then check them in, cancel or reprint." />
+    {discoveryState === "loading" && <p role="status">Loading walk-in sessions…</p>}
+    {discoveryState === "denied" && <FeedbackMessage kind="error">You do not have access to walk-in discovery.</FeedbackMessage>}
+    {discoveryState === "error" && <FeedbackMessage kind="error">Could not load walk-in sessions. Please try again.</FeedbackMessage>}
+    {discoveryState === "ready" && !departments.length && (configuredDepartments === 0
+      ? <EmptyState title="No configured departments" description="No active departments are configured in your authorized scope." />
+      : <EmptyState title="No eligible walk-in sessions" description="No sessions currently have tickets available in your authorized scope." />)}
 
     {canIssue && <form className="card walkin-issue" onSubmit={(event) => void issue(event)}>
       <h2>Issue a walk-in ticket</h2>
@@ -156,14 +186,14 @@ export default function WalkInDeskPage() {
           <option value="">All departments</option>
           {departments.map((item) => <option key={item.id} value={item.code}>{item.name}</option>)}
         </select></label>
-        <label>Doctor<input type="search" value={doctorQuery} autoComplete="off" placeholder="Search by name or specialty"
-          onChange={(event) => { setDoctorQuery(event.target.value); clearDoctor(); }} />
-          {doctorQuery.trim() && !doctor && <div className="practitioner-options" role="listbox" aria-label="Doctor search results">
-            {doctors.length ? doctors.map((item) => <button type="button" role="option" aria-selected="false" key={item.id} onClick={() => void chooseDoctor(item)}>
-              <strong>{item.name}</strong><span>{[item.specialty, item.department_name].filter(Boolean).join(" · ")}</span>
-            </button>) : <p>No active doctors match.</p>}
-          </div>}
-        </label>
+        <label>Doctor<select value={doctor ? `${doctor.id}:${doctor.department_id}` : ""}
+          disabled={discoveryState !== "ready" || !visibleDoctors.length}
+          onChange={(event) => void chooseDoctor(visibleDoctors.find(item => `${item.id}:${item.department_id}` === event.target.value) ?? null)}>
+          <option value="">{visibleDoctors.length ? "Select an available doctor" : "No available doctors"}</option>
+          {visibleDoctors.map(item => <option key={`${item.id}:${item.department_id}`} value={`${item.id}:${item.department_id}`}>
+            {item.name} · {[item.specialty, item.department_name].filter(Boolean).join(" · ")}
+          </option>)}
+        </select><span className="field-help">Choose a department to narrow the doctors with available walk-in sessions.</span></label>
       </div>
 
       {sessionMissing && doctor && <EmptyState title="No walk-in tickets available" description={`${doctor.name} has no walk-in session with tickets left in the next 7 days.`} />}
@@ -212,13 +242,13 @@ export default function WalkInDeskPage() {
         </div>)}
     </form>}
 
-    <section className="card appointment-list">
+    <section className="card appointment-list walkin-ticket-list">
       <div className="list-heading">
         <div><p className="page-eyebrow">Walk-in queue</p><h2>Tickets</h2></div>
         <div className="list-tools walkin-list-tools">
           <label>Date<input type="date" value={listDate} onChange={(event) => setListDate(event.target.value || today)} /></label>
           <label>Doctor<select value={listDoctor} onChange={(event) => setListDoctor(event.target.value)}>
-            <option value="">All doctors</option>{allDoctors.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            <option value="">All doctors</option>{historyDoctors.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>
           <label>Status<select value={listStatus} onChange={(event) => setListStatus(event.target.value)}>
             <option value="">All statuses</option>
@@ -232,21 +262,24 @@ export default function WalkInDeskPage() {
         ? <EmptyState title="No tickets" description="No walk-in tickets match these filters for this date." />
         : <DataTable><thead><tr><th>Token</th><th>Patient</th><th>Doctor</th><th>Room</th><th>Approx.</th><th>Priority</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>{tickets.map((ticket) => <tr key={ticket.id}>
-            <td><strong>{ticket.token}</strong><span className="table-subtitle">{ticket.session_date}</span></td>
-            <td><strong>{ticket.patient_name}</strong><span className="table-subtitle">{ticket.uhid}</span></td>
-            <td>{ticket.doctor_name}<span className="table-subtitle">{ticket.department_name}</span></td>
-            <td>{ticket.room || "-"}</td>
-            <td>{formatHospitalTime(ticket.approx_time)}</td>
-            <td>{ticket.priority_reason ? <Badge tone="warning">{ticket.priority_reason}</Badge> : "-"}</td>
-            <td><Badge tone={statusTone(ticket.status)}>{STATUS_LABELS[ticket.status]}</Badge></td>
-            <td><div className="row-actions">
-              {canIssue && ticket.status === "issued" && ticket.session_date === today &&
-                <Button variant="quiet" className="button-sm" disabled={busy} onClick={() => void checkIn(ticket)}>Check in</Button>}
-              {LIVE.includes(ticket.status) &&
-                <Button variant="quiet" className="button-sm" onClick={() => setSlipTicketId(ticket.id)}>Print</Button>}
-              {canIssue && LIVE.includes(ticket.status) &&
-                <Button variant="quiet" className="button-sm" disabled={busy} onClick={() => { setCancelTarget(ticket); setCancelReason(""); }}>Cancel</Button>}
-            </div></td>
+            <td data-label="Token"><strong className="walkin-token">{ticket.token}</strong><span className="table-subtitle">{ticket.session_date}</span></td>
+            <td data-label="Patient"><strong>{ticket.patient_name}</strong><span className="table-subtitle">{ticket.uhid}</span></td>
+            <td data-label="Doctor">{ticket.doctor_name}<span className="table-subtitle">{ticket.department_name}</span></td>
+            <td data-label="Room">{ticket.room || "—"}</td>
+            <td data-label="Approx.">{formatHospitalTime(ticket.approx_time)}</td>
+            <td data-label="Priority">{ticket.priority_reason || "—"}</td>
+            <td data-label="Status"><span className={`walkin-status walkin-status-${ticket.status}`}><span aria-hidden="true"/>{STATUS_LABELS[ticket.status]}</span></td>
+            <td data-label="Actions"><DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild><button type="button" className="walkin-menu-trigger" aria-label={`Actions for ${ticket.token}`}><MoreHorizontal size={20}/></button></DropdownMenu.Trigger>
+              <DropdownMenu.Portal><DropdownMenu.Content className="walkin-action-menu" align="end" sideOffset={5}>
+                <DropdownMenu.Label>Ticket actions</DropdownMenu.Label>
+                {canIssue && ticket.status === "issued" && ticket.session_date === today &&
+                  <DropdownMenu.Item disabled={busy} onSelect={() => void checkIn(ticket)}><CheckCircle2 size={16}/> Check in</DropdownMenu.Item>}
+                {LIVE.includes(ticket.status) && <DropdownMenu.Item onSelect={() => setSlipTicketId(ticket.id)}><Printer size={16}/> Print ticket</DropdownMenu.Item>}
+                {canIssue && LIVE.includes(ticket.status) && <DropdownMenu.Item className="danger" disabled={busy} onSelect={() => { setCancelTarget(ticket); setCancelReason(""); }}><XCircle size={16}/> Cancel ticket</DropdownMenu.Item>}
+                {!LIVE.includes(ticket.status) && <DropdownMenu.Item disabled>No actions available</DropdownMenu.Item>}
+              </DropdownMenu.Content></DropdownMenu.Portal>
+            </DropdownMenu.Root></td>
           </tr>)}</tbody></DataTable>}
     </section>
 

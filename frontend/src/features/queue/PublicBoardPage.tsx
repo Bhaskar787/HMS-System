@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { fetchBoardData, type BoardData } from "./api";
+import { fetchBoardData, PublicQueueError, type BoardData } from "./api";
 import "./queue.css";
 
 const HIGHLIGHT_MS = 10000;   // how long a newly called token stays highlighted
@@ -44,11 +44,11 @@ function chime() {
  * Refreshes every refresh_seconds; a newly called token is highlighted, with an
  * optional chime once someone has tapped "Turn on sound" (browsers need one tap).
  */
-export default function PublicBoardPage() {
-  const { code = "" } = useParams();
+function BoardScreen({ code }: { code: string }) {
   const [data, setData] = useState<BoardData | null>(null);
   const [missing, setMissing] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [limited, setLimited] = useState(false);
   const [clock, setClock] = useState(kathmanduClock());
   const [highlighted, setHighlighted] = useState<Record<string, number>>({});
   const [sound, setSound] = useState(false);
@@ -60,7 +60,14 @@ export default function PublicBoardPage() {
   useEffect(() => {
     let cancelled = false;
     let timer = 0;
-    const load = () => fetchBoardData(code)
+    let retryAt = 0;
+    let controller: AbortController | undefined;
+    const load = () => {
+      if (cancelled || document.hidden) return;
+      if (Date.now() < retryAt) { timer = window.setTimeout(load, retryAt - Date.now()); return; }
+      controller = new AbortController();
+      const timeout = window.setTimeout(() => controller?.abort(), 12000);
+      void fetchBoardData(code, controller.signal)
       .then((board) => {
         if (cancelled) return;
         const now = Date.now();
@@ -75,17 +82,29 @@ export default function PublicBoardPage() {
           setHighlighted((current) => ({ ...current, ...changed }));
           if (soundRef.current) chime();
         }
-        setData(board); setMissing(false); setOffline(false);
+        setData(board); setMissing(false); setOffline(false); setLimited(false);
         timer = window.setTimeout(() => void load(), Math.max(5, board.refresh_seconds) * 1000);
       })
       .catch((reason: Error) => {
         if (cancelled) return;
-        if (reason.message === "not_found") { setMissing(true); return; }
+        if (reason instanceof PublicQueueError && reason.status === 404) { setData(null); setMissing(true); return; }
+        if (reason instanceof PublicQueueError && reason.status === 429) {
+          setLimited(true);
+          retryAt = Date.now() + Math.max(30000, reason.retryAfter * 1000);
+          timer = window.setTimeout(load, retryAt - Date.now());
+          return;
+        }
         setOffline(true);
-        timer = window.setTimeout(() => void load(), 15000);
-      });
-    void load();
-    return () => { cancelled = true; window.clearTimeout(timer); };
+        timer = window.setTimeout(load, 30000);
+      }).finally(() => { window.clearTimeout(timeout); controller = undefined; });
+    };
+    const resume = () => {
+      if (!document.hidden && !controller) { window.clearTimeout(timer); load(); }
+    };
+    load();
+    document.addEventListener("visibilitychange", resume);
+    return () => { cancelled = true; window.clearTimeout(timer); controller?.abort();
+      document.removeEventListener("visibilitychange", resume); };
   }, [code]);
 
   useEffect(() => {
@@ -108,7 +127,12 @@ export default function PublicBoardPage() {
     <header className="board-header">
       <div><h1>{data?.department ?? "Loading…"}</h1><p>{data ? `${data.facility} · ${data.board}` : ""}</p></div>
       <div className="board-header-right">
-        {offline && <span className="board-offline">Reconnecting…</span>}
+        {limited && <span className="board-offline">Refresh limited. Retrying shortly.</span>}
+        {offline && <span className="board-offline">Reconnecting · display may be out of date</span>}
+        <button type="button" className="board-sound" onClick={() => {
+          if (document.fullscreenElement) void document.exitFullscreen();
+          else void document.documentElement.requestFullscreen?.().catch(() => {});
+        }}>Full screen</button>
         {!sound && <button type="button" className="board-sound" onClick={() => { setSound(true); chime(); }}>Turn on sound</button>}
         <span className="board-clock">{clock}</span>
       </div>
@@ -129,4 +153,9 @@ export default function PublicBoardPage() {
 
     <footer className="board-footer">W = walk-in token · A 09:15 = appointment time · Please wait for your token to be shown</footer>
   </main>;
+}
+
+export default function PublicBoardPage() {
+  const { code = "" } = useParams();
+  return <BoardScreen key={code} code={code}/>;
 }

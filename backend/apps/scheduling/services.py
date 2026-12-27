@@ -13,7 +13,7 @@ from apps.patients.models import Patient
 
 from .models import Appointment, DoctorSchedule, Slot, session_end_for_slot
 from .scope import validate_scope
-from .selectors import available_slots, eligible_slots
+from .selectors import available_slots, eligible_slots, visit_conflict
 
 def audit_appointment(appt, scope, action, previous=None, source=None, extra=None):
     from apps.core.audit import record_security_event
@@ -148,8 +148,6 @@ def validate_schedule_scope(schedule):
     staff = schedule.practitioner.staff
     if staff.facility_id != schedule.facility_id:
         raise ValidationError("Practitioner's staff facility must match the schedule facility.")
-    if staff.department_id and staff.department_id != schedule.department_id:
-        raise ValidationError("Practitioner's staff department must match the schedule department.")
 
 
 def _weekday_occurs_between(start, end, weekday):
@@ -202,8 +200,6 @@ def validate_slot_scope(slot):
     staff = slot.practitioner.staff
     if staff.facility_id != slot.facility_id:
         raise ValidationError("Practitioner's staff facility must match the slot facility.")
-    if staff.department_id and staff.department_id != slot.department_id:
-        raise ValidationError("Practitioner's staff department must match the slot department.")
 
 
 def slot_matches_schedule(slot):
@@ -283,6 +279,21 @@ def _portal_mutation_gate(scope, *modules):
             raise PermissionDenied("Appointment is outside your authorized facility.")
 
 
+def _lock_portal_account(scope):
+    """Serialize patient mutations with consent and account ownership changes."""
+    if not scope or scope.permission != "patient":
+        return
+    from django.contrib.auth import get_user_model
+    from rest_framework.exceptions import PermissionDenied
+    from apps.portal.models import PatientAccount
+    account = PatientAccount.objects.select_for_update().filter(
+        user=scope.actor, patient_id=scope.patient_id
+    ).first()
+    if account is None:
+        raise PermissionDenied("Scheduling authorization is no longer valid.")
+    _share_lock(get_user_model(), account.user_id)
+
+
 def demo_confirmation_enabled():
     return bool(settings.HMS_ENVIRONMENT in ("development", "test") and settings.DEBUG
                 and settings.PORTAL_DEMO_CONFIRMATION_ENABLED and settings.PAYMENT_MODE == "demo")
@@ -294,6 +305,7 @@ def book(patient_id, slot_id, channel="counter", *, scope, audit=True):
     if scope and scope.permission == "patient" and not demo_confirmation_enabled():
         from apps.portal.access import PortalBookingUnavailable
         raise PortalBookingUnavailable()
+    _lock_portal_account(scope)
     # 1. Time lock: lock this slot row. A second person booking it at the same moment waits here.
     practitioner_id = Slot.objects.filter(pk=slot_id).values_list("practitioner_id", flat=True).first()
     if practitioner_id is None:
@@ -346,17 +358,11 @@ def book(patient_id, slot_id, channel="counter", *, scope, audit=True):
     # 2. Clear messages for staff
     if Appointment.objects.filter(slot=slot, status__in=Appointment.ACTIVE).exists():
         raise BookingError("This slot is already booked.")
-    if Appointment.objects.filter(
-        patient_id=patient_id, practitioner_id=slot.practitioner_id,
-        appointment_date=day, status__in=Appointment.ACTIVE,
-    ).exists():
+    conflict = visit_conflict(patient_id, slot.practitioner_id, day)
+    if conflict == "appointment":
         raise BookingError("Patient already has an appointment with this doctor on this day.")
-    
-    # One place per patient, per doctor, per day also counts walk-in tickets (asked
-    # through the queue module's selector, not its table, per ADR-001).
-    from apps.queue.selectors import has_active_walk_in_ticket
-    if has_active_walk_in_ticket(patient_id, slot.practitioner_id, day):
-            raise BookingError("Patient already has a walk-in ticket with this doctor on this day.")
+    if conflict == "walk_in":
+        raise BookingError("Patient already has a walk-in ticket with this doctor on this day.")
 
     # The database constraints are the final guard.
     try:
@@ -389,10 +395,16 @@ def confirm(appointment_id, *, scope=None, demo=False):
         expired = appt.hold_expires_at <= timezone.now()
         if not expired:
             _lock_slot_eligibility(appt.slot)
+            patient = Patient.objects.select_for_update().get(pk=appt.patient_id)
+            if patient.is_restricted or patient.status != Patient.Status.ACTIVE:
+                raise BookingError("Patient unavailable.")
             expired = appt.hold_expires_at <= timezone.now()
             if not expired and (not eligible_slots(future_only=False).filter(pk=appt.slot_id).exists()
                     or appt.slot.start_at <= timezone.now()):
                 raise BookingError("This slot is no longer available for confirmation.")
+            if not expired and visit_conflict(appt.patient_id, appt.practitioner_id,
+                    appt.appointment_date, exclude_appointment_id=appt.pk):
+                raise BookingError("This visit conflicts with another active visit.")
         appt.status = Appointment.Status.EXPIRED if expired else Appointment.Status.BOOKED
         if not expired:
             appt.hold_expires_at = None      # paid: there is no deadline any more
@@ -424,18 +436,7 @@ def expire_holds():
 @transaction.atomic
 def cancel(appointment_id, reason, *, scope):
     _portal_mutation_gate(scope)
-    if scope and scope.permission == "patient":
-        # Consent withdrawal and contact/account changes lock this same row.
-        # Hold it until cancellation commits, then revalidate in validate_scope.
-        from django.contrib.auth import get_user_model
-        from apps.portal.models import PatientAccount
-        account = PatientAccount.objects.select_for_update().filter(
-            user=scope.actor, patient_id=scope.patient_id
-        ).first()
-        if account is None:
-            from rest_framework.exceptions import PermissionDenied
-            raise PermissionDenied("Scheduling authorization is no longer valid.")
-        _share_lock(get_user_model(), account.user_id)
+    _lock_portal_account(scope)
     appt = _lock_appointment(appointment_id)
     _authorize_appointment(scope, appt)
     if appt.status not in ("held", "booked"):

@@ -7,7 +7,10 @@ import { Activity, ArrowRight, ArrowUpRight, CalendarDays, Check, ChevronDown, C
 import { useAuth } from "../features/auth/AuthProvider";
 import { hasPermission, isModuleEnabled } from "../features/auth/access";
 import { fetchPatientDirectory } from "../features/patients/api";
-import { fetchAppointments, type Appointment } from "../features/scheduling/api";
+import { fetchAppointmentPage, type Appointment } from "../features/scheduling/api";
+import QueueDashboardPanel from "../features/queue/QueueDashboardPanel";
+import DashboardFacilitySelector from "./DashboardFacilitySelector";
+import { authorizationScope } from "../features/auth/access";
 import { formatHospitalTime } from "../shared/formatting";
 import { dashboardShortcuts, type WorkspaceShortcut } from "./workspaceAccess";
 import HmsCommandDialog from "../shared/components/HmsCommandDialog";
@@ -101,6 +104,7 @@ export default function DashboardPage() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [appointmentBusy, setAppointmentBusy] = useState(false);
   const [appointmentError, setAppointmentError] = useState<string | null>(null);
+  const [appointmentCounts, setAppointmentCounts] = useState<{ total: number; scheduled: number; arrived: number; completed: number } | null>(null);
   const [registrations, setRegistrations] = useState<number | null>(null);
   const [registrationBusy, setRegistrationBusy] = useState(false);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
@@ -117,7 +121,17 @@ export default function DashboardPage() {
     const load = () => {
       if (canReadAppointments) {
         setAppointmentBusy(true); setAppointmentError(null);
-        void fetchAppointments({ date }).then((data) => { if (current) setAppointments(data); }).catch((error: Error) => { if (current) { setAppointments([]); setAppointmentError(error.message); } }).finally(() => { if (current) setAppointmentBusy(false); });
+        setAppointmentCounts(null);
+        void Promise.all([
+          fetchAppointmentPage({ date }),
+          ...["held", "booked", "checked_in", "in_consultation", "completed"].map(status => fetchAppointmentPage({ date, status })),
+        ]).then(([page, held, booked, checked, consultation, completed]) => {
+          if (current) {
+            setAppointments(page.results);
+            setAppointmentCounts({ total: page.count, scheduled: held.count + booked.count,
+              arrived: checked.count + consultation.count, completed: completed.count });
+          }
+        }).catch((error: Error) => { if (current) { setAppointments([]); setAppointmentCounts(null); setAppointmentError(error.message); } }).finally(() => { if (current) setAppointmentBusy(false); });
       } else { setAppointments([]); setAppointmentError(null); }
       if (canReadPatients) {
         setRegistrationBusy(true); setRegistrationError(null);
@@ -126,45 +140,41 @@ export default function DashboardPage() {
     };
     void Promise.resolve().then(load);
     return () => { current = false; };
-  }, [date, canReadAppointments, canReadPatients]);
+  }, [date, canReadAppointments, canReadPatients, user]);
 
-  const counts = useMemo(() => ({
-    arrived: appointments.filter((item) => ["checked_in", "in_consultation"].includes(item.status)).length,
-    completed: appointments.filter((item) => item.status === "completed").length,
-    scheduled: appointments.filter((item) => ["held", "booked"].includes(item.status)).length,
-  }), [appointments]);
+  const counts = appointmentCounts;
   const nextAppointments = useMemo(() => appointments.filter((item) => !["cancelled", "expired", "rescheduled", "no_show"].includes(item.status)).slice(0, 6), [appointments]);
-  const metricCount = (value: number) => (value ? `${value} ${value === 1 ? "appointment" : "appointments"}` : "No appointments") + ` · ${displayDay(date)}`;
 
   if (!user) return null;
   return <div className="hms-dashboard w-full min-w-0">
     <section className="hms-dashboard-heading flex min-w-0 items-end justify-between gap-7">
       <div className="hms-dashboard-title-block"><div className="hms-dashboard-kicker"><span className="hms-kicker-dot"/>HOSPITAL WORKSPACE</div><h1>Good {greeting()}, {firstName}</h1><p>Your facility operations and permitted workspaces at a glance.</p><AccessChip facility={facilityName} department={department} roles={shortRoles}/></div>
-      <div className="hms-dashboard-tools"><HmsCommandDialog items={shortcuts}/><DayPicker date={date} setDate={setDate} today={today}/></div>
+      <div className="hms-dashboard-tools"><DashboardFacilitySelector/><HmsCommandDialog items={shortcuts}/><DayPicker date={date} setDate={value => { if (value) setDate(value); }} today={today}/></div>
     </section>
 
     <section className="hms-metric-grid grid gap-3" aria-label="Facility activity for selected date">
       {canReadAppointments && <>
-        <MetricCard label="Appointments" value={appointmentError ? null : appointments.length} hint={appointmentError ? "Could not load appointment data." : metricCount(appointments.length)} icon={CalendarDays} tone="blue" loading={appointmentBusy}/>
-        <MetricCard label="Scheduled" value={appointmentError ? null : counts.scheduled} hint="Held or booked for this date." icon={Clock3} tone="violet" loading={appointmentBusy}/>
-        <MetricCard label="Arrived" value={appointmentError ? null : counts.arrived} hint="Checked in or in consultation." icon={Activity} tone="teal" loading={appointmentBusy}/>
-        <MetricCard label="Completed" value={appointmentError ? null : counts.completed} hint="Consultations completed this date." icon={Check} tone="green" loading={appointmentBusy}/>
+        <MetricCard label="Appointments" value={appointmentError ? null : counts?.total ?? null} hint={appointmentError ? "Could not load appointment data." : `Appointments · ${displayDay(date)}`} icon={CalendarDays} tone="blue" loading={appointmentBusy}/>
+        <MetricCard label="Scheduled" value={appointmentError ? null : counts?.scheduled ?? null} hint="Held or booked for this date." icon={Clock3} tone="violet" loading={appointmentBusy}/>
+        <MetricCard label="Arrived" value={appointmentError ? null : counts?.arrived ?? null} hint="Checked in or in consultation." icon={Activity} tone="teal" loading={appointmentBusy}/>
+        <MetricCard label="Completed" value={appointmentError ? null : counts?.completed ?? null} hint="Consultations completed this date." icon={Check} tone="green" loading={appointmentBusy}/>
       </>}
       {canReadPatients && <MetricCard label="New registrations" value={registrationError ? null : registrations} hint={registrationError ? "Could not load registration data." : `Patients registered on ${displayDay(date)}.`} icon={UserRoundPlus} tone="amber" loading={registrationBusy}/>}
       {!canReadAppointments && !canReadPatients && <article className="hms-metric-access-note"><span><HeartPulse size={20}/></span><div><strong>Your workspace is ready</strong><p>Choose one of your authorized workspaces below. Operational summaries appear when the related facility permission is enabled.</p></div></article>}
     </section>
     {(appointmentError || registrationError) && <div className="hms-dashboard-warning" role="status"><ShieldCheck size={16}/><span>{appointmentError && <>Appointment summary could not be loaded. </>}{registrationError && <>Registration summary could not be loaded. </>}You can retry from the relevant workspace.</span></div>}
 
+    <QueueDashboardPanel key={authorizationScope(user)} date={date}/>
     <div className="hms-dashboard-grid grid min-w-0 gap-4">
       {canReadAppointments && <section className="hms-panel hms-appointments-panel">
         <div className="hms-panel-heading"><div><span className="hms-panel-kicker">{facilityName} · SCHEDULE</span><h2>Appointments</h2><p>{displayDay(date)} · Nepal time</p></div><Link to={routes.appointments} className="hms-panel-link">Open schedule <ArrowRight size={15}/></Link></div>
         {appointmentBusy ? <div className="hms-dashboard-loading"><span className="hms-spinner"/>Loading the facility schedule…</div> : appointmentError ? <div className="hms-dashboard-inline-error">Schedule summary is temporarily unavailable.</div> : nextAppointments.length === 0 ? <div className="hms-dashboard-empty"><span><CalendarDays size={19}/></span><strong>No appointments for this date</strong><p>When the facility schedule has appointments, they will appear here.</p><Link to={routes.appointments}>Go to appointments <ArrowRight size={14}/></Link></div> : <div className="hms-today-list">{nextAppointments.map((item) => <article className="hms-today-row" key={item.id}><div className="hms-time-block"><strong>{formatHospitalTime(item.start_at)}</strong><small>{item.appointment_date}</small></div><span className="hms-row-divider"/><div className="hms-appointment-person"><span className="hms-person-avatar">{item.patient_name.slice(0, 1).toUpperCase()}</span><span><strong>{item.patient_name}</strong><small>{item.patient_uhid} · {item.practitioner_name}</small></span></div><div className="hms-appointment-department"><strong>{item.department_name}</strong><small>{formatHospitalTime(item.end_at)}</small></div><span className={cn("hms-status-pill", statusTone(item.status))}>{item.status.replaceAll("_", " ")}</span></article>)}</div>}
-        {!appointmentBusy && !appointmentError && appointments.length > 6 && <Link className="hms-list-footer" to={routes.appointments}>View all {appointments.length} appointments <ArrowRight size={14}/></Link>}
+        {!appointmentBusy && !appointmentError && (counts?.total ?? 0) > 6 && <Link className="hms-list-footer" to={routes.appointments}>View all {counts?.total} appointments <ArrowRight size={14}/></Link>}
       </section>}
 
       <section className="hms-panel hms-shortcuts-panel">
         <div className="hms-panel-heading"><div><span className="hms-panel-kicker">YOUR ACCESS</span><h2>Quick access</h2><p>Tools enabled for your account and facility.</p></div><span className="hms-access-count">{shortcuts.length}</span></div>
-        {shortcuts.length ? <div className="hms-shortcut-list">{shortcuts.slice(0, 7).map((shortcut: WorkspaceShortcut) => { const Icon = shortcutIcon(shortcut.title); return <Link to={shortcut.to} className="hms-shortcut-row" key={shortcut.to}><span className="hms-shortcut-icon"><Icon size={17} strokeWidth={1.8}/></span><span><strong>{shortcut.title}</strong><small>{shortcut.description}</small></span><ArrowUpRight size={15} className="hms-shortcut-arrow"/></Link>; })}</div> : <div className="hms-dashboard-empty"><span><ShieldCheck size={19}/></span><strong>No workspace access assigned</strong><p>Ask your hospital administrator to review your role, permissions, and enabled modules.</p></div>}
+        {shortcuts.length ? <div className="hms-shortcut-list">{shortcuts.map((shortcut: WorkspaceShortcut) => { const Icon = shortcutIcon(shortcut.title); return <Link to={shortcut.to} className="hms-shortcut-row" key={shortcut.to}><span className="hms-shortcut-icon"><Icon size={17} strokeWidth={1.8}/></span><span><strong>{shortcut.title}</strong><small>{shortcut.description}</small></span><ArrowUpRight size={15} className="hms-shortcut-arrow"/></Link>; })}</div> : <div className="hms-dashboard-empty"><span><ShieldCheck size={19}/></span><strong>No workspace access assigned</strong><p>Ask your hospital administrator to review your role, permissions, and enabled modules.</p></div>}
         {user.is_superuser && <div className="hms-system-note"><Hospital size={15}/><span>System administration is available from the sidebar.</span></div>}
       </section>
     </div>

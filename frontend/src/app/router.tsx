@@ -3,7 +3,7 @@ import { createBrowserRouter, useLocation, useNavigate } from "react-router-dom"
 import { lazy, Suspense, useState } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
 import AuthenticatedLayout from "./AuthenticatedLayout";
-import { AdminFeatureAccessRoute, AuthenticatedRoute, FacilityAuditRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
+import { AdminFeatureAccessRoute, AuthenticatedRoute, FacilityAuditRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
 import { routes } from "./routePaths";
 import { PasswordSetupPage } from "../features/auth/PasswordSetupPage";
@@ -87,9 +87,9 @@ export const router = createBrowserRouter([
     { element: <ModuleRoute module="appointments" />, children: [{ element: <PermissionRoute permission="appointments.read" />, children: [{ path: routes.appointments, element: <AppointmentManagementPage /> }, { element: <PermissionRoute permission="appointments.write" />, children: [{ path: routes.appointmentBook, element: <AppointmentManagementPage mode="book" /> }] }] }] },
     { element: <OwnClinicSessionsRoute />, children: [{ path: routes.myClinicSessions, element: <MyClinicSessionsPage /> }] },
     { element: <ModuleRoute module="queue" />, children: [
-      { element: <PermissionRoute permission="queue.read" />, children: [{ path: routes.walkIn, element: <WalkInDeskPage /> }] },
-      { element: <PermissionRoute permission="emr.write" />, children: [{ path: routes.myQueue, element: <DoctorQueuePage /> }] },
-      { element: <PermissionRoute permission="admin.write" />, children: [{ path: routes.boards, element: <BoardsAdminPage /> }] },
+      { element: <QueuePermissionRoute permission="queue.read" />, children: [{ path: routes.walkIn, element: <WalkInDeskPage /> }] },
+      { element: <QueuePermissionRoute permission="emr.write" />, children: [{ path: routes.myQueue, element: <DoctorQueuePage /> }] },
+      { element: <QueuePermissionRoute permission="admin.write" />, children: [{ path: routes.boards, element: <BoardsAdminPage /> }] },
     ] },
     { element: <OwnPractitionerSetupRoute />, children: [
       { path: routes.myClinicalSetup, element: <DoctorSetupPage scope="self" /> },

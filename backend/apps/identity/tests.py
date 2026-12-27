@@ -161,6 +161,9 @@ class OnboardingApiTests(APITestCase):
         sync_rbac()
         self.facility = Facility.objects.get(code="A01")
         self.superuser = User.objects.create_superuser("root", "root@example.test", "AdminPass#2026")
+        StaffProfile.objects.create(user=self.superuser, staff_code="ROOT-OPS", full_name="Root", facility=self.facility)
+        RoleAssignment.objects.create(user=self.superuser, group=Group.objects.get(name="Hospital administrator"),
+                                      facility=self.facility, valid_from=timezone.localdate())
         self.client.force_authenticate(self.superuser)
         self.client.defaults["HTTP_X_FACILITY_CODE"] = "A01"
         from .sessions import issue_password_credential
@@ -359,8 +362,8 @@ class OnboardingApiTests(APITestCase):
             "staff_code": "R100", "username": "reception1", "email": "reception@example.test", "email_confirmed": True,
             "full_name": "Reception Example", "role": "Front office",
         })
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(StaffProfile.objects.get(staff_code="R100").facility, other)
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(StaffProfile.objects.filter(staff_code="R100").exists())
 
     def test_admin_can_edit_staff_profile_without_changing_login_identity(self):
         created = self.client.post("/api/v1/staff/accounts/", {

@@ -19,8 +19,8 @@ from reportlab.platypus.tableofcontents import TableOfContents
 from reportlab.graphics.shapes import Drawing, Rect, String, Line
 
 DOCS = Path(__file__).resolve().parents[1]
-VERSION = "B3N9 | 1.0"
-DATE = "24 December 2026"
+VERSION = "C1I6 | 1.0"
+DATE = "27 December 2026"
 BLUE = colors.HexColor("#173b62")
 TEAL = colors.HexColor("#087e86")
 INK = colors.HexColor("#23374b")
@@ -262,7 +262,7 @@ if __name__ == "__main__":
         "api-reference.md", "workflows.md", "scheduling-security.md",
         "patient-portal-otp.md", "portal-authorization.md", "local-otp-development.md",
         "staff-onboarding-email.md", "frontend-integration.md", "testing.md",
-        "operations-b3g.md", "development-progress.md", "phase-b3n8-local-readiness.md", "known-limitations.md"])
+        "operations-b3g.md", "development-progress.md", "phase-b3n8-local-readiness.md", "phase-c1i3d-scope-alignment.md", "phase-c1i3e-queue-dashboard-alignment.md", "phase-c1i4a-public-queue-integration.md", "phase-c1i4b-transactional-audit.md", "phase-c1i5-integration-acceptance.md", "phase-c1i6-queue-handover.md", "known-limitations.md"])
     generate("HMS Backend Architecture and API", "HMS_Backend_Architecture_and_API.pdf", [
         "HMS_Backend_Architecture_and_API.md", "architecture.md", "database-guide.md",
         "security.md", "reference/default-role-permissions.md", "scheduling-security.md", "portal-authorization.md",

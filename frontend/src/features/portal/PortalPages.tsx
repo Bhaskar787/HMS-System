@@ -161,7 +161,7 @@ function PortalBookingWorkspace() {
       setSelectedSlot(null);
       // Refresh availability even after an uncertain network result. Never repeat the booking.
       setAvailabilityVersion(value => value + 1);
-      if (e instanceof ApiError && e.status === 409) toast.error("That time is no longer available. Please choose another.");
+      if (e instanceof ApiError && e.status === 409) toast.error("This visit conflicts with an existing booking or is no longer available. Refresh the available times before trying again.");
     }
     finally { actionInFlight.current = false; setBusy(false); }
   }

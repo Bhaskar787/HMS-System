@@ -14,6 +14,7 @@ module switches and scope. See [security](../security.md) and [portal authorizat
 | POST | `/api/v1/auth/password/change/` | Staff JWT; password-change restrictions apply | 204 |
 | POST | `/api/v1/auth/password/setup/` | Public, credential validation and throttling | 200, 204 |
 | POST | `/api/v1/auth/refresh/` | Valid refresh credential; audience and session checks | 200 |
+| GET | `/api/v1/clinical-setup/departments/` | admin.write or appointments.manage_own_setup with doctor ownership | 200 |
 | GET | `/api/v1/clinical-setup/my-sessions/` | Doctor ownership and appointments.read | 200 |
 | GET | `/api/v1/clinical-setup/practitioners/` | admin.write or appointments.manage_own_setup with doctor ownership | 200 |
 | POST | `/api/v1/clinical-setup/practitioners/` | admin.write or appointments.manage_own_setup with doctor ownership | 201 |
@@ -77,6 +78,26 @@ module switches and scope. See [security](../security.md) and [portal authorizat
 | POST | `/api/v1/portal/recovery/{patient_id}/` | Staff JWT, registration.write and portal.recover_account, facility-wide | 201 |
 | POST | `/api/v1/portal/register/` | Public or challenge holder; facility, module and OTP checks | 202 |
 | GET | `/api/v1/portal/slots/free/` | Patient JWT, verified ownership, configured facility and portal module | 200 |
+| GET | `/api/v1/queue/board/{code}/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/queue/boards/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/queue/boards/` | admin.read; additional scope and superuser checks where applicable | 201 |
+| GET | `/api/v1/queue/boards/{id}/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| PATCH | `/api/v1/queue/boards/{id}/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/queue/boards/{id}/new-code/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/queue/dashboard-summary/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/queue/doctor/call-next/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/queue/doctor/tickets/{ticket_id}/{action_name}/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/queue/doctor/today/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/queue/ticket/{code}/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/queue/walk-in/discovery/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/queue/walk-in/next-session/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/queue/walk-in/tickets/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/queue/walk-in/tickets/` | admin.read; additional scope and superuser checks where applicable | 201 |
+| GET | `/api/v1/queue/walk-in/tickets/filter-options/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/queue/walk-in/tickets/{id}/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/queue/walk-in/tickets/{id}/cancel/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/queue/walk-in/tickets/{id}/check-in/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/queue/walk-in/tickets/{id}/print/` | admin.read; additional scope and superuser checks where applicable | 200 |
 | GET | `/api/v1/rbac/check/` | Staff JWT; own effective access | 200 |
 | GET | `/api/v1/rbac/matrix/` | admin.read; additional scope and superuser checks where applicable | 200 |
 | GET | `/api/v1/rbac/workspace/history/` | admin.read; additional scope and superuser checks where applicable | 200 |
@@ -89,6 +110,7 @@ module switches and scope. See [security](../security.md) and [portal authorizat
 | PUT | `/api/v1/roles/{role_name}/permissions/` | System superuser; global role definition | 200 |
 | GET | `/api/v1/scheduling/appointments/` | appointments.read | 200 |
 | POST | `/api/v1/scheduling/appointments/` | appointments.write | 201 |
+| GET | `/api/v1/scheduling/appointments/filter-options/` | appointments.read | 200 |
 | GET | `/api/v1/scheduling/appointments/{id}/` | appointments.read | 200 |
 | POST | `/api/v1/scheduling/appointments/{id}/cancel/` | appointments.write | 200 |
 | POST | `/api/v1/scheduling/appointments/{id}/check-in/` | appointments.write | 200 |
@@ -160,6 +182,10 @@ Request schema: `PasswordSetup`.
 Request schema: `SessionRefresh`.
 
 - 200: `SessionRefresh`
+
+### GET `/api/v1/clinical-setup/departments/`
+
+- 200: `inline / empty`
 
 ### GET `/api/v1/clinical-setup/my-sessions/`
 
@@ -542,6 +568,120 @@ Parameters: `date_from` (query, required), `days` (query), `practitioner_id` (qu
 
 - 200: `inline / empty`
 
+### GET `/api/v1/queue/board/{code}/`
+
+Parameters: `code` (path, required).
+
+- 200: `BoardData`
+
+### GET `/api/v1/queue/boards/`
+
+- 200: `inline / empty`
+
+### POST `/api/v1/queue/boards/`
+
+Request schema: `DisplayBoard`.
+
+- 201: `DisplayBoard`
+
+### GET `/api/v1/queue/boards/{id}/`
+
+Parameters: `id` (path, required).
+
+- 200: `DisplayBoard`
+
+### PATCH `/api/v1/queue/boards/{id}/`
+
+Request schema: `PatchedDisplayBoard`.
+
+Parameters: `id` (path, required).
+
+- 200: `DisplayBoard`
+
+### POST `/api/v1/queue/boards/{id}/new-code/`
+
+Parameters: `id` (path, required).
+
+- 200: `DisplayBoard`
+
+### GET `/api/v1/queue/dashboard-summary/`
+
+Parameters: `date` (query).
+
+- 200: `QueueSummary`
+
+### POST `/api/v1/queue/doctor/call-next/`
+
+- 200: `DoctorQueueTicket`
+
+### POST `/api/v1/queue/doctor/tickets/{ticket_id}/{action_name}/`
+
+Parameters: `action_name` (path, required), `ticket_id` (path, required).
+
+- 200: `DoctorQueueTicket`
+
+### GET `/api/v1/queue/doctor/today/`
+
+- 200: `DoctorQueue`
+
+### GET `/api/v1/queue/ticket/{code}/`
+
+Parameters: `code` (path, required).
+
+- 200: `TicketStatus`
+
+### GET `/api/v1/queue/walk-in/discovery/`
+
+- 200: `WalkInDiscovery`
+
+### GET `/api/v1/queue/walk-in/next-session/`
+
+Parameters: `department_id` (query), `practitioner_id` (query, required).
+
+- 200: `NextSession`
+
+### GET `/api/v1/queue/walk-in/tickets/`
+
+Parameters: `date` (query), `patient_q` (query), `practitioner_id` (query), `status` (query).
+
+- 200: `inline / empty`
+
+### POST `/api/v1/queue/walk-in/tickets/`
+
+Request schema: `IssueTicket`.
+
+- 201: `WalkInTicket`
+
+### GET `/api/v1/queue/walk-in/tickets/filter-options/`
+
+- 200: `TicketHistoryOptions`
+
+### GET `/api/v1/queue/walk-in/tickets/{id}/`
+
+Parameters: `id` (path, required).
+
+- 200: `WalkInTicket`
+
+### POST `/api/v1/queue/walk-in/tickets/{id}/cancel/`
+
+Request schema: `CancelTicket`.
+
+Parameters: `id` (path, required).
+
+- 200: `WalkInTicket`
+
+### POST `/api/v1/queue/walk-in/tickets/{id}/check-in/`
+
+Parameters: `id` (path, required).
+
+- 200: `WalkInTicket`
+
+### GET `/api/v1/queue/walk-in/tickets/{id}/print/`
+
+Parameters: `id` (path, required).
+
+- 200: `TicketPrint`
+
 ### GET `/api/v1/rbac/check/`
 
 Parameters: `department` (query), `facility` (query), `permission` (query, required).
@@ -609,6 +749,10 @@ Request schema: `Book`.
 Parameters: `Idempotency-Key` (header).
 
 - 201: `Appointment`
+
+### GET `/api/v1/scheduling/appointments/filter-options/`
+
+- 200: `AppointmentFilterOptions`
 
 ### GET `/api/v1/scheduling/appointments/{id}/`
 

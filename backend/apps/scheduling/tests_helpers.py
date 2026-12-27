@@ -1,6 +1,7 @@
 """Real database fixtures for scheduling security tests."""
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group
 from django.utils import timezone
 
 from apps.identity.models import RoleAssignment
@@ -20,8 +21,17 @@ def activate_doctor(staff):
 
 
 def admin_scope(facility_id):
-    user, _ = get_user_model().objects.get_or_create(username="test-system-scheduler",
-        defaults={"is_superuser": True, "is_staff": True})
+    from apps.identity.models import StaffProfile
+    from apps.identity.rbac import sync_rbac
+    group = Group.objects.filter(name="Front office").first()
+    if group is None:
+        sync_rbac()
+        group = Group.objects.get(name="Front office")
+    user, _ = get_user_model().objects.get_or_create(username=f"test-scheduler-{facility_id}")
+    StaffProfile.objects.get_or_create(user=user, defaults={
+        "staff_code": f"SCHED-{facility_id}", "full_name": "Synthetic scheduler", "facility_id": facility_id})
+    RoleAssignment.objects.get_or_create(user=user, group=group, facility_id=facility_id,
+        department=None, defaults={"valid_from": timezone.localdate()})
     return SchedulingScope(facility_id, actor=user, permission="appointments.write")
 
 

@@ -335,3 +335,6 @@ All staff endpoints need the "queue" module on for the facility (`X-Facility-Cod
 ```
 python manage.py test apps.queue apps.scheduling.tests_sessions
 ```
+## Queue developer handover
+
+See [C1I6 queue handover](backend/developerdocs/phase-c1i6-queue-handover.md) for local setup, API scope, acceptance and clinical integration boundaries.

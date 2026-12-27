@@ -17,6 +17,7 @@ from apps.identity.models import PractitionerProfile, RoleAssignment, StaffProfi
 from apps.identity.rbac import sync_rbac
 from apps.patients.models import Patient
 from apps.patients.services import register_patient
+from apps.queue.authorization import QueueScope
 from apps.queue.models import WalkInTicket
 from apps.queue.services import QueueError, issue_ticket, next_walk_in_session
 from apps.scheduling.models import DoctorSchedule, Slot
@@ -41,6 +42,8 @@ class QueueTestBase(TestCase):
         self.facility = Facility.objects.create(code="A01", name="Main Hospital", group_code="A01")
         self.opd = Department.objects.create(facility=self.facility, code="MED", name="General Medicine")
         self.doctor = self.make_doctor("DOC-1", "Dr Sunita Sharma", "NMC-Q-1", self.facility, self.opd)
+        issuer = make_staff("queue-issuer", "Front office", self.facility)
+        self.issue_scope = QueueScope(issuer.pk, self.facility.pk, None, "queue.write")
         self.sita = self.make_patient("Sita Example Rai")
         self.ram = self.make_patient("Ram Example Rai")
 
@@ -84,7 +87,7 @@ class IssueTicketTests(QueueTestBase):
     def issue(self, patient=None, now=None, **extra):
         return issue_ticket(
             (patient or self.sita).pk, self.doctor.pk, self.facility,
-            now=now or self.at(self.today, 10), **extra,
+            scope=self.issue_scope, now=now or self.at(self.today, 10), **extra,
         )
 
     # --- the ticket itself ---
@@ -120,7 +123,9 @@ class IssueTicketTests(QueueTestBase):
 
     def test_payment_reference_and_issuer_are_kept(self):
         desk = make_staff("front", "Front office", self.facility)
-        ticket = self.issue(payment_reference="RCPT-77", issued_by=desk)
+        ticket = issue_ticket(self.sita.pk, self.doctor.pk, self.facility,
+            scope=QueueScope(desk.pk, self.facility.pk, None, "queue.write"),
+            now=self.at(self.today, 10), payment_reference="RCPT-77")
         self.assertEqual(ticket.payment_reference, "RCPT-77")
         self.assertEqual(ticket.created_by, desk)
 

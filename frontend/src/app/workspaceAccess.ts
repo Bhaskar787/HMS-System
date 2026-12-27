@@ -1,4 +1,4 @@
-import { canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled } from "../features/auth/access";
+import { canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -28,8 +28,7 @@ export function canAccessAdminFeatures(user: Me | null): boolean {
 function hasOwnWalkInQueue(user: Me): boolean {
   return Boolean(user.staff)
     && user.roles.some((role) => role.role === "Doctor" && role.facility === user.facility)
-    && isModuleEnabled(user, "queue")
-    && hasPermission(user, "emr.write");
+    && canUseQueue(user, "emr.write");
 }
 
 export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
@@ -42,7 +41,8 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (canReadRegistration) shortcuts.push({ title: "Patient directory", description: "Browse and filter registered patient records.", to: routes.patientDirectory, icon: "search", label: "Patient access" });
   if (isModuleEnabled(user, "appointments") && hasPermission(user, "appointments.read")) shortcuts.push({ title: "Appointments", description: "Review facility appointments and use the actions your access allows.", to: routes.appointments, icon: "calendar", label: "Scheduling" });
   if (canViewOwnClinicSessions(user)) shortcuts.push({ title: "My clinic sessions", description: "Review your weekly clinic hours and available slots.", to: routes.myClinicSessions, icon: "calendar", label: "Scheduling" });
-  if (isModuleEnabled(user, "queue") && hasPermission(user, "queue.read")) shortcuts.push({ title: "Walk-in tickets", description: "Issue walk-in tokens, check patients in and reprint tickets.", to: routes.walkIn, icon: "calendar", label: "Queue" });
+  if (canUseQueue(user, "queue.read")) shortcuts.push({ title: "Walk-in tickets", description: "Issue walk-in tokens, check patients in and reprint tickets.", to: routes.walkIn, icon: "calendar", label: "Queue" });
+  if (canUseQueue(user, "admin.write")) shortcuts.push({ title: "Waiting-hall boards", description: "Manage authorized department display boards.", to: routes.boards, icon: "settings", label: "Queue" });
   if (hasOwnWalkInQueue(user)) shortcuts.push({ title: "My walk-in queue", description: "Call your next walk-in patient, start and complete visits.", to: routes.myQueue, icon: "patients", label: "Queue" });
 
   if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.write")) {
@@ -73,7 +73,7 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   if (canReadRegistration) care.push({ label: "Patients", to: routes.patientDirectory, icon: "search", end: true });
   if (isModuleEnabled(user, "appointments") && hasPermission(user, "appointments.read")) care.push({ label: "Appointments", to: routes.appointments, icon: "calendar" });
   if (canViewOwnClinicSessions(user)) care.push({ label: "My clinic sessions", to: routes.myClinicSessions, icon: "calendar" });
-  if (isModuleEnabled(user, "queue") && hasPermission(user, "queue.read")) care.push({ label: "Walk-in tickets", to: routes.walkIn, icon: "calendar" });
+  if (canUseQueue(user, "queue.read")) care.push({ label: "Walk-in tickets", to: routes.walkIn, icon: "calendar" });
   if (hasOwnWalkInQueue(user)) care.push({ label: "My walk-in queue", to: routes.myQueue, icon: "patients" });
   if (canAccessOwnPractitionerSetup(user)) care.push({ label: "My practitioner setup", to: routes.myClinicalSetup, icon: "calendar" });
   
@@ -84,7 +84,7 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
     if (hasPermission(user, "admin.write")) {
       administration.push({ label: "Staff directory", to: routes.staff, icon: "patients" });
       administration.push({ label: "Doctor setup", to: routes.doctors, icon: "calendar" });
-      if (isModuleEnabled(user, "queue")) administration.push({ label: "Waiting-hall boards", to: routes.boards, icon: "settings" });
+      if (canUseQueue(user, "admin.write")) administration.push({ label: "Waiting-hall boards", to: routes.boards, icon: "settings" });
     }
   }
 

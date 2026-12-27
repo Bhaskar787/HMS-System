@@ -7,7 +7,8 @@ from rest_framework.test import APIClient
 
 from apps.core.modules import set_module_enabled
 from apps.queue.models import WalkInTicket
-from apps.queue.services import call_next, cancel, issue_ticket, start_consultation, ticket_status
+from apps.queue.services import cancel, issue_ticket, ticket_status
+from apps.queue.tests_helpers import call_next, start_consultation
 from apps.queue.tests_doctor import DoctorQueueBase
 
 
@@ -46,7 +47,7 @@ class TicketStatusTests(DoctorQueueBase):
         self.assertEqual(self.status_at(hari, 11, 2)["status_text"], "You are with the doctor.")
 
     def test_future_ticket_asks_to_check_in(self):
-        later = issue_ticket(self.make_patient("Gita Example Rai").pk, self.doctor.pk, self.facility,
+        later = issue_ticket(self.make_patient("Gita Example Rai").pk, self.doctor.pk, self.facility, scope=self.issue_scope,
                              now=self.now(12, 45))                                     # after cut-off
         info = self.status_at(later, 12, 46)
         self.assertEqual(later.status, "issued")

@@ -1,132 +1,110 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { fetchBoardData, type BoardData } from "./api";
+import { fetchTicketStatus, kathmanduToday, PublicQueueError, type TicketStatusData } from "./api";
 import "./queue.css";
 
-const HIGHLIGHT_MS = 10000;   // how long a newly called token stays highlighted
+const labels: Record<TicketStatusData["status"], string> = {
+  issued: "Issued", waiting: "Waiting", called: "Called", in_consultation: "In consultation",
+  completed: "Completed", cancelled: "Cancelled", no_show: "No-show",
+};
 
-function kathmanduClock() {
-  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kathmandu", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
-}
-
-/** A stable key per doctor row: the name, plus a counter when two doctors share a name. */
-function rowKeys(board: BoardData): string[] {
-  const seen: Record<string, number> = {};
-  return board.doctors.map((row) => {
-    seen[row.doctor_name] = (seen[row.doctor_name] ?? 0) + 1;
-    return `${row.doctor_name}#${seen[row.doctor_name]}`;
-  });
-}
-
-/** A short two-note chime made in the browser (no sound file needed). */
-function chime() {
-  try {
-    const AudioCtx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const context = new AudioCtx();
-    [880, 660].forEach((frequency, index) => {
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.0001, context.currentTime + index * 0.35);
-      gain.gain.exponentialRampToValueAtTime(0.3, context.currentTime + index * 0.35 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + index * 0.35 + 0.32);
-      oscillator.connect(gain).connect(context.destination);
-      oscillator.start(context.currentTime + index * 0.35);
-      oscillator.stop(context.currentTime + index * 0.35 + 0.33);
-    });
-    window.setTimeout(() => void context.close(), 1200);
-  } catch { /* sound is optional */ }
-}
-
-/**
- * Waiting-hall TV screen (backend step 5). Opened by its secret link, no login.
- * Shows doctor, room, the token being seen and the next tokens; never patient names.
- * Refreshes every refresh_seconds; a newly called token is highlighted, with an
- * optional chime once someone has tapped "Turn on sound" (browsers need one tap).
- */
-export default function PublicBoardPage() {
-  const { code = "" } = useParams();
-  const [data, setData] = useState<BoardData | null>(null);
-  const [missing, setMissing] = useState(false);
-  const [offline, setOffline] = useState(false);
-  const [clock, setClock] = useState(kathmanduClock());
-  const [highlighted, setHighlighted] = useState<Record<string, number>>({});
-  const [sound, setSound] = useState(false);
-  const previous = useRef<Record<string, string>>({});
-  const soundRef = useRef(false);
-
-  useEffect(() => { soundRef.current = sound; }, [sound]);
+function TicketStatus({ code }: { code: string }) {
+  const [ticket, setTicket] = useState<TicketStatusData | null>(null);
+  const [state, setState] = useState<"loading" | "ready" | "missing" | "offline" | "limited">("loading");
 
   useEffect(() => {
-    let cancelled = false;
+    let stopped = false;
     let timer = 0;
-    const load = () => fetchBoardData(code)
-      .then((board) => {
-        if (cancelled) return;
-        const now = Date.now();
-        const changed: Record<string, number> = {};
-        rowKeys(board).forEach((key, index) => {
-          const label = board.doctors[index].now_serving?.label ?? "";
-          const before = previous.current[key];
-          if (label && before !== undefined && before !== label) changed[key] = now;
-          previous.current[key] = label;
-        });
-        if (Object.keys(changed).length) {
-          setHighlighted((current) => ({ ...current, ...changed }));
-          if (soundRef.current) chime();
+    let controller: AbortController | undefined;
+    let running = false;
+    let retryAt = 0;
+    const schedule = (delay: number) => {
+      window.clearTimeout(timer);
+      if (!stopped && !document.hidden) timer = window.setTimeout(() => void load(), delay);
+    };
+    async function load() {
+      if (stopped || running || document.hidden) return;
+      if (Date.now() < retryAt) { schedule(retryAt - Date.now()); return; }
+      if (!navigator.onLine) { setState("offline"); schedule(30000); return; }
+      running = true;
+      controller = new AbortController();
+      const timeout = window.setTimeout(() => controller?.abort(), 12000);
+      try {
+        const data = await fetchTicketStatus(code, controller.signal);
+        if (stopped) return;
+        setTicket(data);
+        setState("ready");
+        if (!["completed", "cancelled", "no_show"].includes(data.status)) {
+          schedule(data.session_date === kathmanduToday() ? 15000 : 60000);
         }
-        setData(board); setMissing(false); setOffline(false);
-        timer = window.setTimeout(() => void load(), Math.max(5, board.refresh_seconds) * 1000);
-      })
-      .catch((reason: Error) => {
-        if (cancelled) return;
-        if (reason.message === "not_found") { setMissing(true); return; }
-        setOffline(true);
-        timer = window.setTimeout(() => void load(), 15000);
-      });
+      } catch (error) {
+        if (stopped) return;
+        if (error instanceof PublicQueueError && error.status === 404) {
+          setTicket(null); setState("missing");
+        } else if (error instanceof PublicQueueError && error.status === 429) {
+          setState("limited");
+          retryAt = Date.now() + Math.max(30000, error.retryAfter * 1000);
+          schedule(retryAt - Date.now());
+        } else {
+          setState("offline"); schedule(30000);
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        running = false;
+      }
+    }
+    const resume = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) void load();
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
     void load();
-    return () => { cancelled = true; window.clearTimeout(timer); };
+    return () => {
+      stopped = true; window.clearTimeout(timer); controller?.abort();
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+    };
   }, [code]);
 
-  useEffect(() => {
-    const tick = window.setInterval(() => {
-      setClock(kathmanduClock());
-      setHighlighted((current) => {
-        const now = Date.now();
-        const kept = Object.fromEntries(Object.entries(current).filter(([, at]) => now - at < HIGHLIGHT_MS));
-        return Object.keys(kept).length === Object.keys(current).length ? current : kept;
-      });
-    }, 1000);
-    return () => window.clearInterval(tick);
-  }, []);
+  if (state === "missing") return <main className="ticket-page"><section className="ticket-card">
+    <h1>Ticket link unavailable</h1><p>Check the link on your slip or contact the hospital desk.</p>
+  </section></main>;
 
-  if (missing) {
-    return <main className="board-screen board-message"><h1>This board link is not valid</h1><p>Ask the hospital administrator for the current board link.</p></main>;
-  }
+  const today = ticket?.session_date === kathmanduToday();
+  const waiting = today && ticket?.status === "waiting";
+  return <main className="ticket-page"><section className="ticket-card" aria-live="polite">
+    {!ticket && state === "loading" && <p role="status">Loading ticket status…</p>}
+    {(state === "offline" || state === "limited") && <p role="alert">
+      {state === "limited" ? "Too many requests. Updating again shortly." : "Connection unavailable. Retrying shortly."}
+      {ticket && " The information below may be out of date."}
+    </p>}
+    {ticket && <>
+      <p className="ticket-eyebrow">Walk-in ticket</p>
+      <h1 className="ticket-token">{ticket.token}</h1>
+      <span className={`ticket-badge ticket-badge-${ticket.status}`}>{labels[ticket.status]}</span>
+      <p className="ticket-text">{ticket.status_text}</p>
+      {!today && <p className="ticket-text">{ticket.session_date > kathmanduToday() ? "Your session is on a future date." : "This session date has passed."}</p>}
+      <dl>
+        <div><dt>Doctor</dt><dd>{ticket.doctor_name}</dd></div>
+        <div><dt>Department</dt><dd>{ticket.department_name}</dd></div>
+        <div><dt>Room</dt><dd>{ticket.room || "Ask at the desk"}</dd></div>
+        <div><dt>Session date</dt><dd>{ticket.session_date}</dd></div>
+        <div><dt>Session time</dt><dd>{ticket.session_time} · Nepal time</dd></div>
+      </dl>
+      {waiting && <div className="ticket-stats">
+        {ticket.now_serving !== null && <div><span>Now serving</span><strong>{ticket.now_serving}</strong></div>}
+        {ticket.people_ahead !== null && <div><span>People ahead</span><strong>{ticket.people_ahead}</strong></div>}
+        {ticket.estimated_wait_minutes !== null && <div><span>Estimated wait</span><strong>~{ticket.estimated_wait_minutes} min</strong></div>}
+      </div>}
+      <p className="ticket-footnote">Last updated {new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kathmandu", hour: "2-digit", minute: "2-digit", second: "2-digit",
+      }).format(new Date(ticket.checked_at))} · Nepal time</p>
+    </>}
+  </section></main>;
+}
 
-  return <main className="board-screen">
-    <header className="board-header">
-      <div><h1>{data?.department ?? "Loading…"}</h1><p>{data ? `${data.facility} · ${data.board}` : ""}</p></div>
-      <div className="board-header-right">
-        {offline && <span className="board-offline">Reconnecting…</span>}
-        {!sound && <button type="button" className="board-sound" onClick={() => { setSound(true); chime(); }}>Turn on sound</button>}
-        <span className="board-clock">{clock}</span>
-      </div>
-    </header>
-
-    {data && data.doctors.length === 0 && <p className="board-empty">No doctors have a session in this department today.</p>}
-
-    {data && data.doctors.length > 0 && <table className="board-table">
-      <thead><tr><th>Doctor</th><th>Room</th><th>Now seeing</th><th>Next</th><th>Waiting</th></tr></thead>
-      <tbody>{data.doctors.map((row, index) => { const key = rowKeys(data)[index]; return <tr key={key} className={highlighted[key] ? "board-row-called" : ""}>
-        <td className="board-doctor">{row.doctor_name}</td>
-        <td className="board-room">{row.room || "-"}</td>
-        <td className="board-now">{row.now_serving ? <span className={`board-token ${row.now_serving.kind}`}>{row.now_serving.label}</span> : <span className="board-idle">-</span>}</td>
-        <td className="board-next"><div className="board-next-list">{row.next_walk_in.length ? row.next_walk_in.map((token) => <span key={token}>{token}</span>) : <span className="board-idle">-</span>}</div></td>
-        <td className="board-waiting">{row.walk_in_waiting + row.appointments_waiting}</td>
-      </tr>; })}</tbody>
-    </table>}
-
-    <footer className="board-footer">W = walk-in token · A 09:15 = appointment time · Please wait for your token to be shown</footer>
-  </main>;
+export default function PublicTicketPage() {
+  const { code = "" } = useParams();
+  return <TicketStatus key={code} code={code}/>;
 }

@@ -24,7 +24,7 @@ from apps.patients.views import patient_registration_options, patient_detail, re
 from apps.identity.views import LoginView, me
 from apps.identity.lifecycle_views import facility_lifecycle, department_lifecycle, staff_lifecycle
 from apps.identity.onboarding_views import revoke_staff_sessions, change_password, create_department, create_staff_password_reset_link, facilities, resend_staff_setup_link, setup_password, staff_account_status, staff_accounts, update_staff_profile
-from apps.identity.clinical_setup_views import clinical_practitioners, clinical_schedules, my_clinical_sessions
+from apps.identity.clinical_setup_views import clinical_departments, clinical_practitioners, clinical_schedules, my_clinical_sessions
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -46,6 +46,7 @@ urlpatterns = [
     path("api/v1/staff/accounts/<str:staff_code>/", update_staff_profile, name="staff-account-detail"),
     path("api/v1/staff/accounts/<str:staff_code>/setup-link/", resend_staff_setup_link, name="staff-account-setup-link"),
     path("api/v1/staff/accounts/<str:staff_code>/password-reset-link/", create_staff_password_reset_link, name="staff-account-password-reset-link"),
+    path("api/v1/clinical-setup/departments/", clinical_departments, name="clinical-setup-departments"),
     path("api/v1/clinical-setup/practitioners/", clinical_practitioners, name="clinical-practitioner-setup"),
     path("api/v1/clinical-setup/schedules/", clinical_schedules, name="clinical-schedule-setup"),
     path("api/v1/clinical-setup/my-sessions/", my_clinical_sessions, name="my-clinical-sessions"),

@@ -12,6 +12,7 @@ export function setFacility(code: string): void {
 export function setStaffDepartment(code: string | null): void {
   if (department !== code) { department = code; staffSession.resetRequests(); }
 }
+export function getStaffDepartment(): string | null { return department; }
 
 export const staffSession = createSessionClient({
   accessKey: "hms.access", refreshKey: "hms.refresh", expiredEvent: "hms:session-expired",

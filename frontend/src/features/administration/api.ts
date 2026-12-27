@@ -79,6 +79,8 @@ export const fetchModules = () => api<ModuleFlag[]>("/api/v1/modules/");
 export const fetchMatrix = () => api<RoleRow[]>("/api/v1/rbac/matrix/");
 export const fetchStaff = () => api<StaffChoice[]>("/api/v1/staff/");
 export const fetchDepartments = () => api<DepartmentChoice[]>("/api/v1/departments/");
+export const fetchClinicalDepartments = (scope: "facility" | "self") =>
+  api<DepartmentChoice[]>(`/api/v1/clinical-setup/departments/${setupScopeQuery(scope)}`);
 export const createDepartment = (data: { code: string; name: string; is_clinical: boolean }) => api<DepartmentChoice>("/api/v1/departments/create/", { method: "POST", body: JSON.stringify(data) });
 const setupScopeQuery = (scope: "facility" | "self") => scope === "self" ? "?scope=self" : "";
 export const fetchDoctorSetup = (scope: "facility" | "self" = "facility") => api<DoctorSetup[]>(`/api/v1/clinical-setup/practitioners/${setupScopeQuery(scope)}`);

@@ -379,7 +379,7 @@ class RbacApiTests(APITestCase):
         }, format="json")
         self.assertEqual(cross_facility_department.status_code, 404)
 
-    def test_department_assignment_must_match_staff_department(self):
+    def test_department_assignment_is_independent_of_staff_home(self):
         target = self._user("dept-mismatch", "Doctor")
         medicine = Department.objects.create(facility=self.facility, code="MED", name="Medicine")
         surgery = Department.objects.create(facility=self.facility, code="SURG", name="Surgery")
@@ -392,7 +392,7 @@ class RbacApiTests(APITestCase):
             "role": "Nurse",
             "department": surgery.code,
         }, format="json")
-        self.assertEqual(denied.status_code, 400)
+        self.assertEqual(denied.status_code, 201)
         allowed = self.client.post("/api/v1/role-assignments/create/", {
             "staff_code": target.staff_profile.staff_code,
             "role": "Nurse",

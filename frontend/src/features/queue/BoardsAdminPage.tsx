@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { Copy, ExternalLink, MoreHorizontal, Pencil, Power, RefreshCw } from "lucide-react";
 import { fetchDepartments, type DepartmentChoice } from "../administration/api";
-import { Badge, Button, ConfirmDialog, DataTable, EmptyState, PageHeader, TextInput } from "../../shared/components/ui";
+import { Button, ConfirmDialog, DataTable, EmptyState, PageHeader, TextInput } from "../../shared/components/ui";
 import { boardScreenUrl, createBoard, fetchBoards, renewBoardCode, updateBoard, type DisplayBoard } from "./api";
 import "./queue.css";
 
@@ -19,13 +21,14 @@ export default function BoardsAdminPage() {
   const [newName, setNewName] = useState("");
   const [renewTarget, setRenewTarget] = useState<DisplayBoard | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
 
   async function reload() { setBoards(await fetchBoards()); }
 
   useEffect(() => {
     void Promise.all([fetchBoards(), fetchDepartments()])
-      .then(([boardRows, departmentRows]) => { setBoards(boardRows); setDepartments(departmentRows); })
-      .catch((reason: Error) => toast.error(reason.message || "Could not load boards"));
+      .then(([boardRows, departmentRows]) => { setBoards(boardRows); setDepartments(departmentRows); setLoadState("ready"); })
+      .catch((reason: Error) => { setLoadState("error"); toast.error(reason.message || "Could not load boards"); });
   }, []);
 
   async function create(event: FormEvent) {
@@ -68,25 +71,28 @@ export default function BoardsAdminPage() {
       </div>
     </form>
 
-    <section className="card appointment-list">
+    <section className="card appointment-list boards-admin-list">
       <div className="list-heading"><div><p className="page-eyebrow">This facility</p><h2>Boards</h2></div></div>
-      {boards.length === 0
+      {loadState === "loading" ? <p role="status">Loading boards…</p> : loadState === "error" ? <p role="alert">Could not load boards. Refresh the page to try again.</p> : boards.length === 0
         ? <EmptyState title="No boards yet" description="Add a board above, then open its link on the waiting-hall TV." />
         : <DataTable><thead><tr><th>Board</th><th>Department</th><th>Status</th><th>TV link</th><th>Actions</th></tr></thead>
           <tbody>{boards.map((board) => <tr key={board.id}>
-            <td><strong>{board.name}</strong></td>
-            <td>{board.department_name}</td>
-            <td><Badge tone={board.is_active ? "success" : "warning"}>{board.is_active ? "On" : "Off"}</Badge></td>
-            <td><code className="boards-link">/board/{board.code.slice(0, 6)}…</code></td>
-            <td><div className="row-actions">
-              <Button variant="quiet" className="button-sm" type="button" onClick={() => void copyLink(board)}>Copy link</Button>
-              <a className="button button-quiet button-sm" href={boardScreenUrl(board.code)} target="_blank" rel="noreferrer">Open</a>
-              <Button variant="quiet" className="button-sm" type="button" disabled={busy} onClick={() => { setRenameTarget(board); setNewName(board.name); }}>Rename</Button>
-              <Button variant="quiet" className="button-sm" type="button" disabled={busy}
-                onClick={() => void change(() => updateBoard(board.id, { is_active: !board.is_active }), board.is_active ? `${board.name} switched off.` : `${board.name} switched on.`)}>
-                {board.is_active ? "Switch off" : "Switch on"}</Button>
-              <Button variant="quiet" className="button-sm" type="button" disabled={busy} onClick={() => setRenewTarget(board)}>New link</Button>
-            </div></td>
+            <td data-label="Board"><strong>{board.name}</strong></td>
+            <td data-label="Department">{board.department_name}</td>
+            <td data-label="Status"><span className={`walkin-status ${board.is_active ? "walkin-status-completed" : "walkin-status-cancelled"}`}><span aria-hidden="true"/>{board.is_active ? "Active" : "Inactive"}</span></td>
+            <td data-label="TV link"><code className="boards-link">/board/{board.code.slice(0, 6)}…</code></td>
+            <td data-label="Actions"><DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild><button type="button" className="walkin-menu-trigger" aria-label={`Actions for ${board.name}`}><MoreHorizontal size={20}/></button></DropdownMenu.Trigger>
+              <DropdownMenu.Portal><DropdownMenu.Content className="walkin-action-menu" align="end" sideOffset={5}>
+                <DropdownMenu.Label>Board actions</DropdownMenu.Label>
+                <DropdownMenu.Item onSelect={() => void copyLink(board)}><Copy size={16}/> Copy link</DropdownMenu.Item>
+                <DropdownMenu.Item asChild><a href={boardScreenUrl(board.code)} target="_blank" rel="noreferrer"><ExternalLink size={16}/> Open board</a></DropdownMenu.Item>
+                <DropdownMenu.Item disabled={busy} onSelect={() => { setRenameTarget(board); setNewName(board.name); }}><Pencil size={16}/> Rename</DropdownMenu.Item>
+                <DropdownMenu.Item disabled={busy} onSelect={() => void change(() => updateBoard(board.id, { is_active: !board.is_active }), board.is_active ? `${board.name} switched off.` : `${board.name} switched on.`)}><Power size={16}/> {board.is_active ? "Switch off" : "Switch on"}</DropdownMenu.Item>
+                <DropdownMenu.Separator className="boards-menu-separator"/>
+                <DropdownMenu.Item disabled={busy} onSelect={() => setRenewTarget(board)}><RefreshCw size={16}/> Generate new link</DropdownMenu.Item>
+              </DropdownMenu.Content></DropdownMenu.Portal>
+            </DropdownMenu.Root></td>
           </tr>)}</tbody></DataTable>}
     </section>
 

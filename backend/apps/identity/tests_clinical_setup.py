@@ -166,11 +166,11 @@ class ClinicalSetupApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual([row["staff_code"] for row in response.data], ["ADM-1"])
 
-    def test_superuser_keeps_full_administration_access(self):
+    def test_system_only_superuser_has_no_clinical_setup_authority(self):
         root = User.objects.create_superuser("root", "root@example.test", "test")
         self.client.force_authenticate(root)
         response = self.client.get("/api/v1/clinical-setup/practitioners/")
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 403)
 
     def test_doctor_can_create_their_own_practitioner_profile_without_staff_code(self):
         self.client.force_authenticate(self.doctor)

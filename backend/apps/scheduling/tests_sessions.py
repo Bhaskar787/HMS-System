@@ -102,6 +102,11 @@ class SessionTypeTests(TestCase):
 
     def admin_client(self):
         admin = get_user_model().objects.create_superuser(username="admin", password="x", email="a@example.com")
+        from django.contrib.auth.models import Group
+        from apps.identity.models import RoleAssignment, StaffProfile
+        StaffProfile.objects.create(user=admin, staff_code="ADMIN", full_name="Admin", facility=self.facility)
+        RoleAssignment.objects.create(user=admin, group=Group.objects.get(name="Hospital administrator"),
+                                      facility=self.facility, valid_from=timezone.localdate())
         client = APIClient()
         client.force_authenticate(admin)
         client.credentials(HTTP_X_FACILITY_CODE="A01")

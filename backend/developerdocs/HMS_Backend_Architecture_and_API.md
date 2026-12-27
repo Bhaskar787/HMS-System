@@ -19,8 +19,8 @@ scope, errors and example payloads.
 
 ## Boundaries and data
 
-The five apps own core configuration, identity, patient records, scheduling and
-portal workflows. Cross-app foreign keys are real PostgreSQL relationships.
+The apps own core configuration, identity, patient records, scheduling,
+portal and walk-in queue workflows. Cross-app foreign keys are real PostgreSQL relationships.
 Services enforce mutations and transaction boundaries. Selectors and permissions
 restrict reads. Module switches do not imply that every catalogued module has
 a working API.
@@ -63,3 +63,12 @@ example and verification boundaries are in [B3N8 readiness](phase-b3n8-local-rea
 The slot dialog uses facility-wide context only for eligible facility managers.
 Department access remains independently approved. See [security](security.md)
 and [patient authorization](patient-authorization.md).
+
+### Queue integration acceptance
+
+See [C1I5 acceptance](phase-c1i5-integration-acceptance.md) for verified boundaries and remaining manual checks.
+
+
+## Queue integration handover
+
+Walk-in sessions and tickets are implemented. Clinical encounters remain a separately designed future module. See [C1I6 queue handover](phase-c1i6-queue-handover.md).

@@ -124,3 +124,19 @@ For missing actions, check the selected facility, active StaffProfile, current
 role assignment, module and target department. Past slots cannot be changed.
 Bookings and holds can block confirmation even when an action is offered.
 Sign out and back in after role changes to refresh the displayed permissions.
+
+## C1I3B shared visit integrity
+
+A patient can hold one active appointment or walk-in ticket per practitioner
+per Kathmandu day. An unexpired hold occupies the same place. The shared
+conflict selector runs under the practitioner lock; booking and rescheduling
+also enforce slot eligibility and patient privacy. See
+[visit integrity](phase-c1i3b-visit-integrity.md) for locking and retry details.
+
+## C1I3C queue lifecycle integration
+
+Unresolved walk-in tickets block schedule deactivation and participate in signed dependency previews. Historical tickets and session deadlines remain intact. See [C1I3C](phase-c1i3c-queue-lifecycle.md).
+
+## C1I3D discovery and scope
+
+Historical appointment filters, booking availability and walk-in discovery use separate authorized data sources. See [scope alignment](phase-c1i3d-scope-alignment.md) for permissions and endpoint details.

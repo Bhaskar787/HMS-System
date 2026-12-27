@@ -45,8 +45,7 @@ state. Module switches and effective grants determine access. See
 Staff email can use SMTP or an explicitly local encrypted outbox. Patient SMS
 uses a provider interface, with an opt-in local test provider included. No real
 SMS or payment gateway is bundled. Scheduled jobs need an external scheduler.
-The stakeholder architecture report describes a wider target system. Queue
-management, full EMR, laboratory, pharmacy, billing and external interoperability
+The stakeholder architecture report describes a wider target system. Full EMR, laboratory, pharmacy, billing and external interoperability
 remain future work on this branch. Catalog entries alone do not implement them.
 
 ## Patient identity and merge boundary
@@ -79,3 +78,27 @@ also check active staff and, for example, explicit role grants for schedule
 lifecycle, merge and department access approval. A superuser flag cannot replace
 these checks. See [security](security.md) for provisioning and
 [B3N8 readiness](phase-b3n8-local-readiness.md) for local evidence.
+
+## C1I3D scope alignment
+
+Staff home department is a profile attribute. Operational scope is derived from role assignments, patient access from the patient authorization policy, and discovery from workflow-specific records. See phase-c1i3d-scope-alignment.md.
+
+
+## C1I3E queue dashboard
+
+The staff dashboard uses the queue summary selector for scoped walk-in aggregates, independently of scheduled appointment statistics. See [C1I3E](phase-c1i3e-queue-dashboard-alignment.md).
+
+
+## C1I4B queue audit
+
+Queue services use the centralized SecurityAuditEvent infrastructure. Transaction and lock boundaries are documented in [C1I4B](phase-c1i4b-transactional-audit.md).
+
+
+## C1I5 acceptance
+
+See [queue integration acceptance](phase-c1i5-integration-acceptance.md) for the final test matrix, evidence and printing checklist.
+
+
+## Queue development freeze
+
+The queue is implemented as a separate module integrated with scheduling and patient identity. Clinical encounters remain future work. See [C1I6 queue handover](phase-c1i6-queue-handover.md).

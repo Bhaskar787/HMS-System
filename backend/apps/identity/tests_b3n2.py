@@ -16,7 +16,7 @@ from apps.patients.services import register_patient
 from apps.scheduling import services as scheduling
 from apps.scheduling.models import Appointment, DoctorSchedule, Slot
 from apps.scheduling.scope import SchedulingScope
-from .models import PractitionerProfile, RoleAssignment, StaffProfile
+from .models import ModulePermission, PractitionerProfile, RoleAssignment, RolePermission, StaffProfile
 from .rbac import sync_rbac
 from .sessions import issue_password_credential, issue_tokens
 
@@ -34,6 +34,13 @@ class Fixture:
         self.dept = Department.objects.create(facility=self.facility, code="MED", name="Medicine")
         self.other_dept = Department.objects.create(facility=self.facility, code="SURG", name="Surgery")
         self.root = get_user_model().objects.create_superuser(username="root", password=PASSWORD)
+        StaffProfile.objects.create(user=self.root, staff_code="ROOT", full_name="Root", facility=self.facility)
+        operations = Group.objects.create(name="Synthetic system operations")
+        for permission in ModulePermission.objects.filter(code__in=["admin.read", "admin.write",
+                                                                     "appointments.read", "appointments.write"]):
+            RolePermission.objects.create(group=operations, permission=permission)
+        RoleAssignment.objects.create(user=self.root, group=operations,
+                                      facility=self.facility, valid_from=timezone.localdate())
         self.admin = self.staff("admin", "Hospital administrator")
         self.dept_admin = self.staff("dept-admin", "Hospital administrator", self.dept)
         self.doctor = self.staff("doctor", "Doctor", self.dept)

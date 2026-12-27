@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from apps.core.errors import ModuleLockedError
 from apps.core.audit import record_security_event
 from apps.core.models import FacilityModule
-from apps.core.modules import ensure_facility_modules, set_module_enabled
+from apps.core.modules import ensure_facility_modules, is_module_enabled, set_module_enabled
 
 from .delegation import management_scope, is_system_admin, role_is_delegatable
 from rest_framework.exceptions import PermissionDenied
@@ -194,7 +194,23 @@ def me_access_payload(request):
                 "department": scope.department.code if scope.department else None,
                 "delegatable_roles": [name for name in ROLES if is_system_admin(request.user) or role_is_delegatable(name)],
             }
+    staff = getattr(request.user, "staff_profile", None)
+    from .selectors import active_role_assignments
+    from apps.core.models import Department
+    assignments = active_role_assignments(request.user).filter(facility=facility) if facility else active_role_assignments(request.user).none()
+    facility_wide = assignments.filter(department__isnull=True).exists()
+    departments = Department.objects.filter(facility=facility, is_active=True)
+    if not facility_wide:
+        departments = departments.filter(pk__in=assignments.values("department_id"))
+    queue_permissions = sorted(p for p in explicit_scoped
+        if p in permissions and p in {"queue.read", "queue.write", "admin.write", "emr.write"}
+    ) if (facility and staff and staff.facility_id == facility.pk and
+          staff.status == "active" and is_module_enabled(facility, "queue") and
+          department_scope_is_valid(request)) else []
     return {
+        "facility_wide_scope": facility_wide,
+        "operational_departments": list(departments.order_by("name").values("code", "name")),
+        "queue_permissions": queue_permissions,
         "administration": administration,
         "facility": facility.code if facility else None,
         "permissions": permissions,

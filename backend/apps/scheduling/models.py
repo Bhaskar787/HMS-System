@@ -82,8 +82,6 @@ class DoctorSchedule(TimeStampedModel):
             staff = self.practitioner.staff
             if staff.facility_id != self.facility_id:
                 raise ValidationError({"practitioner": "Practitioner's staff facility must match the schedule facility."})
-            if staff.department_id and staff.department_id != self.department_id:
-                raise ValidationError({"practitioner": "Practitioner's staff department must match the schedule department."})
         if self.is_walk_in and self.start_time and self.end_time and self.slot_minutes and self.walk_in_capacity < 1:
             raise ValidationError({
                 "walk_in_cutoff_minutes": "No walk-in ticket would fit: the session length minus the cut-off "
@@ -169,8 +167,6 @@ class Slot(TimeStampedModel):
             staff = self.practitioner.staff
             if staff.facility_id != self.facility_id:
                 raise ValidationError({"practitioner": "Practitioner's staff facility must match the slot facility."})
-            if staff.department_id and staff.department_id != self.department_id:
-                raise ValidationError({"practitioner": "Practitioner's staff department must match the slot department."})
 
     def save(self, *args, **kwargs):
         self.full_clean()

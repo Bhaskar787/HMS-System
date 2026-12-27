@@ -19,7 +19,7 @@ class BookingIntentConflict(APIException):
 
 
 def book_with_key(data, *, scope, key=None):
-    from .services import book, _portal_mutation_gate, demo_confirmation_enabled
+    from .services import book, _lock_practitioner, _portal_mutation_gate, demo_confirmation_enabled
     if not key:
         return book(**data, scope=scope)
     try:
@@ -35,15 +35,27 @@ def book_with_key(data, *, scope, key=None):
     fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     audience = "patient" if scope.permission == "patient" else "staff"
     with transaction.atomic():
-        # Serialize same-actor keys, including the first request before a key row exists.
-        from django.contrib.auth import get_user_model
-        get_user_model().objects.select_for_update(no_key=True).get(pk=scope.actor.pk)
         slot = Slot.objects.filter(pk=payload["slot_id"]).first()
         if slot is None:
             from .services import BookingError
             raise BookingError("Slot not found.")
         validate_scope(scope, facility_id=slot.facility_id, department_id=slot.department_id,
                        practitioner_id=slot.practitioner_id, patient_id=payload["patient_id"])
+        from django.contrib.auth import get_user_model
+        # Portal cancellation locks the patient account before the practitioner.
+        # Staff issuance locks the practitioner before the staff account.
+        actor_lock = get_user_model().objects.select_for_update(no_key=True)
+        if scope.permission == "patient":
+            from apps.portal.models import PatientAccount
+            from rest_framework.exceptions import PermissionDenied
+            if not PatientAccount.objects.select_for_update().filter(
+                user_id=scope.actor.pk, patient_id=scope.patient_id
+            ).exists():
+                raise PermissionDenied("Patient unavailable.")
+            actor_lock.get(pk=scope.actor.pk)
+        _lock_practitioner(slot.practitioner_id)
+        if scope.permission != "patient":
+            actor_lock.get(pk=scope.actor.pk)
         from apps.patients.models import Patient
         if not Patient.objects.filter(pk=payload["patient_id"], registered_facility_id=scope.facility_id,
                                       status=Patient.Status.ACTIVE, is_restricted=False).exists():

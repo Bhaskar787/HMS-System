@@ -192,3 +192,43 @@ Unsupported, repeated or invalid parameters return HTTP 400. The existing
 role-permission-changes and security-events endpoints retain their response
 shapes. The legacy event endpoint now blanks resource IDs outside its
 allowlist of administrative resource types.
+
+### Visit conflicts
+
+Booking, rescheduling and walk-in issuance return HTTP 409 for a conflicting
+active visit or unavailable slot. A live hold occupies the same patient,
+practitioner and Kathmandu day. Refresh availability before a new attempt.
+Reuse the same Idempotency-Key for an uncertain booking retry with the same
+payload. See [visit integrity](phase-c1i3b-visit-integrity.md).
+
+## C1I3C queue lifecycle integration
+
+Queue lifecycle dependencies are included in existing lifecycle preview responses. Doctor queue mutations revalidate current scoped authorization. See [C1I3C](phase-c1i3c-queue-lifecycle.md).
+
+## C1I3D discovery and scope
+
+Historical appointment filters, booking availability and walk-in discovery use separate authorized data sources. See [scope alignment](phase-c1i3d-scope-alignment.md) for permissions and endpoint details.
+
+## C1I3D scope alignment
+
+C1I3D provides GET /api/v1/queue/walk-in/tickets/filter-options/ for authorized historical ticket choices and GET /api/v1/clinical-setup/departments/ for clinical setup choices. Both require the applicable staff authorization.
+
+
+## C1I3E queue dashboard
+
+GET /api/v1/queue/dashboard-summary/ accepts an optional ISO date and existing facility/department context. It returns scoped counts and department/practitioner summaries. See [C1I3E](phase-c1i3e-queue-dashboard-alignment.md).
+
+
+## C1I4A public queue
+
+Public queue status and board endpoints are documented in [C1I4A](phase-c1i4a-public-queue-integration.md).
+
+
+## C1I4B queue audit
+
+Queue and board mutation routes emit the actions listed in [C1I4B](phase-c1i4b-transactional-audit.md). Filter the existing security-events workspace by module, action or resource type.
+
+
+## Queue integration reference
+
+The handover lists staff and public endpoints, request examples, errors and scope. See [C1I6 queue handover](phase-c1i6-queue-handover.md).

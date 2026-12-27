@@ -28,6 +28,7 @@ from .models import Appointment
 from .serializers import (
     AppointmentSerializer,
     AppointmentFilterSerializer,
+    AppointmentFilterOptionsSerializer,
     BookSerializer,
     CancelSerializer,
     FreeSlotQuerySerializer,
@@ -62,12 +63,12 @@ class FreeSlotsView(APIView):
         facility = facility_for_request(request)
         if facility is None:
             return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
-        scoped_department = department_for_request(request)
+        scope = staff_scope(request, "appointments.read")
         slots = services.free_slots(
             query.validated_data["practitioner_id"], query.validated_data["date"], facility_id=facility.pk
         )
-        if scoped_department is not None:
-            slots = slots.filter(department=scoped_department)
+        if scope.department_id is not None:
+            slots = slots.filter(department_id=scope.department_id)
         return Response(SlotSerializer(slots, many=True).data)
 
 
@@ -83,9 +84,9 @@ class FreeSlotRangeView(APIView):
             return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
         values = query.validated_data
         slots = services.free_slots_range(values["practitioner_id"], values["date_from"], values["days"], facility.pk)
-        department = department_for_request(request)
-        if department is not None:
-            slots = slots.filter(department=department)
+        scope = staff_scope(request, "appointments.read")
+        if scope.department_id is not None:
+            slots = slots.filter(department_id=scope.department_id)
         return Response(SlotSerializer(slots.select_related("practitioner__staff", "department"), many=True).data)
 
 
@@ -98,14 +99,14 @@ class SchedulingDepartmentsView(APIView):
         facility = facility_for_request(request)
         if facility is None:
             return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
-        scoped_department = department_for_request(request)
+        scope = staff_scope(request, "appointments.read")
         from .selectors import available_slots
         slots = available_slots().filter(facility=facility)
+        if scope.department_id is not None:
+            slots = slots.filter(department_id=scope.department_id)
         departments = Department.objects.filter(pk__in=slots.values("department_id")).annotate(
             practitioner_count=Count("schedule_slots__practitioner", filter=Q(schedule_slots__pk__in=slots.values("pk")), distinct=True)
         ).order_by("name")
-        if scoped_department is not None:
-            departments = departments.filter(pk=scoped_department.pk)
         return Response(SchedulingDepartmentSerializer(departments, many=True).data)
 
 
@@ -121,21 +122,25 @@ class SchedulingPractitionersView(APIView):
         facility = facility_for_request(request)
         if facility is None:
             return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
-        scoped_department = department_for_request(request)
-        practitioners = bookable_doctors(facility_id=facility.pk,
-            department_id=scoped_department.pk if scoped_department else None)
+        scope = staff_scope(request, "appointments.read")
+        from .selectors import available_slots
+        slots = available_slots().filter(facility=facility)
+        if scope.department_id is not None:
+            slots = slots.filter(department_id=scope.department_id)
         department_code = request.query_params.get("department_code")
         if department_code:
-            from .selectors import eligible_slots
-            practitioners = practitioners.filter(pk__in=eligible_slots().filter(
-                facility=facility, department__code=department_code).values("practitioner_id"))
+            slots = slots.filter(department__code=department_code)
         search = request.query_params.get("q", "").strip()
         if search:
-            practitioners = practitioners.filter(
-                Q(staff__full_name__icontains=search) | Q(specialty__icontains=search)
+            slots = slots.filter(
+                Q(practitioner__staff__full_name__icontains=search) | Q(practitioner__specialty__icontains=search)
             )
-        practitioners = practitioners.select_related("staff", "staff__department").order_by("staff__full_name")[:100]
-        return Response(PractitionerChoiceSerializer(practitioners, many=True).data)
+        rows = slots.order_by("practitioner__staff__full_name", "department_id").values(
+            "practitioner_id", "practitioner__staff__full_name", "practitioner__staff__designation",
+            "practitioner__specialty", "department_id", "department__name").distinct()[:100]
+        return Response([{"id": r["practitioner_id"], "name": r["practitioner__staff__full_name"],
+            "designation": r["practitioner__staff__designation"], "specialty": r["practitioner__specialty"],
+            "department_id": r["department_id"], "department_name": r["department__name"]} for r in rows])
 
 
 class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -148,7 +153,7 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
     def get_permissions(self):
         """Looking needs 'read'; booking and desk actions need 'write';
         starting and finishing a consultation needs the doctor's 'emr.write'."""
-        if self.action in ("list", "retrieve"):
+        if self.action in ("list", "retrieve", "filter_options"):
             rules = CAN_READ
         elif self.action in ("start_consultation", "complete"):
             rules = CAN_TREAT
@@ -172,7 +177,11 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
             patient__registered_facility=facility,
             patient__is_restricted=False,
         ).exclude(patient__status="merged")
-        scoped_department = department_for_request(self.request)
+        if self.action in ("list", "retrieve", "filter_options"):
+            scope = staff_scope(self.request, "appointments.read")
+            scoped_department = Department.objects.filter(pk=scope.department_id).first() if scope.department_id else None
+        else:
+            scoped_department = department_for_request(self.request)
         if scoped_department is not None:
             qs = qs.filter(slot__department=scoped_department)
         doctor_assignment = active_role_assignments(self.request.user).filter(
@@ -216,6 +225,23 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         if patient_q:
             qs = qs.filter(Q(patient__name__icontains=patient_q) | Q(patient__uhid__icontains=patient_q))
         return qs.order_by("-created_at", "-pk") if self.action == "list" else qs
+
+    @extend_schema(responses=AppointmentFilterOptionsSerializer, description="Authorized historical appointment filter choices.")
+    @action(detail=False, methods=["get"], url_path="filter-options")
+    def filter_options(self, request):
+        from .serializers import AppointmentFilterOptionsSerializer
+        records = self.get_queryset()
+        departments = list(records.order_by().values("slot__department_id", "slot__department__code",
+            "slot__department__name").distinct())
+        doctors = list(records.order_by().values("practitioner_id", "practitioner__staff__full_name",
+            "slot__department_id").distinct())
+        data = {
+            "departments": sorted(({"id": d["slot__department_id"], "code": d["slot__department__code"],
+                "name": d["slot__department__name"], "practitioner_count": 0} for d in departments), key=lambda d: d["name"]),
+            "practitioners": sorted(({"id": d["practitioner_id"], "name": d["practitioner__staff__full_name"],
+                "department_id": d["slot__department_id"]} for d in doctors), key=lambda d: d["name"]),
+        }
+        return Response(AppointmentFilterOptionsSerializer(data).data)
 
     def _audit_read(self, request, resource_id, metadata):
         record_security_event(request=request, actor=request.user, facility=facility_for_request(request),

@@ -44,6 +44,7 @@ class RemainingIdentityAdminSecurityTests(TestCase):
             user=self.admin_user,
             group=Group.objects.get(name="Hospital administrator"),
             facility=self.facility,
+            department=self.department,
             valid_from=timezone.localdate(),
         )
 

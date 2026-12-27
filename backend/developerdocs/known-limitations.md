@@ -3,11 +3,11 @@
 ## Current scope
 
 The implemented workflows cover core configuration, identity and RBAC,
-patient registration, scheduling and the passwordless patient portal.
+patient registration, scheduling, queue and the passwordless patient portal.
 Catalog entries for other modules do not establish complete workflows.
-Queue management, full clinical records, laboratory, pharmacy, billing
-and external interoperability remain future work. C1 is being developed
-on a separate branch. C2A and later remain pending.
+Queue ticketing and public waiting-hall boards are integrated through C1I4A.
+Full clinical records, laboratory, pharmacy, billing and external interoperability
+remain future work. C2A and later remain pending.
 
 ## Deployment requirements
 

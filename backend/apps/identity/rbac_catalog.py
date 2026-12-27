@@ -148,6 +148,7 @@ ROLE_MATRIX = {
     "Hospital administrator": {
         "registration": "write",
         "appointments": "read",
+        "queue": "read",
         "stores": "approve",
         "billing": "approve",
         "claims": "approve",

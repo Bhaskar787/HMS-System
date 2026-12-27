@@ -121,6 +121,9 @@ def inspect_pair(source, canonical, facility):
         rows = list(manager.select_for_update(nowait=True).filter(patient_id__in=ids).order_by("pk").values())
         state["dependencies"][name] = rows
     deps = state["dependencies"]
+    from apps.queue.models import WalkInTicket
+    deps["walk_in_tickets"] = list(WalkInTicket.objects.select_for_update(nowait=True)
+        .filter(patient_id__in=ids).order_by("pk").values())
     from .models import PatientLegacyIdMap
     from apps.portal.models import SyntheticPortalProvenance
     deps["legacy"] = list(PatientLegacyIdMap.objects.filter(patient_id__in=ids).order_by("pk").values())
@@ -139,6 +142,8 @@ def inspect_pair(source, canonical, facility):
         blockers.append("The source has a portal account requiring separate resolution.")
     if any(r["status"] in Appointment.ACTIVE for r in deps["appointments"]):
         blockers.append("Unresolved appointments or booking holds exist.")
+    if any(r["status"] in WalkInTicket.ACTIVE for r in deps["walk_in_tickets"]):
+        blockers.append("Unresolved walk-in tickets exist.")
     active_ids = [r for r in deps["identifiers"] if r["is_active"]]
     for a in active_ids:
         for b in active_ids:

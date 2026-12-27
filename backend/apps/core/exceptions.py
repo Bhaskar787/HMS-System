@@ -19,6 +19,13 @@ def exception_handler(exc, context):
             action="staff.authorization.denied", result="failure", resource_type="api",
             resource_id=getattr(getattr(request, "resolver_match", None), "url_name", "") or "staff",
             metadata={"method": request.method})
+    if request and request.path.startswith("/api/v1/queue/") and isinstance(exc, PermissionDenied):
+        from apps.core.audit import record_security_event
+        user = getattr(request, "user", None)
+        from apps.identity.access import facility_for_request
+        record_security_event(request=None, actor=user if user and user.is_authenticated else None,
+            facility=facility_for_request(request), action="queue.authorization.denied", result="failure", resource_type="api",
+            metadata={"method": request.method})
     if request and request.path.startswith("/api/v1/portal/"):
         from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated
         from apps.core.audit import record_security_event

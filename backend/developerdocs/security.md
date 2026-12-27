@@ -181,3 +181,35 @@ The legacy event endpoint retains its response shape and blanks resource IDs
 outside the administrative type allowlist.
 Successful audit reads do not create another audit event. Existing
 authorization denial logging remains active for rejected requests.
+
+## C1I3C queue lifecycle integration
+
+Queue mutations revalidate active scoped authorization and patient privacy within the transaction. Queue Admin minimizes sensitive fields. See [C1I3C](phase-c1i3c-queue-lifecycle.md).
+
+## C1I3D discovery and scope
+
+Historical appointment filters, booking availability and walk-in discovery use separate authorized data sources. See [scope alignment](phase-c1i3d-scope-alignment.md) for permissions and endpoint details.
+
+## C1I3D scope alignment
+
+C1I3D separates system authority from operational grants. Facility-wide and department-specific permissions are evaluated per assignment, with active facility, department, account and module checks. No superuser clinical bypass is permitted.
+
+
+## C1I3E queue dashboard
+
+Queue dashboard aggregates require explicit queue.read scope and existing patient visibility checks. Responses omit patient identifiers and use private, no-store caching. See [C1I3E](phase-c1i3e-queue-dashboard-alignment.md).
+
+
+## C1I4A public queue
+
+Public queue links are bearer secrets. Redact codes from proxy access logs and use no-store responses and no-referrer policies. See [C1I4A](phase-c1i4a-public-queue-integration.md).
+
+
+## C1I4B queue audit
+
+Queue mutations and mandatory security events share transactions. See [C1I4B](phase-c1i4b-transactional-audit.md) for redaction, denial handling and limitations.
+
+
+## Queue authorization
+
+Queue operations require explicit scoped grants and an active staff profile. Public code access is read-only and throttled. See [C1I6 queue handover](phase-c1i6-queue-handover.md).

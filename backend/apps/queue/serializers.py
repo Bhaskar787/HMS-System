@@ -6,6 +6,7 @@ from .models import DisplayBoard, WalkInTicket
 class IssueTicketSerializer(serializers.Serializer):
     patient_id = serializers.UUIDField()
     practitioner_id = serializers.IntegerField(min_value=1)
+    department_id = serializers.IntegerField(min_value=1, required=False)
     priority_reason = serializers.ChoiceField(
         choices=WalkInTicket.Priority.choices, required=False, allow_blank=True, default="",
         help_text="elderly, disabled or pregnant: goes to the front of the waiting line",
@@ -15,6 +16,29 @@ class IssueTicketSerializer(serializers.Serializer):
 
 class NextSessionQuerySerializer(serializers.Serializer):
     practitioner_id = serializers.IntegerField(min_value=1)
+    department_id = serializers.IntegerField(min_value=1, required=False)
+
+
+class WalkInPractitionerSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    designation = serializers.CharField(allow_blank=True)
+    specialty = serializers.CharField(allow_blank=True)
+    department_id = serializers.IntegerField()
+    department_name = serializers.CharField()
+
+
+class WalkInDepartmentSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    code = serializers.CharField()
+    name = serializers.CharField()
+    practitioner_count = serializers.IntegerField()
+
+
+class WalkInDiscoverySerializer(serializers.Serializer):
+    configured_department_count = serializers.IntegerField()
+    departments = WalkInDepartmentSerializer(many=True)
+    practitioners = WalkInPractitionerSerializer(many=True)
 
 
 class NextSessionSerializer(serializers.Serializer):
@@ -35,10 +59,10 @@ class NextSessionSerializer(serializers.Serializer):
     next_token = serializers.SerializerMethodField()
     approx_time = serializers.SerializerMethodField()
 
-    def get_next_token(self, opening):
+    def get_next_token(self, opening) -> str:
         return f"W-{opening.next_token_number:03d}"
 
-    def get_approx_time(self, opening):
+    def get_approx_time(self, opening) -> str:
         return serializers.DateTimeField().to_representation(opening.approx_time(self.context["now"]))
 
 
@@ -74,6 +98,34 @@ class TicketListQuerySerializer(serializers.Serializer):
     patient_q = serializers.CharField(required=False, allow_blank=True, help_text="Part of a name or UHID")
 
 
+class QueueSummaryQuerySerializer(serializers.Serializer):
+    date = serializers.DateField(required=False)
+
+
+class QueueCountsSerializer(serializers.Serializer):
+    total = serializers.IntegerField()
+    issued = serializers.IntegerField()
+    waiting = serializers.IntegerField()
+    called = serializers.IntegerField()
+    in_consultation = serializers.IntegerField()
+    completed = serializers.IntegerField()
+    cancelled = serializers.IntegerField()
+    no_show = serializers.IntegerField()
+
+
+class QueueSummaryRowSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    counts = QueueCountsSerializer()
+
+
+class QueueSummarySerializer(serializers.Serializer):
+    date = serializers.DateField()
+    counts = QueueCountsSerializer()
+    departments = QueueSummaryRowSerializer(many=True)
+    practitioners = QueueSummaryRowSerializer(many=True)
+
+
 def _local_hhmm(value):
     from django.utils import timezone
 
@@ -105,23 +157,23 @@ class TicketPrintSerializer(serializers.ModelSerializer):
             "public_code", "issued_at", "note",
         ]
 
-    def get_session_time(self, ticket):
+    def get_session_time(self, ticket) -> str:
         return f"{_local_hhmm(ticket.session_start_at)} to {_local_hhmm(ticket.session_end_at)}"
 
-    def get_approx_time(self, ticket):
+    def get_approx_time(self, ticket) -> str:
         return _local_hhmm(ticket.approx_time)
 
-    def get_payment(self, ticket):
+    def get_payment(self, ticket) -> str:
         if ticket.payment_reference:
             return f"Paid at counter (receipt {ticket.payment_reference})"
         return "Pay at the counter"
 
-    def get_issued_at(self, ticket):
+    def get_issued_at(self, ticket) -> str:
         from django.utils import timezone
 
         return timezone.localtime(ticket.created_at).strftime("%Y-%m-%d %H:%M")
 
-    def get_note(self, ticket):
+    def get_note(self, ticket) -> str:
         if ticket.status == WalkInTicket.Status.ISSUED:
             return "Please check in at the desk on the day of your visit. The time is approximate."
         return "The time is approximate. Please wait for your token to be called."
@@ -166,7 +218,7 @@ class DisplayBoardSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "department_code", "department_name", "code", "is_active", "board_path"]
         read_only_fields = ["code"]
 
-    def get_board_path(self, board):
+    def get_board_path(self, board) -> str:
         return f"/api/v1/queue/board/{board.code}/"
 
     def validate(self, attrs):
@@ -215,9 +267,9 @@ class TicketStatusSerializer(serializers.Serializer):
     estimated_wait_minutes = serializers.IntegerField(allow_null=True, help_text="Only while waiting; an estimate")
     checked_at = serializers.DateTimeField()
 
-    def get_session_time(self, data):
+    def get_session_time(self, data) -> str:
         ticket = data["ticket"]
         return f"{_local_hhmm(ticket.session_start_at)} to {_local_hhmm(ticket.session_end_at)}"
 
-    def get_approx_time(self, data):
+    def get_approx_time(self, data) -> str:
         return _local_hhmm(data["ticket"].approx_time)

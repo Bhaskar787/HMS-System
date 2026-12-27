@@ -17,6 +17,7 @@ ENUMS = {
     "PatientStatus": choices_for("apps.patients.models", "Patient", "Status"),
     "AppointmentStatus": choices_for("apps.scheduling.models", "Appointment", "Status"),
     "AppointmentChannel": choices_for("apps.scheduling.models", "Appointment", "Channel"),
+    "WalkInTicketStatus": choices_for("apps.queue.models", "WalkInTicket", "Status"),
     "LocalLevelKind": choices_for("apps.core.models", "LocalLevel", "Kind"),
     "PatientIdentifierKind": choices_for("apps.patients.models", "PatientIdentifier", "Kind"),
     "PatientContactKind": choices_for("apps.patients.models", "PatientContact", "Kind"),

@@ -136,3 +136,8 @@ depend on data and cache state. Actor foreign keys already have indexes.
 Action and result indexes were not added because their benefit depends on
 production selectivity. Permission delta filters inspect JSON within the
 authorized query and may require more work on large histories.
+
+
+## Queue persistence
+
+Queue migrations 0001–0004 and scheduling 0011 are part of the current migration graph. Cross-table visit integrity also depends on service locks. See [C1I6 queue handover](phase-c1i6-queue-handover.md).

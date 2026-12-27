@@ -402,6 +402,34 @@
                 }
             }
         },
+        "/api/v1/clinical-setup/departments/": {
+            "get": {
+                "operationId": "v1_clinical_setup_departments_list",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/CategoryOption"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1/clinical-setup/my-sessions/": {
             "get": {
                 "operationId": "v1_clinical_setup_my_sessions_list",
@@ -3120,6 +3148,788 @@
                 }
             }
         },
+        "/api/v1/queue/board/{code}/": {
+            "get": {
+                "operationId": "v1_queue_board_retrieve",
+                "description": "What a waiting-hall screen shows. No login: the secret code in the link is the key.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "code",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {}
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BoardData"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/boards/": {
+            "get": {
+                "operationId": "v1_queue_boards_list",
+                "description": "Boards of this facility: create, rename, switch off, or give a new secret link.\nHospital or IT administrator (admin.write).",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/DisplayBoard"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_queue_boards_create",
+                "description": "Boards of this facility: create, rename, switch off, or give a new secret link.\nHospital or IT administrator (admin.write).",
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DisplayBoard"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DisplayBoard"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DisplayBoard"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisplayBoard"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/boards/{id}/": {
+            "get": {
+                "operationId": "v1_queue_boards_retrieve",
+                "description": "Boards of this facility: create, rename, switch off, or give a new secret link.\nHospital or IT administrator (admin.write).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "A unique integer value identifying this display board.",
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisplayBoard"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "patch": {
+                "operationId": "v1_queue_boards_partial_update",
+                "description": "Boards of this facility: create, rename, switch off, or give a new secret link.\nHospital or IT administrator (admin.write).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "A unique integer value identifying this display board.",
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatchedDisplayBoard"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatchedDisplayBoard"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatchedDisplayBoard"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisplayBoard"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/boards/{id}/new-code/": {
+            "post": {
+                "operationId": "v1_queue_boards_new_code_create",
+                "description": "Give the board a new secret link; the old link stops working at once.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "A unique integer value identifying this display board.",
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DisplayBoard"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/dashboard-summary/": {
+            "get": {
+                "operationId": "v1_queue_dashboard_summary_retrieve",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "date",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/QueueSummary"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/doctor/call-next/": {
+            "post": {
+                "operationId": "v1_queue_doctor_call_next_create",
+                "description": "Call the next arrived patient (priority first, then token order).",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DoctorQueueTicket"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/doctor/tickets/{ticket_id}/{action_name}/": {
+            "post": {
+                "operationId": "v1_queue_doctor_tickets_create",
+                "description": "start / complete / send-back on one ticket in the doctor's own queue.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "action_name",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "ticket_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DoctorQueueTicket"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/doctor/today/": {
+            "get": {
+                "operationId": "v1_queue_doctor_today_retrieve",
+                "description": "Today's walk-in queue of the signed-in doctor: now serving, waiting (calling order), counts.",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DoctorQueue"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/ticket/{code}/": {
+            "get": {
+                "operationId": "v1_queue_ticket_retrieve",
+                "description": "Opened from the QR on the slip. No login: the ticket's secret code is the key.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "code",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {}
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TicketStatus"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/walk-in/discovery/": {
+            "get": {
+                "operationId": "v1_queue_walk_in_discovery_retrieve",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WalkInDiscovery"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/walk-in/next-session/": {
+            "get": {
+                "operationId": "v1_queue_walk_in_next_session_retrieve",
+                "description": "The doctor's next walk-in session that can take a ticket, and tickets left.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "department_id",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "practitioner_id",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NextSession"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/walk-in/tickets/": {
+            "get": {
+                "operationId": "v1_queue_walk_in_tickets_list",
+                "description": "Tickets for one day (default today), optionally for one doctor, status or patient.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "date",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        },
+                        "description": "Session date; default today"
+                    },
+                    {
+                        "in": "query",
+                        "name": "patient_q",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "Part of a name or UHID"
+                    },
+                    {
+                        "in": "query",
+                        "name": "practitioner_id",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "status",
+                        "schema": {
+                            "enum": [
+                                "issued",
+                                "waiting",
+                                "called",
+                                "in_consultation",
+                                "completed",
+                                "cancelled",
+                                "no_show"
+                            ],
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "description": "* `issued` - Issued (future day, not arrived yet)\n* `waiting` - Waiting (arrived)\n* `called` - Called by the doctor\n* `in_consultation` - In consultation\n* `completed` - Completed\n* `cancelled` - Cancelled\n* `no_show` - No-show"
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/WalkInTicket"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_queue_walk_in_tickets_create",
+                "description": "Issue the next walk-in token for a patient (fee paid at the counter).",
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/IssueTicket"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/IssueTicket"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/IssueTicket"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WalkInTicket"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/walk-in/tickets/{id}/": {
+            "get": {
+                "operationId": "v1_queue_walk_in_tickets_retrieve",
+                "description": "Desk work on walk-in tickets: issue, day list, check in, cancel, print.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "A unique integer value identifying this walk in ticket.",
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WalkInTicket"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/walk-in/tickets/{id}/cancel/": {
+            "post": {
+                "operationId": "v1_queue_walk_in_tickets_cancel_create",
+                "description": "Cancel an issued or waiting ticket; its place opens up again.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "A unique integer value identifying this walk in ticket.",
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CancelTicket"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CancelTicket"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CancelTicket"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WalkInTicket"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/walk-in/tickets/{id}/check-in/": {
+            "post": {
+                "operationId": "v1_queue_walk_in_tickets_check_in_create",
+                "description": "Patient has arrived on the ticket's day (issued -> waiting).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "A unique integer value identifying this walk in ticket.",
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WalkInTicket"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/walk-in/tickets/{id}/print/": {
+            "get": {
+                "operationId": "v1_queue_walk_in_tickets_print_retrieve",
+                "description": "What the printed ticket shows. Only issued or waiting tickets can be printed.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "A unique integer value identifying this walk in ticket.",
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TicketPrint"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/queue/walk-in/tickets/filter-options/": {
+            "get": {
+                "operationId": "v1_queue_walk_in_tickets_filter_options_retrieve",
+                "description": "Desk work on walk-in tickets: issue, day list, check in, cancel, print.",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TicketHistoryOptions"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1/rbac/check/": {
             "get": {
                 "operationId": "v1_rbac_check_retrieve",
@@ -4108,6 +4918,32 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/Appointment"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/scheduling/appointments/filter-options/": {
+            "get": {
+                "operationId": "v1_scheduling_appointments_filter_options_retrieve",
+                "description": "Authorized historical appointment filter choices.",
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AppointmentFilterOptions"
                                 }
                             }
                         },
@@ -5209,6 +6045,27 @@
                 "type": "string",
                 "description": "* `counter` - Counter\n* `phone` - Phone\n* `online` - Online\n* `walk_in` - Walk-in"
             },
+            "AppointmentFilterOptions": {
+                "type": "object",
+                "properties": {
+                    "departments": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/SchedulingDepartment"
+                        }
+                    },
+                    "practitioners": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/HistoricalPractitioner"
+                        }
+                    }
+                },
+                "required": [
+                    "departments",
+                    "practitioners"
+                ]
+            },
             "AppointmentStatus": {
                 "enum": [
                     "held",
@@ -5351,6 +6208,109 @@
                 "type": "string",
                 "description": "* `self` - Patient\n* `guardian` - Guardian\n* `family` - Family member\n* `other` - Other"
             },
+            "BlankEnum": {
+                "enum": [
+                    ""
+                ]
+            },
+            "BoardData": {
+                "type": "object",
+                "properties": {
+                    "board": {
+                        "type": "string"
+                    },
+                    "facility": {
+                        "type": "string"
+                    },
+                    "department": {
+                        "type": "string"
+                    },
+                    "generated_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "refresh_seconds": {
+                        "type": "integer"
+                    },
+                    "doctors": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BoardDoctor"
+                        }
+                    }
+                },
+                "required": [
+                    "board",
+                    "department",
+                    "doctors",
+                    "facility",
+                    "generated_at",
+                    "refresh_seconds"
+                ]
+            },
+            "BoardDoctor": {
+                "type": "object",
+                "properties": {
+                    "doctor_name": {
+                        "type": "string"
+                    },
+                    "room": {
+                        "type": "string"
+                    },
+                    "now_serving": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/BoardServing"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "next_walk_in": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "walk_in_waiting": {
+                        "type": "integer"
+                    },
+                    "appointments_waiting": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "appointments_waiting",
+                    "doctor_name",
+                    "next_walk_in",
+                    "now_serving",
+                    "room",
+                    "walk_in_waiting"
+                ]
+            },
+            "BoardServing": {
+                "type": "object",
+                "properties": {
+                    "label": {
+                        "type": "string",
+                        "description": "W-003 for a walk-in, 'A 09:15' for an appointment"
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/BoardServingKindEnum"
+                    }
+                },
+                "required": [
+                    "kind",
+                    "label"
+                ]
+            },
+            "BoardServingKindEnum": {
+                "enum": [
+                    "walk_in",
+                    "appointment"
+                ],
+                "type": "string",
+                "description": "* `walk_in` - walk_in\n* `appointment` - appointment"
+            },
             "Book": {
                 "type": "object",
                 "description": "What the client sends to book.",
@@ -5387,6 +6347,18 @@
                 "description": "* `counter` - counter\n* `phone` - phone\n* `walk_in` - walk_in"
             },
             "Cancel": {
+                "type": "object",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "maxLength": 200
+                    }
+                },
+                "required": [
+                    "reason"
+                ]
+            },
+            "CancelTicket": {
                 "type": "object",
                 "properties": {
                     "reason": {
@@ -5923,6 +6895,49 @@
                     "name"
                 ]
             },
+            "DisplayBoard": {
+                "type": "object",
+                "description": "Managing boards (hospital or IT administrator).",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "e.g. OPD hall, ground floor",
+                        "maxLength": 80
+                    },
+                    "department_code": {
+                        "type": "string",
+                        "writeOnly": true
+                    },
+                    "department_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "code": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "Secret part of the board link"
+                    },
+                    "is_active": {
+                        "type": "boolean"
+                    },
+                    "board_path": {
+                        "type": "string",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "board_path",
+                    "code",
+                    "department_code",
+                    "department_name",
+                    "id",
+                    "name"
+                ]
+            },
             "DistrictOption": {
                 "type": "object",
                 "properties": {
@@ -5944,6 +6959,125 @@
                     "name",
                     "name_local",
                     "province_id"
+                ]
+            },
+            "DoctorQueue": {
+                "type": "object",
+                "properties": {
+                    "doctor_name": {
+                        "type": "string"
+                    },
+                    "date": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "now_serving": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/DoctorQueueTicket"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "waiting": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/DoctorQueueTicket"
+                        },
+                        "description": "In calling order"
+                    },
+                    "not_arrived": {
+                        "type": "integer",
+                        "description": "Future-day style tickets still 'issued' today"
+                    },
+                    "completed": {
+                        "type": "integer"
+                    },
+                    "cancelled": {
+                        "type": "integer"
+                    },
+                    "no_show": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "cancelled",
+                    "completed",
+                    "date",
+                    "doctor_name",
+                    "no_show",
+                    "not_arrived",
+                    "now_serving",
+                    "waiting"
+                ]
+            },
+            "DoctorQueueTicket": {
+                "type": "object",
+                "description": "One line on the doctor's screen.",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "token": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/WalkInTicketStatus"
+                    },
+                    "uhid": {
+                        "type": "string"
+                    },
+                    "patient_name": {
+                        "type": "string"
+                    },
+                    "priority_reason": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/PriorityReasonEnum"
+                            },
+                            {
+                                "$ref": "#/components/schemas/BlankEnum"
+                            }
+                        ]
+                    },
+                    "priority": {
+                        "type": "string"
+                    },
+                    "arrived_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "called_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true,
+                        "description": "Last time the doctor called this token"
+                    },
+                    "consultation_started_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "recall_count": {
+                        "type": "integer",
+                        "maximum": 32767,
+                        "minimum": 0,
+                        "description": "Times sent back to waiting (not present when called); goes behind others"
+                    },
+                    "room": {
+                        "type": "string",
+                        "maxLength": 40
+                    }
+                },
+                "required": [
+                    "id",
+                    "patient_name",
+                    "priority",
+                    "status",
+                    "token",
+                    "uhid"
                 ]
             },
             "EmailConfirmation": {
@@ -6136,6 +7270,25 @@
                     "status"
                 ]
             },
+            "HistoricalPractitioner": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "department_id": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "department_id",
+                    "id",
+                    "name"
+                ]
+            },
             "HistoryList": {
                 "type": "object",
                 "properties": {
@@ -6286,6 +7439,44 @@
                 "required": [
                     "kind",
                     "value"
+                ]
+            },
+            "IssueTicket": {
+                "type": "object",
+                "properties": {
+                    "patient_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "practitioner_id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "department_id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "priority_reason": {
+                        "default": "",
+                        "description": "elderly, disabled or pregnant: goes to the front of the waiting line\n\n* `` - None\n* `elderly` - Elderly\n* `disabled` - Disabled\n* `pregnant` - Pregnant",
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/PriorityReasonEnum"
+                            },
+                            {
+                                "$ref": "#/components/schemas/BlankEnum"
+                            }
+                        ]
+                    },
+                    "payment_reference": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 60
+                    }
+                },
+                "required": [
+                    "patient_id",
+                    "practitioner_id"
                 ]
             },
             "LifecycleActionsEnum": {
@@ -6560,6 +7751,22 @@
                             "type": "string"
                         }
                     },
+                    "queue_permissions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "facility_wide_scope": {
+                        "type": "boolean"
+                    },
+                    "operational_departments": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": {}
+                        }
+                    },
                     "modules": {
                         "type": "array",
                         "items": {
@@ -6643,6 +7850,76 @@
                     "id",
                     "name",
                     "name_local"
+                ]
+            },
+            "NextSession": {
+                "type": "object",
+                "description": "What the desk sees before issuing: which session, how many tickets are left.",
+                "properties": {
+                    "practitioner_id": {
+                        "type": "integer"
+                    },
+                    "doctor_name": {
+                        "type": "string"
+                    },
+                    "department_name": {
+                        "type": "string"
+                    },
+                    "session_date": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "session_start": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "session_end": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "last_ticket_before": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "room": {
+                        "type": "string"
+                    },
+                    "minutes_per_patient": {
+                        "type": "integer"
+                    },
+                    "capacity": {
+                        "type": "integer"
+                    },
+                    "issued": {
+                        "type": "integer"
+                    },
+                    "tickets_left": {
+                        "type": "integer"
+                    },
+                    "next_token": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "approx_time": {
+                        "type": "string",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "approx_time",
+                    "capacity",
+                    "department_name",
+                    "doctor_name",
+                    "issued",
+                    "last_ticket_before",
+                    "minutes_per_patient",
+                    "next_token",
+                    "practitioner_id",
+                    "room",
+                    "session_date",
+                    "session_end",
+                    "session_start",
+                    "tickets_left"
                 ]
             },
             "PaginatedAppointmentList": {
@@ -6779,6 +8056,41 @@
                         "writeOnly": true,
                         "nullable": true,
                         "maxLength": 256
+                    }
+                }
+            },
+            "PatchedDisplayBoard": {
+                "type": "object",
+                "description": "Managing boards (hospital or IT administrator).",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "e.g. OPD hall, ground floor",
+                        "maxLength": 80
+                    },
+                    "department_code": {
+                        "type": "string",
+                        "writeOnly": true
+                    },
+                    "department_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "code": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "Secret part of the board link"
+                    },
+                    "is_active": {
+                        "type": "boolean"
+                    },
+                    "board_path": {
+                        "type": "string",
+                        "readOnly": true
                     }
                 }
             },
@@ -8432,6 +9744,103 @@
                     "warnings"
                 ]
             },
+            "PriorityReasonEnum": {
+                "enum": [
+                    "elderly",
+                    "disabled",
+                    "pregnant"
+                ],
+                "type": "string",
+                "description": "* `` - None\n* `elderly` - Elderly\n* `disabled` - Disabled\n* `pregnant` - Pregnant"
+            },
+            "QueueCounts": {
+                "type": "object",
+                "properties": {
+                    "total": {
+                        "type": "integer"
+                    },
+                    "issued": {
+                        "type": "integer"
+                    },
+                    "waiting": {
+                        "type": "integer"
+                    },
+                    "called": {
+                        "type": "integer"
+                    },
+                    "in_consultation": {
+                        "type": "integer"
+                    },
+                    "completed": {
+                        "type": "integer"
+                    },
+                    "cancelled": {
+                        "type": "integer"
+                    },
+                    "no_show": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "called",
+                    "cancelled",
+                    "completed",
+                    "in_consultation",
+                    "issued",
+                    "no_show",
+                    "total",
+                    "waiting"
+                ]
+            },
+            "QueueSummary": {
+                "type": "object",
+                "properties": {
+                    "date": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "counts": {
+                        "$ref": "#/components/schemas/QueueCounts"
+                    },
+                    "departments": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/QueueSummaryRow"
+                        }
+                    },
+                    "practitioners": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/QueueSummaryRow"
+                        }
+                    }
+                },
+                "required": [
+                    "counts",
+                    "date",
+                    "departments",
+                    "practitioners"
+                ]
+            },
+            "QueueSummaryRow": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "counts": {
+                        "$ref": "#/components/schemas/QueueCounts"
+                    }
+                },
+                "required": [
+                    "counts",
+                    "id",
+                    "name"
+                ]
+            },
             "RecordInput": {
                 "type": "object",
                 "properties": {
@@ -8896,6 +10305,27 @@
                         "type": "string",
                         "format": "date",
                         "nullable": true
+                    },
+                    "session_type": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/SessionTypeEnum"
+                            }
+                        ],
+                        "default": "appointment",
+                        "description": "appointment = timed slots; walk_in = token queue\n\n* `appointment` - Appointment (timed slots for online and desk bookings)\n* `walk_in` - Walk-in (token queue, no booked times)"
+                    },
+                    "room": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 40
+                    },
+                    "walk_in_cutoff_minutes": {
+                        "type": "integer",
+                        "maximum": 240,
+                        "minimum": 0,
+                        "default": 30,
+                        "description": "Walk-in only: stop new tickets this many minutes before the session ends"
                     }
                 },
                 "required": [
@@ -9005,6 +10435,14 @@
                     "access",
                     "refresh"
                 ]
+            },
+            "SessionTypeEnum": {
+                "enum": [
+                    "appointment",
+                    "walk_in"
+                ],
+                "type": "string",
+                "description": "* `appointment` - Appointment (timed slots for online and desk bookings)\n* `walk_in` - Walk-in (token queue, no booked times)"
             },
             "SexEnum": {
                 "enum": [
@@ -9421,6 +10859,199 @@
                     "reason"
                 ]
             },
+            "TicketHistoryDoctor": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "name"
+                ]
+            },
+            "TicketHistoryOptions": {
+                "type": "object",
+                "properties": {
+                    "departments": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CategoryOption"
+                        }
+                    },
+                    "practitioners": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/TicketHistoryDoctor"
+                        }
+                    }
+                },
+                "required": [
+                    "departments",
+                    "practitioners"
+                ]
+            },
+            "TicketPrint": {
+                "type": "object",
+                "description": "Exactly what the printed ticket shows (decision 13). The frontend draws it,\nprints it, and turns public_code into a QR code later.",
+                "properties": {
+                    "hospital": {
+                        "type": "string"
+                    },
+                    "token": {
+                        "type": "string"
+                    },
+                    "doctor_name": {
+                        "type": "string"
+                    },
+                    "department_name": {
+                        "type": "string"
+                    },
+                    "room": {
+                        "type": "string",
+                        "maxLength": 40
+                    },
+                    "session_date": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "session_time": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "approx_time": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "uhid": {
+                        "type": "string"
+                    },
+                    "patient_name": {
+                        "type": "string"
+                    },
+                    "priority": {
+                        "type": "string"
+                    },
+                    "fee_npr": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,12}(?:\\.\\d{0,2})?$",
+                        "description": "Paid at the counter"
+                    },
+                    "payment": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/WalkInTicketStatus"
+                    },
+                    "public_code": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "Secret code for the ticket's QR / status link (used later)"
+                    },
+                    "issued_at": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "note": {
+                        "type": "string",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "approx_time",
+                    "department_name",
+                    "doctor_name",
+                    "fee_npr",
+                    "hospital",
+                    "issued_at",
+                    "note",
+                    "patient_name",
+                    "payment",
+                    "priority",
+                    "public_code",
+                    "session_date",
+                    "session_time",
+                    "status",
+                    "token",
+                    "uhid"
+                ]
+            },
+            "TicketStatus": {
+                "type": "object",
+                "description": "Public ticket status (no login, opened from the QR). No patient name, UHID or ids.",
+                "properties": {
+                    "token": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "status_text": {
+                        "type": "string"
+                    },
+                    "doctor_name": {
+                        "type": "string"
+                    },
+                    "department_name": {
+                        "type": "string"
+                    },
+                    "room": {
+                        "type": "string"
+                    },
+                    "session_date": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "session_time": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "approx_time": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "now_serving": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Token the doctor is seeing now"
+                    },
+                    "people_ahead": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Only while waiting"
+                    },
+                    "estimated_wait_minutes": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Only while waiting; an estimate"
+                    },
+                    "checked_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "approx_time",
+                    "checked_at",
+                    "department_name",
+                    "doctor_name",
+                    "estimated_wait_minutes",
+                    "now_serving",
+                    "people_ahead",
+                    "room",
+                    "session_date",
+                    "session_time",
+                    "status",
+                    "status_text",
+                    "token"
+                ]
+            },
             "VerifyInput": {
                 "type": "object",
                 "properties": {
@@ -9451,6 +11082,241 @@
                 ],
                 "type": "string",
                 "description": "* `register` - Register\n* `link` - Link\n* `login` - Login"
+            },
+            "WalkInDepartment": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "practitioner_count": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "code",
+                    "id",
+                    "name",
+                    "practitioner_count"
+                ]
+            },
+            "WalkInDiscovery": {
+                "type": "object",
+                "properties": {
+                    "configured_department_count": {
+                        "type": "integer"
+                    },
+                    "departments": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/WalkInDepartment"
+                        }
+                    },
+                    "practitioners": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/WalkInPractitioner"
+                        }
+                    }
+                },
+                "required": [
+                    "configured_department_count",
+                    "departments",
+                    "practitioners"
+                ]
+            },
+            "WalkInPractitioner": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "designation": {
+                        "type": "string"
+                    },
+                    "specialty": {
+                        "type": "string"
+                    },
+                    "department_id": {
+                        "type": "integer"
+                    },
+                    "department_name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "department_id",
+                    "department_name",
+                    "designation",
+                    "id",
+                    "name",
+                    "specialty"
+                ]
+            },
+            "WalkInTicket": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "token": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "token_number": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "description": "1 for W-001; counts per session per day"
+                    },
+                    "status": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/WalkInTicketStatus"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "session_date": {
+                        "type": "string",
+                        "format": "date",
+                        "readOnly": true
+                    },
+                    "session_start_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "session_end_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "approx_time": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "description": "Estimate only: the queue order is what counts"
+                    },
+                    "room": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "practitioner_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "doctor_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "department_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "patient_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "readOnly": true
+                    },
+                    "uhid": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "patient_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "priority_reason": {
+                        "readOnly": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/PriorityReasonEnum"
+                            },
+                            {
+                                "$ref": "#/components/schemas/BlankEnum"
+                            }
+                        ]
+                    },
+                    "fee_npr": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,12}(?:\\.\\d{0,2})?$",
+                        "readOnly": true,
+                        "description": "Paid at the counter"
+                    },
+                    "payment_reference": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "Counter receipt number, if any"
+                    },
+                    "public_code": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "Secret code for the ticket's QR / status link (used later)"
+                    },
+                    "arrived_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "issued_by": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "approx_time",
+                    "arrived_at",
+                    "created_at",
+                    "department_name",
+                    "doctor_name",
+                    "fee_npr",
+                    "id",
+                    "issued_by",
+                    "patient_id",
+                    "patient_name",
+                    "payment_reference",
+                    "practitioner_id",
+                    "priority_reason",
+                    "public_code",
+                    "room",
+                    "session_date",
+                    "session_end_at",
+                    "session_start_at",
+                    "status",
+                    "token",
+                    "token_number",
+                    "uhid"
+                ]
+            },
+            "WalkInTicketStatus": {
+                "enum": [
+                    "issued",
+                    "waiting",
+                    "called",
+                    "in_consultation",
+                    "completed",
+                    "cancelled",
+                    "no_show"
+                ],
+                "type": "string",
+                "description": "* `issued` - Issued (future day, not arrived yet)\n* `waiting` - Waiting (arrived)\n* `called` - Called by the doctor\n* `in_consultation` - In consultation\n* `completed` - Completed\n* `cancelled` - Cancelled\n* `no_show` - No-show"
             }
         },
         "securitySchemes": {

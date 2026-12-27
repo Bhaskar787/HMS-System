@@ -97,10 +97,21 @@ export type TicketPrint = {
 
 export type TicketFilters = { date?: string; practitioner_id?: string; status?: string; patient_q?: string };
 
-export const fetchNextSession = (practitionerId: number) =>
-  api<NextSession>(`/api/v1/queue/walk-in/next-session/?practitioner_id=${practitionerId}`);
+export const fetchTicketHistoryOptions = () => api<{
+  departments: { id: number; code: string; name: string }[];
+  practitioners: { id: number; name: string }[];
+}>("/api/v1/queue/walk-in/tickets/filter-options/");
 
-export const issueTicket = (data: { patient_id: string; practitioner_id: number; priority_reason?: PriorityReason; payment_reference?: string }) =>
+export const fetchWalkInDiscovery = () => api<{
+  configured_department_count: number;
+  departments: import("../scheduling/api").SchedulingDepartment[];
+  practitioners: import("../scheduling/api").PractitionerChoice[];
+}>("/api/v1/queue/walk-in/discovery/");
+
+export const fetchNextSession = (practitionerId: number, departmentId?: number | null) =>
+  api<NextSession>(`/api/v1/queue/walk-in/next-session/?practitioner_id=${practitionerId}${departmentId ? `&department_id=${departmentId}` : ""}`);
+
+export const issueTicket = (data: { patient_id: string; practitioner_id: number; department_id?: number; priority_reason?: PriorityReason; payment_reference?: string }) =>
   api<WalkInTicket>("/api/v1/queue/walk-in/tickets/", { method: "POST", body: JSON.stringify(data) });
 
 export const fetchTickets = (filters: TicketFilters = {}) => {
@@ -205,29 +216,52 @@ export type TicketStatusData = {
   checked_at: string;
 };
 
-async function publicGet<T>(path: string): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`);
-  if (response.status === 404) throw new Error("not_found");
-  if (response.status === 429) throw new Error("Too many requests. Please wait a moment.");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+export class PublicQueueError extends Error {
+  status: number;
+  retryAfter: number;
+  constructor(status: number, retryAfter = 0) {
+    super(status === 404 ? "not_found" : status === 429 ? "rate_limited" : "unavailable");
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
+async function publicGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    signal, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+  });
+  if (!response.ok) throw new PublicQueueError(response.status, Number(response.headers.get("Retry-After")) || 0);
   return (await response.json()) as T;
 }
 
-export const fetchBoardData = (code: string) => publicGet<BoardData>(`/api/v1/queue/board/${encodeURIComponent(code)}/`);
-export const fetchTicketStatus = (code: string) => publicGet<TicketStatusData>(`/api/v1/queue/ticket/${encodeURIComponent(code)}/`);
+export const fetchBoardData = (code: string, signal?: AbortSignal) => publicGet<BoardData>(`/api/v1/queue/board/${encodeURIComponent(code)}/`, signal);
+export const fetchTicketStatus = (code: string, signal?: AbortSignal) => publicGet<TicketStatusData>(`/api/v1/queue/ticket/${encodeURIComponent(code)}/`, signal);
 
 /* --- small helpers shared by the screens --- */
 
 export function kathmanduToday(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const part = (type: string) => parts.find(item => item.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 /** The link printed as a QR on the slip; it opens the public ticket page of this frontend. */
 export function ticketStatusUrl(publicCode: string): string {
-  return `${window.location.origin}/t/${encodeURIComponent(publicCode)}`;
+  return `${publicFrontendOrigin()}/t/${encodeURIComponent(publicCode)}`;
 }
 
 /** The link a waiting-hall TV opens. */
 export function boardScreenUrl(code: string): string {
-  return `${window.location.origin}/board/${encodeURIComponent(code)}`;
+  return `${publicFrontendOrigin()}/board/${encodeURIComponent(code)}`;
+}
+
+function publicFrontendOrigin(): string {
+  const configured = import.meta.env.VITE_PUBLIC_FRONTEND_URL;
+  if (!configured) return window.location.origin;
+  const url = new URL(configured);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+      url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("Public frontend URL must be an HTTP(S) origin.");
+  }
+  return url.origin;
 }

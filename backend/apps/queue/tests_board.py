@@ -9,7 +9,8 @@ from rest_framework.test import APIClient
 from apps.core.models import Department
 from apps.core.modules import set_module_enabled
 from apps.queue.models import DisplayBoard, WalkInTicket
-from apps.queue.services import _pick_room, call_next, issue_ticket, new_board_code
+from apps.queue.services import _pick_room, issue_ticket, new_board_code
+from apps.queue.tests_helpers import call_next
 from apps.queue.tests import QueueTestBase, make_staff
 from apps.scheduling import services as scheduling
 from apps.scheduling.models import Appointment, DoctorSchedule, Slot
@@ -36,7 +37,7 @@ class BoardTestBase(QueueTestBase):
         self.hari, self.gita, self.mina = (self.make_patient(n) for n in
                                            ("Hari Example Rai", "Gita Example Rai", "Mina Example Rai"))
         for patient, extra in ((self.sita, {}), (self.ram, {}), (self.hari, {"priority_reason": "elderly"})):
-            issue_ticket(patient.pk, self.doctor.pk, self.facility, now=self.at(self.today, 10), **extra)
+            issue_ticket(patient.pk, self.doctor.pk, self.facility, scope=self.issue_scope, now=self.at(self.today, 10), **extra)
         scheduling.generate_slots(self.today, self.today)
         slots = Slot.objects.filter(practitioner=self.bikash)
         scope = admin_scope(self.facility.pk)

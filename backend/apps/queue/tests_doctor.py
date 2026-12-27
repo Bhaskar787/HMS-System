@@ -13,14 +13,10 @@ from apps.identity.models import RoleAssignment
 from apps.queue.models import WalkInTicket
 from apps.queue.services import (
     QueueError,
-    call_next,
-    complete,
-    doctor_queue,
     issue_ticket,
-    send_back,
-    start_consultation,
 )
 from apps.queue.tests import QueueTestBase, make_staff
+from apps.queue.tests_helpers import call_next, complete, doctor_queue, send_back, start_consultation
 
 
 class DoctorQueueBase(QueueTestBase):
@@ -37,7 +33,7 @@ class DoctorQueueBase(QueueTestBase):
         self.w3 = self.issue(self.hari, priority_reason="elderly")
 
     def issue(self, patient, **extra):
-        return issue_ticket(patient.pk, self.doctor.pk, self.facility, now=self.at(self.today, 10), **extra)
+        return issue_ticket(patient.pk, self.doctor.pk, self.facility, scope=self.issue_scope, now=self.at(self.today, 10), **extra)
 
     def now(self, hour=11, minute=0):
         return self.at(self.today, hour, minute)
@@ -206,5 +202,5 @@ class DoctorQueueApiTests(DoctorQueueBase):
     def test_actions_are_audited(self):
         ticket_id = self.client.post(f"{self.base}call-next/").json()["id"]
         self.act(ticket_id, "start")
-        actions = set(SecurityAuditEvent.objects.filter(resource_id=str(ticket_id)).values_list("action", flat=True))
-        self.assertEqual(actions, {"walk_in.called", "walk_in.consultation_started"})
+        actions = set(SecurityAuditEvent.objects.filter(resource_type="walk_in_ticket", resource_id=str(ticket_id)).values_list("action", flat=True))
+        self.assertEqual(actions, {"walk_in.issued", "walk_in.called", "walk_in.consultation_started"})

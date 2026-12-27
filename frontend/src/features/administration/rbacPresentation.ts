@@ -29,6 +29,12 @@ export function safeEventMetadata(metadata: Record<string, unknown>): string[] {
 export function permissionGrantLabel(code: string): string {
   if (code === "portal.recover_account") return "Authorize in-person portal recovery";
   if (code === "appointments.manage_own_setup") return "Manage own practitioner setup";
+  if (code === "registration.grant_patient_access") return "Grant patient department access";
+  if (code === "registration.revoke_patient_access") return "Revoke patient department access";
   const action = code.split(".").at(-1);
-  return action === "read" ? "Read" : action === "write" ? "Write (create and update)" : action === "approve" ? "Approve" : action ?? code;
+  if (action === "read") return "Read";
+  if (action === "write") return "Write (create and update)";
+  if (action === "approve") return "Approve";
+  const words = (action ?? code).replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }

@@ -28,6 +28,9 @@ export type Me = {
   administration?: { department: string | null; delegatable_roles: string[] } | null;
   permissions: string[];
   facility_permissions?: string[];
+  queue_permissions?: string[];
+  facility_wide_scope?: boolean;
+  operational_departments?: { code: string; name: string }[];
   modules: ModuleFlag[];
 };
 

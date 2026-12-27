@@ -26,7 +26,6 @@ def active_role_assignments(user):
             | Q(
                 department__is_active=True,
                 department__facility_id=F("facility_id"),
-                department_id=F("user__staff_profile__department_id"),
             )
         )
         .select_related("group", "facility", "department")

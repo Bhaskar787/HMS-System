@@ -62,3 +62,8 @@ The B3M request reported 506 backend and 53 frontend tests passing before this
 documentation phase. The application suites were not rerun for B3M. Strict
 OpenAPI validation and documentation generation were run in B3M using a
 non-connected placeholder database configuration. See the phase audit.
+
+
+## C1I5 acceptance
+
+See [queue integration acceptance](phase-c1i5-integration-acceptance.md) for the final test matrix, evidence and printing checklist.
