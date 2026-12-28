@@ -1,13 +1,14 @@
 """OPD and EMR records.
 
 An encounter is one visit: a folder that every note, vital sign, diagnosis,
-prescription and order of that visit belongs to (report page 28, "encounter-centred").
-Step 1 builds the folder itself; the things inside it come in later steps.
+prescription and order of that visit belongs to.
 
 An OPD encounter is opened by the visit it comes from: an appointment at check-in, or
 a walk-in ticket when the patient arrives. The source modules call apps.emr.services;
 this module never reads their tables (ADR-001).
 """
+
+from django.conf import settings
 
 from django.db import models
 from django.db.models import Q
@@ -174,4 +175,67 @@ class Vitals(AuditedModel):
         if not self.weight_kg or not self.height_cm:
             return None
         metres = self.height_cm / 100
-        return round(self.weight_kg / (metres * metres), 1)   
+        return round(self.weight_kg / (metres * metres), 1) 
+    
+
+
+class ClinicalNote(AuditedModel):
+    """The doctor's OPD note for one visit: complaint, history, examination, assessment, plan.
+
+    Draft first, then signed. A signed note is locked forever; anything added later is an
+    addendum. `version` goes up on every save, so two people editing the
+    same draft cannot silently overwrite each other."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        SIGNED = "signed", "Signed"
+
+    encounter = models.OneToOneField(Encounter, on_delete=models.PROTECT, related_name="note")
+    author = models.ForeignKey("identity.PractitionerProfile", on_delete=models.PROTECT, related_name="+")
+
+    chief_complaint = models.TextField(blank=True)
+    history = models.TextField(blank=True)
+    examination = models.TextField(blank=True)
+    assessment = models.TextField(blank=True, help_text="Clinical impression in words; coded diagnoses are separate.")
+    plan = models.TextField(blank=True)
+
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
+    version = models.PositiveIntegerField(default=1)
+    signed_at = models.DateTimeField(null=True, blank=True)
+    signed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status="draft", signed_at__isnull=True)
+                | Q(status="signed", signed_at__isnull=False),
+                name="emr_note_signed_has_time",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Note for {self.encounter_id} ({self.status}, v{self.version})"
+
+    @property
+    def is_signed(self):
+        return self.status == self.Status.SIGNED
+
+
+class NoteAddendum(AuditedModel):
+    """Something added to a signed note later (a result came back, a correction).
+    Append-only: never edited or deleted."""
+
+    note = models.ForeignKey(ClinicalNote, on_delete=models.PROTECT, related_name="addenda")
+    author = models.ForeignKey("identity.PractitionerProfile", on_delete=models.PROTECT, related_name="+")
+    text = models.TextField()
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        constraints = [
+            models.CheckConstraint(condition=~Q(text=""), name="emr_addendum_not_empty"),
+        ]
+
+    def __str__(self):
+        return f"Addendum {self.pk} to note {self.note_id}"  

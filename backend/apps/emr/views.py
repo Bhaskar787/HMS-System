@@ -13,9 +13,14 @@ from apps.identity.access import (
 )
 
 from apps.identity.permissions import require_module, require_permission
+from apps.identity.selectors import practitioner_for_user
 
 from . import selectors, services
-from .serializers import EncounterListQuerySerializer, EncounterSerializer, VitalsInputSerializer, VitalsSerializer
+from .serializers import (
+    ClinicalNoteSerializer, EncounterListQuerySerializer, EncounterSerializer, NoteAddendumInputSerializer,
+    NoteAddendumSerializer, NoteDraftInputSerializer, NoteSignInputSerializer, VitalsInputSerializer,
+    VitalsSerializer,
+)
 
 # Doctors have emr.write; nurses, front office and others emr.read (rbac_catalog).
 CAN_READ = [require_module("emr"), require_permission("emr.read")]
@@ -35,6 +40,8 @@ class CanRecordVitals(BasePermission):
 
 
 CAN_RECORD_VITALS = [require_module("emr"), CanRecordVitals]
+CAN_WRITE_NOTES = [require_module("emr"), require_permission("emr.write")]          # doctors
+NOTE_ACTIONS = {"note", "sign_note", "add_addendum"}
 
 
 class EncounterViewSet(viewsets.ViewSet):
@@ -43,7 +50,32 @@ class EncounterViewSet(viewsets.ViewSet):
     def get_permissions(self):
         if self.action == "vitals" and self.request.method == "POST":
             return [permission() for permission in CAN_RECORD_VITALS]
+        if self.action in NOTE_ACTIONS and self.request.method != "GET":
+            return [permission() for permission in CAN_WRITE_NOTES]
         return super().get_permissions()
+
+    def _encounter(self, request, pk):
+        """(facility, encounter, error Response): the encounter must be visible to the caller."""
+        facility, queryset = self._queryset(request)
+        if facility is None:
+            return None, None, Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
+        encounter = queryset.filter(pk=pk).first() if str(pk).isdigit() else None
+        if encounter is None:
+            return facility, None, Response({"detail": "Encounter not found."}, status=status.HTTP_404_NOT_FOUND)
+        return facility, encounter, None
+
+    def _doctor(self, request, facility):
+        practitioner = practitioner_for_user(request.user, facility)
+        if practitioner is None:
+            return None, Response({"detail": "Only a doctor with a practitioner profile here can write notes."},
+                                  status=status.HTTP_403_FORBIDDEN)
+        return practitioner, None
+
+    def _audit(self, request, facility, action_name, encounter, **metadata):
+        record_security_event(
+            request=request, actor=request.user, facility=facility, action=f"emr.note.{action_name}",
+            result="success", resource_type="encounter", resource_id=encounter.pk, metadata=metadata,
+        )
 
     def _queryset(self, request):
         facility = facility_for_request(request)
@@ -129,3 +161,76 @@ class EncounterViewSet(viewsets.ViewSet):
             metadata={"encounter_id": encounter.pk, "corrects_id": vitals.corrects_id},
         )
         return Response(VitalsSerializer(vitals).data, status=status.HTTP_201_CREATED)
+    
+    
+    
+    @extend_schema(methods=["GET"], responses=ClinicalNoteSerializer)
+    @extend_schema(methods=["PUT"], request=NoteDraftInputSerializer, responses=ClinicalNoteSerializer)
+    @action(detail=True, methods=["get", "put"], url_path="note")
+    def note(self, request, pk=None):
+        """GET: the visit's note with addenda (404 when none yet). PUT: create or update the
+        draft; send `version` from your last load once the note exists (409 if it changed)."""
+        facility, encounter, error = self._encounter(request, pk)
+        if error:
+            return error
+        if request.method == "GET":
+            note = selectors.note_for_encounter(encounter.pk)
+            if note is None:
+                return Response({"detail": "No note yet."}, status=status.HTTP_404_NOT_FOUND)
+            self._audit(request, facility, "viewed", encounter)
+            return Response(ClinicalNoteSerializer(note).data)
+
+        practitioner, error = self._doctor(request, facility)
+        if error:
+            return error
+        data = NoteDraftInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        fields = dict(data.validated_data)
+        version = fields.pop("version", None)
+        try:
+            note = services.save_note_draft(encounter.pk, practitioner_id=practitioner.pk, fields=fields,
+                                            expected_version=version, user=request.user)
+        except services.EncounterError as problem:
+            return Response({"detail": str(problem)}, status=status.HTTP_409_CONFLICT)
+        self._audit(request, facility, "saved", encounter, version=note.version, sections=sorted(fields))
+        return Response(ClinicalNoteSerializer(selectors.note_for_encounter(encounter.pk)).data)
+
+    @extend_schema(request=NoteSignInputSerializer, responses=ClinicalNoteSerializer)
+    @action(detail=True, methods=["post"], url_path="note/sign")
+    def sign_note(self, request, pk=None):
+        """Sign the draft. After this it never changes; later additions are addenda."""
+        facility, encounter, error = self._encounter(request, pk)
+        if error:
+            return error
+        practitioner, error = self._doctor(request, facility)
+        if error:
+            return error
+        data = NoteSignInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            note = services.sign_note(encounter.pk, practitioner_id=practitioner.pk,
+                                      expected_version=data.validated_data["version"], user=request.user)
+        except services.EncounterError as problem:
+            return Response({"detail": str(problem)}, status=status.HTTP_409_CONFLICT)
+        self._audit(request, facility, "signed", encounter, version=note.version)
+        return Response(ClinicalNoteSerializer(selectors.note_for_encounter(encounter.pk)).data)
+
+    @extend_schema(request=NoteAddendumInputSerializer, responses={201: NoteAddendumSerializer})
+    @action(detail=True, methods=["post"], url_path="note/addenda")
+    def add_addendum(self, request, pk=None):
+        """Add an addendum to the signed note (any doctor of this facility)."""
+        facility, encounter, error = self._encounter(request, pk)
+        if error:
+            return error
+        practitioner, error = self._doctor(request, facility)
+        if error:
+            return error
+        data = NoteAddendumInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            addendum = services.add_addendum(encounter.pk, practitioner_id=practitioner.pk,
+                                             text=data.validated_data["text"], user=request.user)
+        except services.EncounterError as problem:
+            return Response({"detail": str(problem)}, status=status.HTTP_409_CONFLICT)
+        self._audit(request, facility, "addendum_added", encounter, addendum_id=addendum.pk)
+        return Response(NoteAddendumSerializer(addendum).data, status=status.HTTP_201_CREATED)

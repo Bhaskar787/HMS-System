@@ -3,7 +3,7 @@ never the EMR tables)."""
 
 from apps.patients.selectors import visible_patient_queryset
 
-from .models import Encounter, Vitals
+from .models import ClinicalNote, Encounter, Vitals
 
 def visible_encounters(facility):
     """Encounters of this facility whose patient the caller may see
@@ -47,3 +47,19 @@ def vitals_for_encounter(encounter_id):
 def latest_vitals(encounter_id):
     """The newest set that has not been replaced by a correction, or None."""
     return vitals_for_encounter(encounter_id).filter(corrections__isnull=True).first()
+
+
+def note_for_encounter(encounter_id):
+    """The visit's note with its addenda and authors, or None."""
+    return (
+        ClinicalNote.objects.filter(encounter_id=encounter_id)
+        .select_related("author__staff", "signed_by")
+        .prefetch_related("addenda__author__staff")
+        .first()
+    )
+
+
+def note_status(encounter_id) -> str:
+    """"none", "draft" or "signed": lets the screen warn before Complete (plan decision 9)."""
+    status = ClinicalNote.objects.filter(encounter_id=encounter_id).values_list("status", flat=True).first()
+    return status or "none"

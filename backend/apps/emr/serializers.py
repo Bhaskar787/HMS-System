@@ -3,8 +3,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import VITAL_LIMITS, Encounter, Vitals
-
+from .models import VITAL_LIMITS, ClinicalNote, Encounter, NoteAddendum, Vitals
 class EncounterSerializer(serializers.ModelSerializer):
     """The visit folder's header. Clinical content (vitals, notes, orders) comes in later steps."""
 
@@ -97,3 +96,51 @@ class VitalsInputSerializer(serializers.Serializer):
     taken_at = serializers.DateTimeField(required=False)
     note = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
     corrects = serializers.IntegerField(min_value=1, required=False)
+    
+
+
+class NoteAddendumSerializer(serializers.ModelSerializer):
+    author_name = serializers.CharField(source="author.staff.full_name", read_only=True)
+
+    class Meta:
+        model = NoteAddendum
+        fields = ["id", "text", "author_id", "author_name", "created_at"]
+        read_only_fields = fields
+
+
+class ClinicalNoteSerializer(serializers.ModelSerializer):
+    author_name = serializers.CharField(source="author.staff.full_name", read_only=True)
+    signed_by_name = serializers.SerializerMethodField()
+    addenda = NoteAddendumSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = ClinicalNote
+        fields = [
+            "id", "encounter_id", "author_id", "author_name",
+            "chief_complaint", "history", "examination", "assessment", "plan",
+            "status", "version", "signed_at", "signed_by_name", "addenda", "created_at", "updated_at",
+        ]
+        read_only_fields = fields
+
+    def get_signed_by_name(self, note) -> str:
+        user = note.signed_by
+        return "" if user is None else (user.get_full_name() or user.username)
+
+class NoteDraftInputSerializer(serializers.Serializer):
+    """Send only the sections you changed. `version` is required once the note exists."""
+
+    chief_complaint = serializers.CharField(max_length=2000, required=False, allow_blank=True)
+    history = serializers.CharField(max_length=10000, required=False, allow_blank=True)
+    examination = serializers.CharField(max_length=10000, required=False, allow_blank=True)
+    assessment = serializers.CharField(max_length=5000, required=False, allow_blank=True)
+    plan = serializers.CharField(max_length=5000, required=False, allow_blank=True)
+    version = serializers.IntegerField(min_value=1, required=False)
+
+
+class NoteSignInputSerializer(serializers.Serializer):
+    version = serializers.IntegerField(min_value=1)
+
+
+class NoteAddendumInputSerializer(serializers.Serializer):
+    text = serializers.CharField(max_length=5000)
+    

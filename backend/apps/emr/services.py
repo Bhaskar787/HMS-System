@@ -23,8 +23,7 @@ from apps.core.modules import is_module_enabled
 from apps.core.services import next_number
 
 from .bsdate import bs_year
-from .models import VITAL_FIELDS, VITAL_LIMITS, Encounter, Vitals
-
+from .models import VITAL_FIELDS, VITAL_LIMITS, ClinicalNote, Encounter, NoteAddendum, Vitals
 MODULE = "emr"
 
 
@@ -209,3 +208,91 @@ def record_vitals(encounter_id, *, values, recorded_by=None, taken_at=None, note
         encounter=encounter, taken_at=taken_at, note=note[:200], corrects=corrects,
         created_by=recorded_by, **measured,
     )
+    
+
+
+# ---------------------------------------------------------------- doctor's note
+
+NOTE_FIELDS = ("chief_complaint", "history", "examination", "assessment", "plan")
+
+
+class NoteVersionConflict(EncounterError):
+    """Someone saved the note after you opened it."""
+
+
+def _note_encounter(encounter_id):
+    """The note may be written while the visit is open, and finished after the doctor has
+    pressed Complete. A cancelled visit takes no note."""
+    encounter = Encounter.objects.select_for_update().filter(pk=encounter_id).first()
+    if encounter is None:
+        raise EncounterError("Encounter not found.")
+    if encounter.status == Encounter.Status.CANCELLED:
+        raise EncounterError(f"Encounter {encounter.number} was cancelled and takes no note.")
+    return encounter
+
+
+def _own_draft(encounter, practitioner_id):
+    if practitioner_id != encounter.practitioner_id:
+        raise EncounterError(
+            "Only the visit's doctor writes its note. Other doctors can add an addendum once it is signed."
+        )
+    return ClinicalNote.objects.select_for_update().filter(encounter=encounter).first()
+
+
+def _check_version(note, expected_version):
+    if expected_version != note.version:
+        raise NoteVersionConflict(
+            f"The note was saved by someone else (now version {note.version}). Reload it before saving."
+        )
+
+
+@transaction.atomic
+def save_note_draft(encounter_id, *, practitioner_id, fields, expected_version=None, user=None):
+    """Create the note, or update the draft. On update, pass the version you loaded;
+    if the note changed since, nothing is saved (NoteVersionConflict)."""
+    encounter = _note_encounter(encounter_id)
+    note = _own_draft(encounter, practitioner_id)
+    cleaned = {name: (fields.get(name) or "").strip() for name in NOTE_FIELDS if name in fields}
+    if note is None:
+        return ClinicalNote.objects.create(encounter=encounter, author_id=practitioner_id, created_by=user, **cleaned)
+    if note.is_signed:
+        raise EncounterError("This note is signed and locked. Add an addendum instead.")
+    _check_version(note, expected_version)
+    for name, value in cleaned.items():
+        setattr(note, name, value)
+    note.version += 1
+    note.save()
+    return note
+
+
+@transaction.atomic
+def sign_note(encounter_id, *, practitioner_id, expected_version, user=None, now=None):
+    """Sign the draft: from now on it never changes (report p. 17 to 18)."""
+    encounter = _note_encounter(encounter_id)
+    note = _own_draft(encounter, practitioner_id)
+    if note is None:
+        raise EncounterError("There is no note to sign yet.")
+    if note.is_signed:
+        raise EncounterError("This note is already signed.")
+    _check_version(note, expected_version)
+    if not note.chief_complaint:
+        raise EncounterError("Write the chief complaint before signing.")
+    note.status = ClinicalNote.Status.SIGNED
+    note.signed_at = now or timezone.now()
+    note.signed_by = user
+    note.version += 1
+    note.save()
+    return note
+
+
+@transaction.atomic
+def add_addendum(encounter_id, *, practitioner_id, text, user=None):
+    """Add to a signed note. Any doctor of the facility may add one; it is never edited."""
+    encounter = _note_encounter(encounter_id)
+    note = ClinicalNote.objects.select_for_update().filter(encounter=encounter).first()
+    if note is None or not note.is_signed:
+        raise EncounterError("Addenda are added to a signed note. Edit the draft instead.")
+    text = (text or "").strip()
+    if not text:
+        raise EncounterError("Write the addendum text.")
+    return NoteAddendum.objects.create(note=note, author_id=practitioner_id, text=text, created_by=user)   

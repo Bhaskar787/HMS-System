@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from apps.core.admin_security import FacilityScopedReadOnlyAdmin
 
-from .models import Encounter, Vitals
+from .models import ClinicalNote, Encounter, NoteAddendum, Vitals
 
 @admin.register(Encounter)
 class EncounterAdmin(FacilityScopedReadOnlyAdmin):
@@ -23,3 +23,23 @@ class VitalsAdmin(FacilityScopedReadOnlyAdmin):
     list_display = ("encounter", "taken_at", "bp_systolic", "bp_diastolic", "pulse", "temperature_c", "spo2", "created_by")
     search_fields = ("encounter__number",)
     ordering = ("-taken_at",)
+    
+@admin.register(ClinicalNote)
+class ClinicalNoteAdmin(FacilityScopedReadOnlyAdmin):
+    """Read-only: notes are written and signed through apps.emr.services."""
+
+    required_hms_permission = "emr.read"
+    facility_lookup = "encounter__facility"
+    list_display = ("encounter", "author", "status", "version", "signed_at")
+    list_filter = ("status",)
+    search_fields = ("encounter__number",)
+
+
+@admin.register(NoteAddendum)
+class NoteAddendumAdmin(FacilityScopedReadOnlyAdmin):
+    required_hms_permission = "emr.read"
+    facility_lookup = "note__encounter__facility"
+    list_display = ("note", "author", "created_at")
+    search_fields = ("note__encounter__number",)    
+    
+    
