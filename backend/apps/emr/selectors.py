@@ -3,8 +3,7 @@ never the EMR tables)."""
 
 from apps.patients.selectors import visible_patient_queryset
 
-from .models import Encounter
-
+from .models import Encounter, Vitals
 
 def visible_encounters(facility):
     """Encounters of this facility whose patient the caller may see
@@ -32,3 +31,19 @@ def encounter_summary(encounter_id):
         .first()
     )
     return row
+
+
+
+def vitals_for_encounter(encounter_id):
+    """Every set for one visit, newest first, with who recorded it. Sets that were
+    later corrected are still returned (history is kept) and marked by `corrections`."""
+    return (
+        Vitals.objects.filter(encounter_id=encounter_id)
+        .select_related("created_by")
+        .prefetch_related("corrections")
+    )
+
+
+def latest_vitals(encounter_id):
+    """The newest set that has not been replaced by a correction, or None."""
+    return vitals_for_encounter(encounter_id).filter(corrections__isnull=True).first()

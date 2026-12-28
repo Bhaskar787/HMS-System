@@ -11,6 +11,8 @@ never reads their tables (ADR-001). When the "emr" module is switched off for a
 facility, nothing is opened and the functions return None.
 """
 
+import datetime as dt
+
 from dataclasses import dataclass
 
 from django.db import transaction
@@ -21,7 +23,7 @@ from apps.core.modules import is_module_enabled
 from apps.core.services import next_number
 
 from .bsdate import bs_year
-from .models import Encounter
+from .models import VITAL_FIELDS, VITAL_LIMITS, Encounter, Vitals
 
 MODULE = "emr"
 
@@ -153,3 +155,57 @@ def cancel_open_for_walk_in_tickets(ticket_ids, reason, now=None) -> int:
         walk_in_ticket_id__in=list(ticket_ids), status=Encounter.Status.OPEN
     ).update(status=Encounter.Status.CANCELLED, cancelled_at=now or timezone.now(), cancel_reason=reason[:200],
              updated_at=timezone.now())
+    
+
+
+# ---------------------------------------------------------------- vitals
+
+def _active_encounter(encounter_id):
+    """Lock the encounter and make sure clinical records may still be added to it."""
+    encounter = Encounter.objects.select_for_update().filter(pk=encounter_id).first()
+    if encounter is None:
+        raise EncounterError("Encounter not found.")
+    if encounter.status not in Encounter.ACTIVE:
+        raise EncounterError(
+            f"Encounter {encounter.number} is '{encounter.status}'. Records can only be added to an open visit."
+        )
+    return encounter
+
+
+@transaction.atomic
+def record_vitals(encounter_id, *, values, recorded_by=None, taken_at=None, note="", corrects_id=None, now=None):
+    """Add one set of vitals. Never edits an earlier set: to fix a mistake, pass the
+    wrong set's id as corrects_id and the right values."""
+    encounter = _active_encounter(encounter_id)
+    now = now or timezone.now()
+    taken_at = taken_at or now
+    if taken_at > now + dt.timedelta(minutes=5):
+        raise EncounterError("Vitals cannot be recorded for a time in the future.")
+    if taken_at < encounter.opened_at - dt.timedelta(minutes=5):
+        raise EncounterError("Vitals cannot be timed before the patient arrived.")
+
+    measured = {field: values.get(field) for field in VITAL_FIELDS if values.get(field) is not None}
+    if not measured:
+        raise EncounterError("Enter at least one measurement.")
+    for field, value in measured.items():
+        low, high = VITAL_LIMITS[field]
+        if not low <= value <= high:
+            raise EncounterError(f"{field} {value} looks wrong: it must be between {low} and {high}.")
+    systolic, diastolic = measured.get("bp_systolic"), measured.get("bp_diastolic")
+    if (systolic is None) != (diastolic is None):
+        raise EncounterError("Blood pressure needs both numbers (for example 120/80).")
+    if systolic is not None and diastolic >= systolic:
+        raise EncounterError("The lower blood pressure number must be smaller than the upper one.")
+
+    corrects = None
+    if corrects_id is not None:
+        corrects = Vitals.objects.filter(pk=corrects_id, encounter=encounter).first()
+        if corrects is None:
+            raise EncounterError("The vitals being corrected belong to another visit or do not exist.")
+        if corrects.corrections.exists():
+            raise EncounterError("That set was already corrected. Correct the newest set instead.")
+
+    return Vitals.objects.create(
+        encounter=encounter, taken_at=taken_at, note=note[:200], corrects=corrects,
+        created_by=recorded_by, **measured,
+    )

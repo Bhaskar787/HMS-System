@@ -1,7 +1,9 @@
+from decimal import Decimal
+
+
 from rest_framework import serializers
 
-from .models import Encounter
-
+from .models import VITAL_LIMITS, Encounter, Vitals
 
 class EncounterSerializer(serializers.ModelSerializer):
     """The visit folder's header. Clinical content (vitals, notes, orders) comes in later steps."""
@@ -41,3 +43,57 @@ class EncounterListQuerySerializer(serializers.Serializer):
         if not attrs:
             raise serializers.ValidationError("Give an appointment, walk_in_ticket or patient filter.")
         return attrs
+    
+class VitalsSerializer(serializers.ModelSerializer):
+    """One recorded set, as shown on the visit screen."""
+
+    bmi = serializers.DecimalField(max_digits=5, decimal_places=1, read_only=True, allow_null=True)
+    recorded_by_name = serializers.SerializerMethodField()
+    corrected = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Vitals
+        fields = [
+            "id", "encounter_id", "taken_at",
+            "bp_systolic", "bp_diastolic", "pulse", "respiratory_rate", "temperature_c", "spo2",
+            "weight_kg", "height_cm", "bmi", "note",
+            "corrects_id", "corrected", "recorded_by_name", "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_recorded_by_name(self, vitals) -> str:
+        user = vitals.created_by
+        if user is None:
+            return ""
+        return user.get_full_name() or user.username
+
+    def get_corrected(self, vitals) -> bool:
+        """True when a later set replaced this one."""
+        return bool(vitals.corrections.all())
+
+
+def _whole(field):
+    low, high = VITAL_LIMITS[field]
+    return serializers.IntegerField(min_value=low, max_value=high, required=False, allow_null=True)
+
+
+def _decimal(field, digits, places):
+    low, high = VITAL_LIMITS[field]
+    return serializers.DecimalField(max_digits=digits, decimal_places=places, min_value=Decimal(str(low)),
+                                    max_value=Decimal(str(high)), required=False, allow_null=True)
+
+
+class VitalsInputSerializer(serializers.Serializer):
+    """What the nurse or doctor types. Every measurement is optional, but at least one is needed."""
+
+    bp_systolic = _whole("bp_systolic")
+    bp_diastolic = _whole("bp_diastolic")
+    pulse = _whole("pulse")
+    respiratory_rate = _whole("respiratory_rate")
+    temperature_c = _decimal("temperature_c", 4, 1)
+    spo2 = _whole("spo2")
+    weight_kg = _decimal("weight_kg", 5, 2)
+    height_cm = _decimal("height_cm", 4, 1)
+    taken_at = serializers.DateTimeField(required=False)
+    note = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    corrects = serializers.IntegerField(min_value=1, required=False)

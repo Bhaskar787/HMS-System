@@ -89,3 +89,89 @@ class Encounter(AuditedModel):
     @property
     def is_active(self):
         return self.status in self.ACTIVE
+    
+
+
+# Plausibility limits: they catch typing mistakes (a temperature of 380, a pulse of 7).
+# They are NOT clinical normal ranges, and the system never judges a value.
+VITAL_LIMITS = {
+    "bp_systolic": (50, 300),          # mmHg
+    "bp_diastolic": (20, 200),         # mmHg
+    "pulse": (20, 300),                # beats per minute
+    "respiratory_rate": (4, 80),       # breaths per minute
+    "temperature_c": (30, 45),         # degrees Celsius
+    "spo2": (30, 100),                 # percent
+    "weight_kg": (0.3, 500),
+    "height_cm": (20, 272),
+}
+VITAL_FIELDS = list(VITAL_LIMITS)
+
+
+def _limit_constraints():
+    constraints = []
+    for field, (low, high) in VITAL_LIMITS.items():
+        constraints.append(models.CheckConstraint(
+            condition=Q(**{f"{field}__isnull": True}) | Q(**{f"{field}__gte": low, f"{field}__lte": high}),
+            name=f"emr_vitals_{field}_plausible",
+        ))
+    return constraints
+
+
+class Vitals(AuditedModel):
+    """One set of measurements taken at one moment, at triage or during the consultation.
+
+    Append-only: a set is never edited or deleted. A wrong entry is
+    fixed by recording a new set that points at it (`corrects`); the newest set wins.
+    created_by is the nurse or doctor who recorded it."""
+
+    encounter = models.ForeignKey(Encounter, on_delete=models.PROTECT, related_name="vitals")
+    taken_at = models.DateTimeField()
+
+    bp_systolic = models.PositiveSmallIntegerField(null=True, blank=True)
+    bp_diastolic = models.PositiveSmallIntegerField(null=True, blank=True)
+    pulse = models.PositiveSmallIntegerField(null=True, blank=True)
+    respiratory_rate = models.PositiveSmallIntegerField(null=True, blank=True)
+    temperature_c = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    spo2 = models.PositiveSmallIntegerField(null=True, blank=True)
+    weight_kg = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    height_cm = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True)
+
+    corrects = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="corrections",
+        help_text="The earlier set this one replaces because it was entered wrongly.",
+    )
+
+    class Meta:
+        verbose_name_plural = "vitals"
+        ordering = ["-taken_at", "-pk"]
+        constraints = [
+            *_limit_constraints(),
+            models.CheckConstraint(
+                condition=Q(bp_systolic__isnull=True, bp_diastolic__isnull=True)
+                | Q(bp_systolic__isnull=False, bp_diastolic__isnull=False),
+                name="emr_vitals_bp_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(bp_systolic__isnull=True) | Q(bp_diastolic__lt=models.F("bp_systolic")),
+                name="emr_vitals_bp_diastolic_below_systolic",
+            ),
+            models.CheckConstraint(
+                condition=Q(bp_systolic__isnull=False) | Q(pulse__isnull=False)
+                | Q(respiratory_rate__isnull=False) | Q(temperature_c__isnull=False)
+                | Q(spo2__isnull=False) | Q(weight_kg__isnull=False) | Q(height_cm__isnull=False),
+                name="emr_vitals_at_least_one_value",
+            ),
+        ]
+        indexes = [models.Index(fields=["encounter", "-taken_at"], name="emr_vitals_enc_taken")]
+
+    def __str__(self):
+        return f"Vitals {self.pk} for {self.encounter_id} at {self.taken_at:%Y-%m-%d %H:%M}"
+
+    @property
+    def bmi(self):
+        """Body mass index, worked out (not stored): weight (kg) / height (m) squared."""
+        if not self.weight_kg or not self.height_cm:
+            return None
+        metres = self.height_cm / 100
+        return round(self.weight_kg / (metres * metres), 1)   
