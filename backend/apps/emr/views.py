@@ -21,7 +21,7 @@ from .serializers import (
     DiagnosisRemoveInputSerializer, DiagnosisSerializer, EncounterListQuerySerializer, EncounterSerializer,
     NoteAddendumInputSerializer, NoteAddendumSerializer, NoteDraftInputSerializer, NoteSignInputSerializer,
     PrescriptionCancelInputSerializer, PrescriptionInputSerializer, PrescriptionSerializer, VitalsInputSerializer,
-    VitalsSerializer,
+    VitalsSerializer, HistoryQuerySerializer, HistoryVisitSerializer,
 )
 
 # Doctors have emr.write; nurses, front office and others emr.read (rbac_catalog).
@@ -379,3 +379,25 @@ class EncounterViewSet(viewsets.ViewSet):
             metadata={"encounter_id": encounter.pk},
         )
         return Response(DiagnosisSerializer(diagnosis).data)
+    
+    
+    @extend_schema(parameters=[HistoryQuerySerializer], responses=HistoryVisitSerializer(many=True))
+    @action(detail=False, methods=["get"], url_path="history")
+    def history(self, request):
+        """A patient's past visits here, newest first, summarised (complaint, diagnoses,
+        latest vitals, medicines). Next page: ?before=<id of the last row>."""
+        facility = facility_for_request(request)
+        if facility is None:
+            return Response({"detail": "Select a valid facility."}, status=status.HTTP_403_FORBIDDEN)
+        query = HistoryQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        visits = selectors.patient_history(
+            facility, query.validated_data["patient"], before_id=query.validated_data.get("before"),
+            limit=query.validated_data["limit"],
+        )
+        record_security_event(
+            request=request, actor=request.user, facility=facility, action="emr.history.viewed",
+            result="success", resource_type="patient", resource_id=str(query.validated_data["patient"]),
+            metadata={"count": len(visits)},
+        )
+        return Response(HistoryVisitSerializer(visits, many=True).data)

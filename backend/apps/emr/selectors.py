@@ -1,7 +1,7 @@
 """Read-only questions other modules may ask EMR (ADR-001: they call these,
 never the EMR tables)."""
 
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 
 from apps.patients.selectors import visible_patient_queryset
 
@@ -109,3 +109,37 @@ def diagnoses_for_encounter(encounter_id):
 def active_diagnoses(encounter_id):
     """For billing and insurance claims later: the visit's current diagnoses with codes."""
     return diagnoses_for_encounter(encounter_id).filter(status=Diagnosis.Status.ACTIVE)    
+
+
+HISTORY_PAGE_MAX = 50
+
+
+def patient_history(facility, patient_id, *, before_id=None, limit=20):
+    """The patient's past visits at this facility, newest first: one row per visit with its
+    chief complaint, current diagnoses, latest vitals and issued medicines.
+
+    Cancelled visits are left out (the patient was never seen). Restricted and merged
+    patients return nothing, as in patient search."""
+    limit = max(1, min(limit, HISTORY_PAGE_MAX))
+    visits = (
+        visible_encounters(facility)
+        .filter(patient_id=patient_id)
+        .exclude(status=Encounter.Status.CANCELLED)
+        .select_related("note")
+        .prefetch_related(
+            Prefetch("diagnoses", queryset=Diagnosis.objects.filter(status=Diagnosis.Status.ACTIVE),
+                     to_attr="current_diagnoses"),
+            Prefetch("vitals", queryset=Vitals.objects.filter(corrections__isnull=True).order_by("-taken_at", "-pk"),
+                     to_attr="current_vitals"),
+            Prefetch("prescriptions",
+                     queryset=Prescription.objects.filter(status=Prescription.Status.ISSUED).prefetch_related("items"),
+                     to_attr="issued_prescriptions"),
+        )
+        .order_by("-opened_at", "-pk")
+    )
+    if before_id is not None:
+        anchor = Encounter.objects.filter(pk=before_id, patient_id=patient_id).values("opened_at", "pk").first()
+        if anchor is None:
+            return []
+        visits = visits.filter(Q(opened_at__lt=anchor["opened_at"]) | Q(opened_at=anchor["opened_at"], pk__lt=anchor["pk"]))
+    return list(visits[:limit])

@@ -223,4 +223,63 @@ class DiagnosisInputSerializer(serializers.Serializer):
 class DiagnosisRemoveInputSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=200)
     
+
+class HistoryQuerySerializer(serializers.Serializer):
+    patient = serializers.UUIDField()
+    before = serializers.IntegerField(min_value=1, required=False)
+    limit = serializers.IntegerField(min_value=1, max_value=50, default=20)
+
+
+class HistoryVisitSerializer(serializers.ModelSerializer):
+    """One past visit, summarised for the history list. Open a visit for the full detail."""
+
+    doctor_name = serializers.CharField(source="practitioner.staff.full_name", read_only=True)
+    department_name = serializers.CharField(source="department.name", read_only=True)
+    chief_complaint = serializers.SerializerMethodField()
+    note_status = serializers.SerializerMethodField()
+    diagnoses = serializers.SerializerMethodField()
+    latest_vitals = serializers.SerializerMethodField()
+    medicines = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Encounter
+        fields = ["id", "number", "status", "opened_at", "closed_at", "doctor_name", "department_name",
+                  "chief_complaint", "note_status", "diagnoses", "latest_vitals", "medicines"]
+        read_only_fields = fields
+
+    @staticmethod
+    def _note(visit):
+        try:
+            return visit.note
+        except ClinicalNote.DoesNotExist:
+            return None
+
+    def get_chief_complaint(self, visit) -> str:
+        note = self._note(visit)
+        return note.chief_complaint if note else ""
+
+    def get_note_status(self, visit) -> str:
+        note = self._note(visit)
+        return note.status if note else "none"
+
+    def get_diagnoses(self, visit) -> list:
+        return [
+            {"code": d.code_value, "title": d.code_title, "text": d.text, "is_primary": d.is_primary}
+            for d in sorted(visit.current_diagnoses, key=lambda d: (not d.is_primary, d.created_at))
+        ]
+
+    def get_latest_vitals(self, visit):
+        if not visit.current_vitals:
+            return None
+        v = visit.current_vitals[0]
+        return {"taken_at": v.taken_at, "bp_systolic": v.bp_systolic, "bp_diastolic": v.bp_diastolic,
+                "pulse": v.pulse, "temperature_c": v.temperature_c, "spo2": v.spo2, "weight_kg": v.weight_kg}
+
+    def get_medicines(self, visit) -> list:
+        return [
+            {"drug_name": i.drug_name, "strength": i.strength, "dose": i.dose, "frequency": i.frequency,
+             "duration_days": i.duration_days}
+            for rx in visit.issued_prescriptions for i in rx.items.all()
+        ]    
+    
     
