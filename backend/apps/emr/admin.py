@@ -2,8 +2,7 @@ from django.contrib import admin
 
 from apps.core.admin_security import FacilityScopedReadOnlyAdmin
 
-from .models import ClinicalNote, Encounter, NoteAddendum, Prescription, Vitals
-
+from .models import ClinicalNote, Diagnosis, Encounter, NoteAddendum, Prescription, Vitals
 @admin.register(Encounter)
 class EncounterAdmin(FacilityScopedReadOnlyAdmin):
     """Read-only, like every admin page: encounters change only through apps.emr.services."""
@@ -51,6 +50,16 @@ class PrescriptionAdmin(FacilityScopedReadOnlyAdmin):
     list_display = ("pk", "encounter", "prescriber", "status", "issued_at")
     list_filter = ("status",)
     search_fields = ("encounter__number",)    
+    
+@admin.register(Diagnosis)
+class DiagnosisAdmin(FacilityScopedReadOnlyAdmin):
+    """Read-only: diagnoses are added and removed through apps.emr.services."""
+
+    required_hms_permission = "emr.read"
+    facility_lookup = "encounter__facility"
+    list_display = ("encounter", "code_value", "code_title", "text", "is_primary", "status")
+    list_filter = ("status", "is_primary")
+    search_fields = ("encounter__number", "code_value")    
     
     
     

@@ -1,9 +1,11 @@
 """Read-only questions other modules may ask EMR (ADR-001: they call these,
 never the EMR tables)."""
 
+from django.db.models import Q
+
 from apps.patients.selectors import visible_patient_queryset
 
-from .models import ClinicalNote, Encounter, Prescription, Vitals
+from .models import ClinicalNote, Diagnosis, DiagnosisCode, Encounter, Prescription, Vitals
 
 def visible_encounters(facility):
     """Encounters of this facility whose patient the caller may see
@@ -83,3 +85,27 @@ def prescription_for_dispense(prescription_id):
         .prefetch_related("items")
         .first()
     )
+    
+
+def search_diagnosis_codes(query, *, system=DiagnosisCode.System.ICD10, limit=20):
+    """Codes whose code starts with, or whose title contains, the query (active only).
+    "j20" finds J20.9; "bronch" finds Acute bronchitis. Codes that match by code come first."""
+    query = (query or "").strip()
+    if len(query) < 2:
+        return []
+    matches = DiagnosisCode.objects.filter(system=system, is_active=True).filter(
+        Q(code__istartswith=query) | Q(title__icontains=query)
+    )
+    by_code = list(matches.filter(code__istartswith=query)[:limit])
+    by_title = list(matches.exclude(pk__in=[c.pk for c in by_code])[: max(limit - len(by_code), 0)])
+    return by_code + by_title
+
+
+def diagnoses_for_encounter(encounter_id):
+    """Every diagnosis of the visit (removed ones included, marked), primary first."""
+    return Diagnosis.objects.filter(encounter_id=encounter_id).select_related("author__staff")
+
+
+def active_diagnoses(encounter_id):
+    """For billing and insurance claims later: the visit's current diagnoses with codes."""
+    return diagnoses_for_encounter(encounter_id).filter(status=Diagnosis.Status.ACTIVE)    

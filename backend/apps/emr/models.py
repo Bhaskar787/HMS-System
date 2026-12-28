@@ -334,3 +334,72 @@ class PrescriptionItem(models.Model):
 
     def __str__(self):
         return f"{self.drug_name} {self.strength} {self.dose} {self.frequency} x {self.duration_days}d"
+
+class DiagnosisCode(models.Model):
+    """One entry of a diagnosis code list (ICD-10 now)."""
+
+    class System(models.TextChoices):
+        ICD10 = "ICD10", "ICD-10"
+        ICD11 = "ICD11", "ICD-11"
+
+    class Source(models.TextChoices):
+        DEMO = "demo", "Demo list (development only)"
+        IMPORT = "import", "Imported licensed list"
+
+    system = models.CharField(max_length=5, choices=System.choices, default=System.ICD10)
+    code = models.CharField(max_length=10)
+    title = models.CharField(max_length=255)
+    source = models.CharField(max_length=6, choices=Source.choices)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["system", "code"]
+        constraints = [models.UniqueConstraint(fields=["system", "code"], name="emr_dxcode_unique")]
+        indexes = [models.Index(fields=["system", "is_active", "code"], name="emr_dxcode_lookup")]
+
+    def __str__(self):
+        return f"{self.code} {self.title}"
+
+
+class Diagnosis(AuditedModel):
+    """A diagnosis recorded for one visit: a code from the list, free text, or both."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        REMOVED = "removed", "Removed"
+
+    encounter = models.ForeignKey(Encounter, on_delete=models.PROTECT, related_name="diagnoses")
+    author = models.ForeignKey("identity.PractitionerProfile", on_delete=models.PROTECT, related_name="+")
+    code = models.ForeignKey(DiagnosisCode, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    code_system = models.CharField(max_length=5, blank=True)
+    code_value = models.CharField(max_length=10, blank=True)
+    code_title = models.CharField(max_length=255, blank=True)
+    text = models.CharField(max_length=500, blank=True, help_text="Doctor's own words, e.g. 'viral fever'.")
+    is_primary = models.BooleanField(default=False)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    removed_at = models.DateTimeField(null=True, blank=True)
+    removed_reason = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        verbose_name_plural = "diagnoses"
+        ordering = ["-is_primary", "created_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["encounter"], condition=Q(is_primary=True, status="active"),
+                name="emr_dx_one_primary",
+            ),
+            models.UniqueConstraint(
+                fields=["encounter", "code"], condition=Q(code__isnull=False, status="active"),
+                name="emr_dx_code_once",
+            ),
+            models.CheckConstraint(condition=~Q(code_value="") | ~Q(text=""), name="emr_dx_code_or_text"),
+            models.CheckConstraint(
+                condition=Q(status="active", removed_at__isnull=True) | Q(status="removed", removed_at__isnull=False),
+                name="emr_dx_removed_has_time",
+            ),
+        ]
+
+    def __str__(self):
+        label = f"{self.code_value} {self.code_title}".strip() or self.text
+        return f"{label} ({'primary' if self.is_primary else 'secondary'}, {self.status})"    
+    

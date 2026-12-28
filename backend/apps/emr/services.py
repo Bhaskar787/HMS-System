@@ -25,7 +25,8 @@ from apps.identity.models import PractitionerProfile
 
 from .bsdate import bs_year
 from .models import (
-    VITAL_FIELDS, VITAL_LIMITS, ClinicalNote, Encounter, NoteAddendum, Prescription, PrescriptionItem, Vitals,
+    VITAL_FIELDS, VITAL_LIMITS, ClinicalNote, Diagnosis, DiagnosisCode, Encounter, NoteAddendum, Prescription,
+    PrescriptionItem, Vitals,
 )
 
 MODULE = "emr"
@@ -372,3 +373,59 @@ def cancel_prescription(prescription_id, *, encounter_id, practitioner_id, reaso
     prescription.cancel_reason = reason[:200]
     prescription.save(update_fields=["status", "cancelled_at", "cancel_reason"])
     return prescription
+
+
+
+# ---------------------------------------------------------------- diagnoses
+
+@transaction.atomic
+def add_diagnosis(encounter_id, *, practitioner_id, code_id=None, text="", is_primary=False, user=None):
+    """Record a diagnosis: a code from the list, the doctor's own words, or both.
+
+    Same timing as the note: while the visit is open, and still after Complete, but never
+    on a cancelled visit. Only the visit's doctor. One primary diagnosis per visit, and the
+    same code only once."""
+    encounter = _note_encounter(encounter_id)
+    if practitioner_id != encounter.practitioner_id:
+        raise EncounterError("Only the visit's doctor records its diagnoses.")
+    text = (text or "").strip()
+    code = None
+    if code_id is not None:
+        code = DiagnosisCode.objects.filter(pk=code_id, is_active=True).first()
+        if code is None:
+            raise EncounterError("That diagnosis code is not in the active code list.")
+    if code is None and not text:
+        raise EncounterError("Choose a code or write the diagnosis.")
+
+    active = Diagnosis.objects.select_for_update().filter(encounter=encounter, status=Diagnosis.Status.ACTIVE)
+    if is_primary and active.filter(is_primary=True).exists():
+        raise EncounterError("This visit already has a primary diagnosis. Remove it first or add this one as secondary.")
+    if code is not None and active.filter(code=code).exists():
+        raise EncounterError(f"{code.code} is already recorded for this visit.")
+
+    return Diagnosis.objects.create(
+        encounter=encounter, author_id=practitioner_id, code=code,
+        code_system=code.system if code else "", code_value=code.code if code else "",
+        code_title=code.title if code else "", text=text[:500], is_primary=is_primary, created_by=user,
+    )
+
+
+@transaction.atomic
+def remove_diagnosis(diagnosis_id, *, encounter_id, practitioner_id, reason, user=None, now=None):
+    """Take back a wrong diagnosis. It stays in the history, marked removed with the reason."""
+    diagnosis = Diagnosis.objects.select_for_update().filter(pk=diagnosis_id, encounter_id=encounter_id).first()
+    if diagnosis is None:
+        raise EncounterError("Diagnosis not found.")
+    encounter = _note_encounter(encounter_id)
+    if practitioner_id != encounter.practitioner_id:
+        raise EncounterError("Only the visit's doctor changes its diagnoses.")
+    if diagnosis.status == Diagnosis.Status.REMOVED:
+        raise EncounterError("This diagnosis was already removed.")
+    reason = (reason or "").strip()
+    if not reason:
+        raise EncounterError("Give a reason for removing the diagnosis.")
+    diagnosis.status = Diagnosis.Status.REMOVED
+    diagnosis.removed_at = now or timezone.now()
+    diagnosis.removed_reason = reason[:200]
+    diagnosis.save(update_fields=["status", "removed_at", "removed_reason"])
+    return diagnosis

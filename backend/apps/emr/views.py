@@ -17,9 +17,11 @@ from apps.identity.selectors import practitioner_for_user
 
 from . import selectors, services
 from .serializers import (
-    ClinicalNoteSerializer, EncounterListQuerySerializer, EncounterSerializer, NoteAddendumInputSerializer,
-    NoteAddendumSerializer, NoteDraftInputSerializer, NoteSignInputSerializer, PrescriptionCancelInputSerializer,
-    PrescriptionInputSerializer, PrescriptionSerializer, VitalsInputSerializer, VitalsSerializer,
+    ClinicalNoteSerializer, DiagnosisCodeQuerySerializer, DiagnosisCodeSerializer, DiagnosisInputSerializer,
+    DiagnosisRemoveInputSerializer, DiagnosisSerializer, EncounterListQuerySerializer, EncounterSerializer,
+    NoteAddendumInputSerializer, NoteAddendumSerializer, NoteDraftInputSerializer, NoteSignInputSerializer,
+    PrescriptionCancelInputSerializer, PrescriptionInputSerializer, PrescriptionSerializer, VitalsInputSerializer,
+    VitalsSerializer,
 )
 
 # Doctors have emr.write; nurses, front office and others emr.read (rbac_catalog).
@@ -41,7 +43,21 @@ class CanRecordVitals(BasePermission):
 
 CAN_RECORD_VITALS = [require_module("emr"), CanRecordVitals]
 CAN_WRITE_NOTES = [require_module("emr"), require_permission("emr.write")]          # doctors
-DOCTOR_WRITE_ACTIONS = {"note", "sign_note", "add_addendum", "prescriptions", "cancel_prescription"}
+DOCTOR_WRITE_ACTIONS = {
+    "note", "sign_note", "add_addendum", "prescriptions", "cancel_prescription", "diagnoses", "remove_diagnosis",
+}
+
+class DiagnosisCodeViewSet(viewsets.ViewSet):
+    """Search the diagnosis code list for the doctor's search box (no patient data, not audited)."""
+
+    permission_classes = CAN_READ
+
+    @extend_schema(parameters=[DiagnosisCodeQuerySerializer], responses=DiagnosisCodeSerializer(many=True))
+    def list(self, request):
+        query = DiagnosisCodeQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        codes = selectors.search_diagnosis_codes(query.validated_data["q"], system=query.validated_data["system"])
+        return Response(DiagnosisCodeSerializer(codes, many=True).data)
 
 class EncounterViewSet(viewsets.ViewSet):
     permission_classes = CAN_READ
@@ -299,3 +315,67 @@ class EncounterViewSet(viewsets.ViewSet):
         )
         prescription = selectors.prescriptions_for_encounter(encounter.pk).get(pk=prescription.pk)
         return Response(PrescriptionSerializer(prescription).data)
+    
+    
+    
+    @extend_schema(methods=["GET"], responses=DiagnosisSerializer(many=True))
+    @extend_schema(methods=["POST"], request=DiagnosisInputSerializer, responses={201: DiagnosisSerializer})
+    @action(detail=True, methods=["get", "post"], url_path="diagnoses")
+    def diagnoses(self, request, pk=None):
+        """GET: the visit's diagnoses, primary first (removed ones included). POST: add one,
+        by code_id from the code search, by free text, or both."""
+        facility, encounter, error = self._encounter(request, pk)
+        if error:
+            return error
+        if request.method == "GET":
+            rows = list(selectors.diagnoses_for_encounter(encounter.pk))
+            record_security_event(
+                request=request, actor=request.user, facility=facility, action="emr.diagnosis.viewed",
+                result="success", resource_type="encounter", resource_id=encounter.pk,
+            )
+            return Response(DiagnosisSerializer(rows, many=True).data)
+
+        practitioner, error = self._doctor(request, facility)
+        if error:
+            return error
+        data = DiagnosisInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            diagnosis = services.add_diagnosis(
+                encounter.pk, practitioner_id=practitioner.pk, code_id=data.validated_data.get("code_id"),
+                text=data.validated_data["text"], is_primary=data.validated_data["is_primary"], user=request.user,
+            )
+        except services.EncounterError as problem:
+            return Response({"detail": str(problem)}, status=status.HTTP_409_CONFLICT)
+        record_security_event(
+            request=request, actor=request.user, facility=facility, action="emr.diagnosis.added",
+            result="success", resource_type="diagnosis", resource_id=diagnosis.pk,
+            metadata={"encounter_id": encounter.pk, "code": diagnosis.code_value, "primary": diagnosis.is_primary},
+        )
+        return Response(DiagnosisSerializer(diagnosis).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(request=DiagnosisRemoveInputSerializer, responses=DiagnosisSerializer)
+    @action(detail=True, methods=["post"], url_path=r"diagnoses/(?P<diagnosis_id>[0-9]+)/remove")
+    def remove_diagnosis(self, request, pk=None, diagnosis_id=None):
+        """Remove a wrong diagnosis with a reason (it stays in the history)."""
+        facility, encounter, error = self._encounter(request, pk)
+        if error:
+            return error
+        practitioner, error = self._doctor(request, facility)
+        if error:
+            return error
+        data = DiagnosisRemoveInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            diagnosis = services.remove_diagnosis(
+                int(diagnosis_id), encounter_id=encounter.pk, practitioner_id=practitioner.pk,
+                reason=data.validated_data["reason"], user=request.user,
+            )
+        except services.EncounterError as problem:
+            return Response({"detail": str(problem)}, status=status.HTTP_409_CONFLICT)
+        record_security_event(
+            request=request, actor=request.user, facility=facility, action="emr.diagnosis.removed",
+            result="success", resource_type="diagnosis", resource_id=diagnosis.pk,
+            metadata={"encounter_id": encounter.pk},
+        )
+        return Response(DiagnosisSerializer(diagnosis).data)

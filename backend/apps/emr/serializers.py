@@ -3,8 +3,10 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import VITAL_LIMITS, ClinicalNote, Encounter, NoteAddendum, Prescription, PrescriptionItem, Vitals
-
+from .models import (
+    VITAL_LIMITS, ClinicalNote, Diagnosis, DiagnosisCode, Encounter, NoteAddendum, Prescription, PrescriptionItem,
+    Vitals,
+)
 
 class EncounterSerializer(serializers.ModelSerializer):
     """The visit folder's header. Clinical content (vitals, notes, orders) comes in later steps."""
@@ -188,5 +190,37 @@ class PrescriptionInputSerializer(serializers.Serializer):
 
 class PrescriptionCancelInputSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=200)    
+    
+
+class DiagnosisCodeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DiagnosisCode
+        fields = ["id", "system", "code", "title", "source"]
+        read_only_fields = fields
+
+
+class DiagnosisCodeQuerySerializer(serializers.Serializer):
+    q = serializers.CharField(min_length=2, max_length=50)
+    system = serializers.ChoiceField(choices=DiagnosisCode.System.choices, default=DiagnosisCode.System.ICD10)
+
+
+class DiagnosisSerializer(serializers.ModelSerializer):
+    author_name = serializers.CharField(source="author.staff.full_name", read_only=True)
+
+    class Meta:
+        model = Diagnosis
+        fields = ["id", "encounter_id", "code_id", "code_system", "code_value", "code_title", "text", "is_primary",
+                  "status", "author_id", "author_name", "created_at", "removed_at", "removed_reason"]
+        read_only_fields = fields
+
+
+class DiagnosisInputSerializer(serializers.Serializer):
+    code_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    text = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+    is_primary = serializers.BooleanField(default=False)
+
+
+class DiagnosisRemoveInputSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=200)
     
     
