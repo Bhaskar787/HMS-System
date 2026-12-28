@@ -3,7 +3,9 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import VITAL_LIMITS, ClinicalNote, Encounter, NoteAddendum, Vitals
+from .models import VITAL_LIMITS, ClinicalNote, Encounter, NoteAddendum, Prescription, PrescriptionItem, Vitals
+
+
 class EncounterSerializer(serializers.ModelSerializer):
     """The visit folder's header. Clinical content (vitals, notes, orders) comes in later steps."""
 
@@ -143,4 +145,48 @@ class NoteSignInputSerializer(serializers.Serializer):
 
 class NoteAddendumInputSerializer(serializers.Serializer):
     text = serializers.CharField(max_length=5000)
+    
+class PrescriptionItemSerializer(serializers.ModelSerializer):
+    frequency_label = serializers.CharField(source="get_frequency_display", read_only=True)
+
+    class Meta:
+        model = PrescriptionItem
+        fields = ["line_no", "drug_name", "strength", "form", "dose", "route", "frequency", "frequency_label",
+                  "duration_days", "quantity", "instructions", "controlled"]
+        read_only_fields = fields
+
+
+class PrescriptionSerializer(serializers.ModelSerializer):
+    prescriber_name = serializers.CharField(source="prescriber.staff.full_name", read_only=True)
+    items = PrescriptionItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Prescription
+        fields = ["id", "encounter_id", "status", "issued_at", "prescriber_id", "prescriber_name",
+                  "prescriber_council", "prescriber_registration_no", "advice", "items",
+                  "cancelled_at", "cancel_reason"]
+        read_only_fields = fields
+
+
+class PrescriptionItemInputSerializer(serializers.Serializer):
+    drug_name = serializers.CharField(max_length=200)
+    strength = serializers.CharField(max_length=50, required=False, allow_blank=True, default="")
+    form = serializers.ChoiceField(choices=PrescriptionItem.Form.choices)
+    dose = serializers.CharField(max_length=50)
+    route = serializers.ChoiceField(choices=PrescriptionItem.Route.choices, default=PrescriptionItem.Route.ORAL)
+    frequency = serializers.ChoiceField(choices=PrescriptionItem.Frequency.choices)
+    duration_days = serializers.IntegerField(min_value=1, max_value=365)
+    quantity = serializers.IntegerField(min_value=1, max_value=10000)
+    instructions = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    controlled = serializers.BooleanField(default=False)
+
+
+class PrescriptionInputSerializer(serializers.Serializer):
+    items = PrescriptionItemInputSerializer(many=True, allow_empty=False, max_length=20)
+    advice = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+
+
+class PrescriptionCancelInputSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=200)    
+    
     

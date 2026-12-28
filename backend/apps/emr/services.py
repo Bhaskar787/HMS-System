@@ -21,12 +21,14 @@ from django.utils import timezone
 from apps.core.models import Facility
 from apps.core.modules import is_module_enabled
 from apps.core.services import next_number
+from apps.identity.models import PractitionerProfile
 
 from .bsdate import bs_year
-from .models import VITAL_FIELDS, VITAL_LIMITS, ClinicalNote, Encounter, NoteAddendum, Vitals
+from .models import (
+    VITAL_FIELDS, VITAL_LIMITS, ClinicalNote, Encounter, NoteAddendum, Prescription, PrescriptionItem, Vitals,
+)
+
 MODULE = "emr"
-
-
 class EncounterError(Exception):
     """An encounter rule said no."""
 
@@ -296,3 +298,77 @@ def add_addendum(encounter_id, *, practitioner_id, text, user=None):
     if not text:
         raise EncounterError("Write the addendum text.")
     return NoteAddendum.objects.create(note=note, author_id=practitioner_id, text=text, created_by=user)   
+
+
+
+# ---------------------------------------------------------------- prescriptions
+
+MAX_PRESCRIPTION_LINES = 20
+ITEM_FIELDS = ("drug_name", "strength", "form", "dose", "route", "frequency", "duration_days", "quantity",
+               "instructions", "controlled")
+
+
+@transaction.atomic
+def issue_prescription(encounter_id, *, practitioner_id, items, advice="", user=None, now=None):
+    """Issue a prescription with all its lines in one step. It is never edited afterwards."""
+    encounter = _active_encounter(encounter_id)
+    if practitioner_id != encounter.practitioner_id:
+        raise EncounterError("Only the visit's doctor can prescribe for this visit.")
+    if not items:
+        raise EncounterError("Add at least one medicine.")
+    if len(items) > MAX_PRESCRIPTION_LINES:
+        raise EncounterError(f"A prescription holds at most {MAX_PRESCRIPTION_LINES} medicines.")
+
+    seen = set()
+    for item in items:
+        key = (item["drug_name"].strip().casefold(), (item.get("strength") or "").strip().casefold())
+        if key in seen:
+            raise EncounterError(f"{item['drug_name']} {item.get('strength', '')} is listed twice.".replace("  ", " "))
+        seen.add(key)
+
+    now = now or timezone.now()
+    doctor = PractitionerProfile.objects.get(pk=practitioner_id)
+    if any(item.get("controlled") for item in items):
+        if not doctor.registration_no.strip():
+            raise EncounterError("A controlled drug needs the doctor's council registration number on file.")
+        if doctor.valid_until and doctor.valid_until < timezone.localtime(now).date():
+            raise EncounterError("The doctor's council registration has expired; controlled drugs cannot be prescribed.")
+
+    prescription = Prescription.objects.create(
+        encounter=encounter, prescriber=doctor, prescriber_council=doctor.council,
+        prescriber_registration_no=doctor.registration_no, issued_at=now, advice=advice.strip()[:500],
+        created_by=user,
+    )
+    PrescriptionItem.objects.bulk_create([
+        PrescriptionItem(
+            prescription=prescription, line_no=number,
+            **{name: (item[name].strip() if isinstance(item.get(name), str) else item[name])
+               for name in ITEM_FIELDS if name in item},
+        )
+        for number, item in enumerate(items, start=1)
+    ])
+    return prescription
+
+
+@transaction.atomic
+def cancel_prescription(prescription_id, *, encounter_id, practitioner_id, reason, user=None, now=None):
+    """Cancel an issued prescription (wrong medicine, wrong dose). Only its prescriber may.
+    The record stays, marked cancelled.
+    Once pharmacy exists, a prescription already dispensed will not be cancellable."""
+    prescription = (
+        Prescription.objects.select_for_update().filter(pk=prescription_id, encounter_id=encounter_id).first()
+    )
+    if prescription is None:
+        raise EncounterError("Prescription not found.")
+    if prescription.status == Prescription.Status.CANCELLED:
+        raise EncounterError("This prescription is already cancelled.")
+    if prescription.prescriber_id != practitioner_id:
+        raise EncounterError("Only the doctor who issued this prescription can cancel it.")
+    reason = (reason or "").strip()
+    if not reason:
+        raise EncounterError("Give a reason for cancelling.")
+    prescription.status = Prescription.Status.CANCELLED
+    prescription.cancelled_at = now or timezone.now()
+    prescription.cancel_reason = reason[:200]
+    prescription.save(update_fields=["status", "cancelled_at", "cancel_reason"])
+    return prescription

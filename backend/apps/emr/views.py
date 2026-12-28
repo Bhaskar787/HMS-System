@@ -18,8 +18,8 @@ from apps.identity.selectors import practitioner_for_user
 from . import selectors, services
 from .serializers import (
     ClinicalNoteSerializer, EncounterListQuerySerializer, EncounterSerializer, NoteAddendumInputSerializer,
-    NoteAddendumSerializer, NoteDraftInputSerializer, NoteSignInputSerializer, VitalsInputSerializer,
-    VitalsSerializer,
+    NoteAddendumSerializer, NoteDraftInputSerializer, NoteSignInputSerializer, PrescriptionCancelInputSerializer,
+    PrescriptionInputSerializer, PrescriptionSerializer, VitalsInputSerializer, VitalsSerializer,
 )
 
 # Doctors have emr.write; nurses, front office and others emr.read (rbac_catalog).
@@ -41,8 +41,7 @@ class CanRecordVitals(BasePermission):
 
 CAN_RECORD_VITALS = [require_module("emr"), CanRecordVitals]
 CAN_WRITE_NOTES = [require_module("emr"), require_permission("emr.write")]          # doctors
-NOTE_ACTIONS = {"note", "sign_note", "add_addendum"}
-
+DOCTOR_WRITE_ACTIONS = {"note", "sign_note", "add_addendum", "prescriptions", "cancel_prescription"}
 
 class EncounterViewSet(viewsets.ViewSet):
     permission_classes = CAN_READ
@@ -50,7 +49,7 @@ class EncounterViewSet(viewsets.ViewSet):
     def get_permissions(self):
         if self.action == "vitals" and self.request.method == "POST":
             return [permission() for permission in CAN_RECORD_VITALS]
-        if self.action in NOTE_ACTIONS and self.request.method != "GET":
+        if self.action in DOCTOR_WRITE_ACTIONS and self.request.method != "GET":
             return [permission() for permission in CAN_WRITE_NOTES]
         return super().get_permissions()
 
@@ -234,3 +233,69 @@ class EncounterViewSet(viewsets.ViewSet):
             return Response({"detail": str(problem)}, status=status.HTTP_409_CONFLICT)
         self._audit(request, facility, "addendum_added", encounter, addendum_id=addendum.pk)
         return Response(NoteAddendumSerializer(addendum).data, status=status.HTTP_201_CREATED)
+    
+    
+    @extend_schema(methods=["GET"], responses=PrescriptionSerializer(many=True))
+    @extend_schema(methods=["POST"], request=PrescriptionInputSerializer, responses={201: PrescriptionSerializer})
+    @action(detail=True, methods=["get", "post"], url_path="prescriptions")
+    def prescriptions(self, request, pk=None):
+        """GET: the visit's prescriptions, newest first. POST: issue a prescription with all
+        its medicines at once (the visit's doctor, while the visit is open)."""
+        facility, encounter, error = self._encounter(request, pk)
+        if error:
+            return error
+        if request.method == "GET":
+            rows = list(selectors.prescriptions_for_encounter(encounter.pk))
+            record_security_event(
+                request=request, actor=request.user, facility=facility, action="emr.prescription.viewed",
+                result="success", resource_type="encounter", resource_id=encounter.pk,
+            )
+            return Response(PrescriptionSerializer(rows, many=True).data)
+
+        practitioner, error = self._doctor(request, facility)
+        if error:
+            return error
+        data = PrescriptionInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            prescription = services.issue_prescription(
+                encounter.pk, practitioner_id=practitioner.pk, items=data.validated_data["items"],
+                advice=data.validated_data["advice"], user=request.user,
+            )
+        except services.EncounterError as problem:
+            return Response({"detail": str(problem)}, status=status.HTTP_409_CONFLICT)
+        record_security_event(
+            request=request, actor=request.user, facility=facility, action="emr.prescription.issued",
+            result="success", resource_type="prescription", resource_id=prescription.pk,
+            metadata={"encounter_id": encounter.pk, "lines": len(data.validated_data["items"]),
+                      "controlled": any(item["controlled"] for item in data.validated_data["items"])},
+        )
+        prescription = selectors.prescriptions_for_encounter(encounter.pk).get(pk=prescription.pk)
+        return Response(PrescriptionSerializer(prescription).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(request=PrescriptionCancelInputSerializer, responses=PrescriptionSerializer)
+    @action(detail=True, methods=["post"], url_path=r"prescriptions/(?P<prescription_id>[0-9]+)/cancel")
+    def cancel_prescription(self, request, pk=None, prescription_id=None):
+        """Cancel an issued prescription with a reason (only the doctor who issued it)."""
+        facility, encounter, error = self._encounter(request, pk)
+        if error:
+            return error
+        practitioner, error = self._doctor(request, facility)
+        if error:
+            return error
+        data = PrescriptionCancelInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            prescription = services.cancel_prescription(
+                int(prescription_id), encounter_id=encounter.pk, practitioner_id=practitioner.pk,
+                reason=data.validated_data["reason"], user=request.user,
+            )
+        except services.EncounterError as problem:
+            return Response({"detail": str(problem)}, status=status.HTTP_409_CONFLICT)
+        record_security_event(
+            request=request, actor=request.user, facility=facility, action="emr.prescription.cancelled",
+            result="success", resource_type="prescription", resource_id=prescription.pk,
+            metadata={"encounter_id": encounter.pk},
+        )
+        prescription = selectors.prescriptions_for_encounter(encounter.pk).get(pk=prescription.pk)
+        return Response(PrescriptionSerializer(prescription).data)

@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from apps.core.admin_security import FacilityScopedReadOnlyAdmin
 
-from .models import ClinicalNote, Encounter, NoteAddendum, Vitals
+from .models import ClinicalNote, Encounter, NoteAddendum, Prescription, Vitals
 
 @admin.register(Encounter)
 class EncounterAdmin(FacilityScopedReadOnlyAdmin):
@@ -41,5 +41,18 @@ class NoteAddendumAdmin(FacilityScopedReadOnlyAdmin):
     facility_lookup = "note__encounter__facility"
     list_display = ("note", "author", "created_at")
     search_fields = ("note__encounter__number",)    
+    
+@admin.register(Prescription)
+class PrescriptionAdmin(FacilityScopedReadOnlyAdmin):
+    """Read-only: prescriptions are issued and cancelled through apps.emr.services."""
+
+    required_hms_permission = "emr.read"
+    facility_lookup = "encounter__facility"
+    list_display = ("pk", "encounter", "prescriber", "status", "issued_at")
+    list_filter = ("status",)
+    search_fields = ("encounter__number",)    
+    
+    
+    
     
     

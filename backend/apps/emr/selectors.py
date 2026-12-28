@@ -3,7 +3,7 @@ never the EMR tables)."""
 
 from apps.patients.selectors import visible_patient_queryset
 
-from .models import ClinicalNote, Encounter, Vitals
+from .models import ClinicalNote, Encounter, Prescription, Vitals
 
 def visible_encounters(facility):
     """Encounters of this facility whose patient the caller may see
@@ -60,6 +60,26 @@ def note_for_encounter(encounter_id):
 
 
 def note_status(encounter_id) -> str:
-    """"none", "draft" or "signed": lets the screen warn before Complete (plan decision 9)."""
+    """"none", "draft" or "signed": lets the screen warn before Complete."""
     status = ClinicalNote.objects.filter(encounter_id=encounter_id).values_list("status", flat=True).first()
     return status or "none"
+
+
+def prescriptions_for_encounter(encounter_id):
+    """Every prescription of the visit (cancelled ones included, marked), newest first."""
+    return (
+        Prescription.objects.filter(encounter_id=encounter_id)
+        .select_related("prescriber__staff")
+        .prefetch_related("items")
+    )
+
+
+def prescription_for_dispense(prescription_id):
+    """For pharmacy (ADR-001): an issued prescription with its lines and the patient,
+    or None if it does not exist or was cancelled."""
+    return (
+        Prescription.objects.filter(pk=prescription_id, status=Prescription.Status.ISSUED)
+        .select_related("encounter__patient", "prescriber__staff")
+        .prefetch_related("items")
+        .first()
+    )

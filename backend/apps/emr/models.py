@@ -239,3 +239,98 @@ class NoteAddendum(AuditedModel):
 
     def __str__(self):
         return f"Addendum {self.pk} to note {self.note_id}"  
+    
+    
+
+
+class Prescription(AuditedModel):
+    """An e-prescription issued by the visit's doctor."""
+
+    class Status(models.TextChoices):
+        ISSUED = "issued", "Issued"
+        CANCELLED = "cancelled", "Cancelled"
+
+    encounter = models.ForeignKey(Encounter, on_delete=models.PROTECT, related_name="prescriptions")
+    prescriber = models.ForeignKey("identity.PractitionerProfile", on_delete=models.PROTECT, related_name="+")
+    prescriber_council = models.CharField(max_length=5)
+    prescriber_registration_no = models.CharField(max_length=50)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ISSUED)
+    issued_at = models.DateTimeField()
+    advice = models.CharField(max_length=500, blank=True, help_text="General advice, e.g. 'Plenty of fluids'.")
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancel_reason = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["-issued_at", "-pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status="issued", cancelled_at__isnull=True)
+                | Q(status="cancelled", cancelled_at__isnull=False),
+                name="emr_rx_cancelled_has_time",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Prescription {self.pk} for {self.encounter_id} ({self.status})"
+
+
+class PrescriptionItem(models.Model):
+    """One medicine line. Drug name is free text until the pharmacy drug list exists
+    (OPD/EMR plan); it will then point at the drug master."""
+
+    class Form(models.TextChoices):
+        TABLET = "tablet", "Tablet"
+        CAPSULE = "capsule", "Capsule"
+        SYRUP = "syrup", "Syrup / suspension"
+        INJECTION = "injection", "Injection"
+        DROPS = "drops", "Drops"
+        OINTMENT = "ointment", "Ointment / cream"
+        INHALER = "inhaler", "Inhaler"
+        OTHER = "other", "Other"
+
+    class Route(models.TextChoices):
+        ORAL = "oral", "By mouth"
+        IV = "iv", "Intravenous"
+        IM = "im", "Intramuscular"
+        SC = "sc", "Subcutaneous"
+        TOPICAL = "topical", "On the skin"
+        INHALED = "inhaled", "Inhaled"
+        EYE = "eye", "Eye"
+        EAR = "ear", "Ear"
+        NASAL = "nasal", "Nose"
+        RECTAL = "rectal", "Rectal"
+        OTHER = "other", "Other"
+
+    class Frequency(models.TextChoices):
+        OD = "OD", "Once a day"
+        BD = "BD", "Twice a day"
+        TDS = "TDS", "Three times a day"
+        QID = "QID", "Four times a day"
+        HS = "HS", "At bedtime"
+        SOS = "SOS", "When needed"
+        STAT = "STAT", "Once, now"
+
+    prescription = models.ForeignKey(Prescription, on_delete=models.PROTECT, related_name="items")
+    line_no = models.PositiveSmallIntegerField()
+    drug_name = models.CharField(max_length=200)
+    strength = models.CharField(max_length=50, blank=True, help_text="e.g. 500 mg, 125 mg/5 ml")
+    form = models.CharField(max_length=10, choices=Form.choices)
+    dose = models.CharField(max_length=50, help_text="e.g. 1 tablet, 5 ml")
+    route = models.CharField(max_length=10, choices=Route.choices, default=Route.ORAL)
+    frequency = models.CharField(max_length=5, choices=Frequency.choices)
+    duration_days = models.PositiveSmallIntegerField()
+    quantity = models.PositiveIntegerField(help_text="Total to dispense, in tablets, ml, vials...")
+    instructions = models.CharField(max_length=200, blank=True, help_text="e.g. after food")
+    controlled = models.BooleanField(default=False, help_text="Narcotic or psychotropic (DDA controlled list).")
+
+    class Meta:
+        ordering = ["prescription_id", "line_no"]
+        constraints = [
+            models.UniqueConstraint(fields=["prescription", "line_no"], name="emr_rx_line_unique"),
+            models.CheckConstraint(condition=Q(duration_days__gte=1, duration_days__lte=365), name="emr_rx_days_range"),
+            models.CheckConstraint(condition=Q(quantity__gte=1, quantity__lte=10000), name="emr_rx_quantity_range"),
+            models.CheckConstraint(condition=~Q(drug_name=""), name="emr_rx_drug_named"),
+        ]
+
+    def __str__(self):
+        return f"{self.drug_name} {self.strength} {self.dose} {self.frequency} x {self.duration_days}d"
