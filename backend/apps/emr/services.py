@@ -1,0 +1,155 @@
+"""Encounter rules. Views only translate HTTP; every rule lives here.
+
+Life of an OPD encounter (OPD/EMR plan):
+
+    open  --doctor starts-->  in_consultation  --doctor completes-->  completed
+    open  --visit cancelled / no-show-->  cancelled
+
+The appointment and walk-in modules call these functions inside their own
+transactions, passing plain values from their own rows (a Visit). This module
+never reads their tables (ADR-001). When the "emr" module is switched off for a
+facility, nothing is opened and the functions return None.
+"""
+
+from dataclasses import dataclass
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.core.models import Facility
+from apps.core.modules import is_module_enabled
+from apps.core.services import next_number
+
+from .bsdate import bs_year
+from .models import Encounter
+
+MODULE = "emr"
+
+
+class EncounterError(Exception):
+    """An encounter rule said no."""
+
+
+@dataclass(frozen=True)
+class Visit:
+    """Who, where and which source row: everything needed to open an encounter."""
+
+    facility_id: int
+    department_id: int
+    patient_id: object            # Patient primary key (UUID)
+    practitioner_id: int
+    appointment_id: int | None = None
+    walk_in_ticket_id: int | None = None
+
+    def source(self):
+        return _source(self.appointment_id, self.walk_in_ticket_id)
+
+
+def _source(appointment_id=None, walk_in_ticket_id=None):
+    if (appointment_id is None) == (walk_in_ticket_id is None):
+        raise EncounterError("An encounter comes from exactly one appointment or one walk-in ticket.")
+    if appointment_id is not None:
+        return {"appointment_id": appointment_id}
+    return {"walk_in_ticket_id": walk_in_ticket_id}
+
+
+def _locked(**source):
+    return Encounter.objects.select_for_update().filter(**source).first()
+
+
+def encounter_number(bs_year_value: int, sequence: int) -> str:
+    """OP-2083-0001234 (report page 29)."""
+    return f"{Encounter.Type.OPD}-{bs_year_value}-{sequence:07d}"
+
+
+@transaction.atomic
+def open_encounter(visit: Visit, now=None):
+    """The patient has arrived: open the visit folder, or return the one already open
+    for this appointment or ticket (safe to call twice). Gap-free number per facility,
+    restarting each BS year."""
+    source = visit.source()
+    facility = Facility.objects.get(pk=visit.facility_id)
+    if not is_module_enabled(facility, MODULE):
+        return None
+    existing = _locked(**source)
+    if existing is not None:
+        return existing
+
+    now = now or timezone.now()
+    year = bs_year(now)
+    sequence = next_number(scope=facility.code, series_type=f"ENC-{Encounter.Type.OPD}-{year}")
+    return Encounter.objects.create(
+        facility=facility, department_id=visit.department_id, patient_id=visit.patient_id,
+        practitioner_id=visit.practitioner_id, encounter_type=Encounter.Type.OPD,
+        number=encounter_number(year, sequence), bs_year=year,
+        status=Encounter.Status.OPEN, opened_at=now, **source,
+    )
+
+
+@transaction.atomic
+def start_consultation(visit: Visit, now=None):
+    """The doctor has called the patient in: open -> in consultation.
+    Opens the encounter first if it is missing (for example, a patient who arrived
+    before EMR was switched on)."""
+    encounter = open_encounter(visit, now=now)
+    if encounter is None:
+        return None
+    encounter = _locked(pk=encounter.pk)
+    if encounter.status == Encounter.Status.IN_CONSULTATION:
+        return encounter
+    if encounter.status != Encounter.Status.OPEN:
+        raise EncounterError(f"Encounter {encounter.number} is '{encounter.status}' and cannot be started.")
+    encounter.status = Encounter.Status.IN_CONSULTATION
+    encounter.consultation_started_at = now or timezone.now()
+    encounter.save(update_fields=["status", "consultation_started_at"])
+    return encounter
+
+
+@transaction.atomic
+def complete(visit: Visit, now=None):
+    """The doctor has finished: the encounter is closed. Nothing more is added to it,
+    later only addenda to signed notes."""
+    encounter = open_encounter(visit, now=now)
+    if encounter is None:
+        return None
+    encounter = _locked(pk=encounter.pk)
+    if encounter.status == Encounter.Status.COMPLETED:
+        return encounter
+    if encounter.status not in Encounter.ACTIVE:
+        raise EncounterError(f"Encounter {encounter.number} is '{encounter.status}' and cannot be completed.")
+    now = now or timezone.now()
+    encounter.status = Encounter.Status.COMPLETED
+    encounter.consultation_started_at = encounter.consultation_started_at or now
+    encounter.closed_at = now
+    encounter.save(update_fields=["status", "consultation_started_at", "closed_at"])
+    return encounter
+
+
+@transaction.atomic
+def cancel(*, appointment_id=None, walk_in_ticket_id=None, reason="", now=None):
+    """The visit was cancelled or the patient never came in: cancel the encounter if it
+    is still only open. Records are cancelled, never deleted.
+    Returns the encounter, or None when there is none."""
+    encounter = _locked(**_source(appointment_id, walk_in_ticket_id))
+    if encounter is None or encounter.status == Encounter.Status.CANCELLED:
+        return encounter
+    if encounter.status != Encounter.Status.OPEN:
+        raise EncounterError(
+            f"Encounter {encounter.number} is '{encounter.status}': the doctor has seen the patient, "
+            "so it cannot be cancelled."
+        )
+    encounter.status = Encounter.Status.CANCELLED
+    encounter.cancelled_at = now or timezone.now()
+    encounter.cancel_reason = reason[:200]
+    encounter.save(update_fields=["status", "cancelled_at", "cancel_reason"])
+    return encounter
+
+
+@transaction.atomic
+def cancel_open_for_walk_in_tickets(ticket_ids, reason, now=None) -> int:
+    """Nightly no-show run: cancel the still-open encounters of these tickets.
+    Returns how many were cancelled."""
+    return Encounter.objects.filter(
+        walk_in_ticket_id__in=list(ticket_ids), status=Encounter.Status.OPEN
+    ).update(status=Encounter.Status.CANCELLED, cancelled_at=now or timezone.now(), cancel_reason=reason[:200],
+             updated_at=timezone.now())

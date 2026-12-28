@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "apps.scheduling",
     "apps.portal",
     "apps.queue",
+    "apps.emr",
 ]
 
 MIDDLEWARE = [

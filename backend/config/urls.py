@@ -93,4 +93,5 @@ urlpatterns = [
     path("api/v1/scheduling/", include("apps.scheduling.urls")),
     path("api/v1/portal/", include("apps.portal.urls")),
     path("api/v1/queue/", include("apps.queue.urls")),
+    path("api/v1/emr/", include("apps.emr.urls")),
 ]

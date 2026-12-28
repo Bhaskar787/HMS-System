@@ -204,8 +204,8 @@ class PatientModelTests(PatientBase):
             foreign_key_settings = cursor.fetchall()
 
         # Merge and department-access history each add two protected patient FKs,
-        # plus queue.WalkInTicket.patient (walk-in tokens).
-        self.assertEqual(len(foreign_key_settings), 19)
+        # plus queue.WalkInTicket.patient (walk-in tokens) and emr.Encounter.patient (visits).
+        self.assertEqual(len(foreign_key_settings), 20)
         self.assertTrue(all(is_deferrable and initially_deferred for is_deferrable, initially_deferred in foreign_key_settings))
 
     def test_primary_key_is_generated_uuid_and_has_rollback_crosswalk(self):
