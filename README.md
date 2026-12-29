@@ -338,7 +338,7 @@ python manage.py test apps.queue apps.scheduling.tests_sessions
 
 ## OPD and EMR (visit record)
 
-App: `backend/apps/emr/`. Screen: `frontend/src/features/emr/`. Each OPD visit is one **encounter**: a numbered folder that holds the visit's vitals, doctor's note, diagnoses and prescriptions (report section 4.3, pages 17 to 18; data model page 28). Plan and senior decisions: project doc `HMS_OPD_EMR_Phase1_Plan.md`.
+App: `backend/apps/emr/`. Screen: `frontend/src/features/emr/`. Each OPD visit is one **encounter**: a numbered folder that holds the visit's vitals, doctor's note, diagnoses and prescriptions.
 
 ### Logic
 
