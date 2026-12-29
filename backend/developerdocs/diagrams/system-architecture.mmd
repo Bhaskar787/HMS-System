@@ -5,10 +5,14 @@ flowchart LR
   API --> Patients[Patients]
   API --> Scheduling[Scheduling]
   API --> Portal[Portal]
+  API --> Queue[Queue]
+  API --> Laboratory[Laboratory catalogue, synthetic orders and collection]
   Core --> DB[(PostgreSQL)]
   Identity --> DB
   Patients --> DB
   Scheduling --> DB
   Portal --> DB
+  Queue --> DB
+  Laboratory --> DB
   Identity --> Mail[SMTP or local email outbox]
   Portal --> SMS[SMS provider interface]

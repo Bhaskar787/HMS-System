@@ -1,0 +1,20 @@
+flowchart LR
+    Catalogue["Draft catalogue and independent publication"] --> Order["Doctor places synthetic order"]
+    Order --> Collection["Nurse confirms identity and collects"]
+    Collection --> Receiving["Technologist receives specimen"]
+    Receiving --> Accepted["Accept specimen"]
+    Receiving --> Rejected["Reject and request recollection"]
+    Rejected --> Collection
+    Accepted --> Entry["Assigned technologist enters and submits"]
+    Entry --> Verify["Separate technologist verifies"]
+    Verify --> Return["Return for correction"]
+    Return --> Entry
+    Verify --> Authorize["Pathologist authorizes"]
+    Authorize --> Critical["Resolve applicable critical communication and acknowledgment"]
+    Authorize --> Prepare["Prepare sealed version and generate private PDF"]
+    Prepare --> Issue["Issue exact eligible version"]
+    Critical --> Issue
+    Issue --> Disclose["Record separate portal clearance"]
+    Disclose --> Portal["Patient OTP and My Reports"]
+    Issue --> Changed["Invalidation, amendment or confirmed withdrawal"]
+    Changed --> Prepare

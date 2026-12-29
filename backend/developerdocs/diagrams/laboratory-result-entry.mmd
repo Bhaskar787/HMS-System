@@ -1,0 +1,15 @@
+flowchart TD
+  COL[Awaiting collection] --> RC[Awaiting receipt]
+  RC --> AS[Awaiting specimen acceptance]
+  AS -->|All required specimens accepted| RD[Ready for testing]
+  AS -->|Rejected| RE[Recollection required]
+  RE -->|Authorized recollection and replacement| RC
+  RD -->|Technologist claims or pathologist assigns| OWN[Assigned work]
+  OWN -->|Pin current accepted assignments| DR[Working result revision]
+  DR -->|Append complete edit generation| DR
+  DR -->|Complete and current| SUB[Sealed submission for independent verification]
+  RD -->|Specimen invalidated| RE
+  DR -->|Specimen invalidated| INV[Retained ineligible result history]
+  SUB -->|Specimen invalidated| INV
+  INV --> RE
+  RD -->|After accepted replacement| OWN

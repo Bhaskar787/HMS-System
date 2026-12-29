@@ -183,6 +183,7 @@ def me_access_payload(request):
     permissions = [p for p in permissions if p not in merge_codes or
         p in (explicit_scoped if p == "registration.review_duplicates" else explicit_wide)]
     from rest_framework.exceptions import PermissionDenied
+    permissions = [p for p in permissions if not p.startswith("laboratory.") or p in explicit_scoped]
     administration = None
     if facility:
         try:
@@ -215,7 +216,7 @@ def me_access_payload(request):
         "facility": facility.code if facility else None,
         "permissions": permissions,
         "facility_permissions": sorted(p for p in effective_permission_codes(request.user, facility=facility)
-            if p not in {"registration.grant_patient_access", "registration.revoke_patient_access"}
-            or p in explicit_wide) if facility and department_scope_is_valid(request) else [],
+            if p in explicit_wide or (not p.startswith("laboratory.") and
+                p not in {"registration.grant_patient_access", "registration.revoke_patient_access"})) if facility and department_scope_is_valid(request) else [],
         "modules": modules,
     }

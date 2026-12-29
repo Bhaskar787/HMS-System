@@ -1,4 +1,4 @@
-import { canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled } from "../features/auth/access";
+import { canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -89,12 +89,14 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   }
 
 
+  const labs = visibleLabSections(user);
   const groups: NavigationGroup[] = [
     { title: "Workspace", items: [
       { label: "Overview", to: routes.home, icon: "home", end: true },
       ...(user.is_superuser ? [{ label: "My access", to: routes.access, icon: "shield" as const }] : []),
     ] },
     ...(care.length ? [{ title: "Patient care", items: care }] : []),
+    ...(labs.length ? [{ title: "Laboratory", items: [{ label: "Lab overview", to: "/laboratory", icon: "settings" as const, end: true }] }] : []),
     ...(administration.length ? [{ title: "Administration", items: administration }] : []),
     ...(user.is_superuser ? [{ title: "System", items: [{ label: "Hospital facilities", to: routes.facilities, icon: "settings" as const }] }] : []),
   ];

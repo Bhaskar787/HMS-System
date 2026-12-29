@@ -44,6 +44,22 @@ class OperationalScopeTests(TestCase):
         self.client.credentials(HTTP_X_FACILITY_CODE="S02")
         self.assertEqual(self.client.get("/api/v1/queue/walk-in/discovery/").status_code, 403)
 
+    def test_me_laboratory_navigation_permissions_are_explicit_and_department_scoped(self):
+        user = self.actor("lab-navigation", "Hospital administrator", superuser=True)
+        self.assign(user, "Lab technologist", self.b)
+        self.client.force_authenticate(user)
+        self.client.credentials(HTTP_X_FACILITY_CODE="S01", HTTP_X_DEPARTMENT_CODE="A")
+        different = self.client.get("/api/v1/auth/me/")
+        self.assertEqual(different.status_code, 200)
+        self.assertIn("laboratory.catalog_configure", different.data["facility_permissions"])
+        self.assertNotIn("laboratory.result_enter", different.data["permissions"])
+        self.assertNotIn("laboratory.report_issue", different.data["permissions"])
+        self.client.credentials(HTTP_X_FACILITY_CODE="S01", HTTP_X_DEPARTMENT_CODE="B")
+        assigned = self.client.get("/api/v1/auth/me/")
+        self.assertEqual(assigned.status_code, 200)
+        self.assertIn("laboratory.result_enter", assigned.data["permissions"])
+        self.assertNotIn("laboratory.result_enter", assigned.data["facility_permissions"])
+
     def test_scoped_permission_does_not_borrow_unrelated_wide_scope(self):
         user = self.actor("mixed", "Front office", self.b, home=self.a)
         self.assign(user, "Lab technologist")

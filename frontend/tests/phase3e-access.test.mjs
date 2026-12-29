@@ -25,7 +25,7 @@ async function loadWorkspaceAccess() {
   const access = await loadAccess();
   globalThis.__phase3eAccess = access;
   return compile(workspaceUrl, [
-    ['import { canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled } from "../features/auth/access";', "const { canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled } = globalThis.__phase3eAccess;"],
+    ['import { canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";', "const { canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } = globalThis.__phase3eAccess;"],
     ['import { routes } from "./routePaths";', `const routes = ${JSON.stringify({
       home: "/", patientAccess: "/patients/department-access", patientRegister: "/patients/register", patientDirectory: "/patients", patientSearch: "/patients/search", appointments: "/appointments",
       staff: "/administration/assignments", doctors: "/administration/doctors", myClinicalSetup: "/my-clinical-setup", myClinicSessions: "/my-clinic-sessions",
@@ -201,4 +201,17 @@ test("department-scoped grants do not expose facility access management", async 
     "registration.grant_patient_access"), true);
   assert.equal(hasFacilityPermission({ ...scoped, facility: "B32", facility_permissions: ["registration.grant_patient_access"] },
     "registration.grant_patient_access"), false);
+});
+
+test("laboratory navigation requires active facility staff, module and scoped grants", async () => {
+  const { visibleLabSections, labGrant } = await loadAccess();
+  const profile = {
+    facility: "A01", staff: { facility: "A01" }, modules: [{ code: "laboratory", is_enabled: true }],
+    permissions: ["laboratory.collect"], facility_permissions: [],
+  };
+  assert.deepEqual(visibleLabSections(profile).map(section => section.key), ["collection"]);
+  assert.equal(labGrant(profile, "collect", true), false);
+  assert.deepEqual(visibleLabSections({ ...profile, permissions: [], is_superuser: true }), []);
+  assert.deepEqual(visibleLabSections({ ...profile, staff: { facility: "Z01" } }), []);
+  assert.deepEqual(visibleLabSections({ ...profile, modules: [{ code: "laboratory", is_enabled: false }] }), []);
 });

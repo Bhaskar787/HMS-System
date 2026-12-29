@@ -18,6 +18,7 @@ from apps.scheduling.scope import patient_scope
 from apps.scheduling.serializers import SlotSerializer
 
 from .access import portal_capabilities, portal_facility, validate_portal_selection
+from .lab_reports import reports_available
 from .permissions import IsPatientAccount, PortalAppointmentsEnabled, account_for
 from .throttling import PortalCapabilityThrottle, PortalPatientThrottle, PortalPatientIPThrottle, PortalAvailabilityThrottle, PortalBookingThrottle, PortalCancelThrottle
 from .serializers import (
@@ -47,7 +48,7 @@ def _audit_appointment(request, account, action, result, appointment=None, previ
 @extend_schema(responses=inline_serializer(name="PortalCapabilities", fields={
     key: serializers.BooleanField() for key in (
         "portal_available", "registration_available", "appointments_available",
-        "online_confirmation_available", "booking_available",
+        "online_confirmation_available", "booking_available", "lab_reports_available",
     )
 }))
 @api_view(["GET"])
@@ -56,7 +57,7 @@ def _audit_appointment(request, account, action, result, appointment=None, previ
 @throttle_classes([PortalCapabilityThrottle])
 def capabilities(request):
     validate_portal_selection(request)
-    response = Response(portal_capabilities())
+    response = Response({**portal_capabilities(), "lab_reports_available": reports_available(request)})
     response["Cache-Control"] = "no-store"
     return response
 

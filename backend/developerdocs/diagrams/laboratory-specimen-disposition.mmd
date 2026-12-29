@@ -1,0 +1,12 @@
+flowchart LR
+    collected[Collected] -->|Receive at performing lab| received[Received]
+    received -->|Accept| accepted[Accepted]
+    received -->|Reject with reason| rejected[Rejected]
+    accepted -->|Invalidate with reason| invalidated[Invalidated]
+    rejected --> request[Recollection request]
+    invalidated --> request
+    request --> slot[Outstanding pinned requirement slot]
+    slot -->|Authorized collection| replacement[Replacement with new barcode]
+    accepted --> gate{All required current slots accepted?}
+    gate -->|Yes| ready[Ready for testing]
+    gate -->|No| pending[Awaiting specimens]

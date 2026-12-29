@@ -175,3 +175,29 @@ test("unsafe destinations and caller-provided authorization headers cannot leak 
   await staff.request("/api/v1/public/", { headers: { Authorization: "Bearer injected" } }, { public: true });
   assert.equal(calls, 1);
 });
+
+test("private report PDF responses reject invalid content and discard late bytes after logout", async () => {
+  const { patient } = await setup();
+  const path = "/api/v1/portal/lab-reports/00000000-0000-0000-0000-000000000001/pdf/";
+  const options = { responseType: "pdf" };
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer pa");
+    assert.equal(init.cache, "no-store");
+    return Response.json({});
+  };
+  await assert.rejects(patient.request(path, {}, options), /report file is unavailable/);
+
+  const bytes = deferred();
+  const reading = deferred();
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ "Content-Type": "application/pdf" }),
+    blob: () => { reading.resolve(); return bytes.promise; },
+  });
+  const stale = assert.rejects(patient.request(path, {}, options));
+  await reading.promise;
+  patient.clear();
+  bytes.resolve(new Blob(["%PDF-"], { type: "application/pdf" }));
+  await stale;
+});

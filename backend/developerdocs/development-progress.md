@@ -9,7 +9,16 @@
 | B3L | Staff invitation, email delivery, assisted password reset and automatic sign-in after setup |
 | B3M | Documentation consolidation and PDF regeneration |
 | C1 | In development by another team member on a separate branch |
-| C2A and later | Pending |
+| C4A1 | Laboratory architecture inspection and approval for catalogue foundation |
+| C4A2 | Versioned laboratory catalogue, scoped publication, readiness boundary and PostgreSQL verification |
+| C4A3A | Synthetic lab orders, accessions, scope and early cancellation |
+| C4A3B | Synthetic specimen collection, assignment and label identification |
+| C4A3C | Synthetic receiving, disposition, recollection and readiness |
+| C4A4A | Synthetic worklist, assignment, typed observations and sealed submission |
+| C4A4B | Independent synthetic verification, authorization and correction |
+| C4A4C | Synthetic critical assessment, communication, acknowledgment and exception handling |
+| C4A5A | Complete synthetic reports, sealed manifests and private PDF generation |
+| C4A5B | Synthetic issuance, clearance, amendment and withdrawal |
 
 ## Verification evidence
 
@@ -142,3 +151,69 @@ See [queue integration acceptance](phase-c1i5-integration-acceptance.md) for the
 ## C1I6 documentation freeze
 
 C1I5 recorded 805 backend, 307 queue/scheduling and 79 frontend tests passing. C1I6 consolidates documentation. Physical printing remains unverified. See [C1I6 queue handover](phase-c1i6-queue-handover.md).
+
+
+## C4A2 laboratory catalogue
+
+The laboratory app owns eight catalogue tables and a staff API for
+versioned definitions, with clinical operations unavailable. The phase
+includes disposable PostgreSQL migration rehearsals and synthetic catalogue
+tests. See the [C4A2 implementation and verification record](phase-c4a2-laboratory-catalogue.md).
+
+
+## C4A3A laboratory order and accession foundation
+
+The synthetic order workflow supports exact catalogue selections, flat panel
+expansion, facility accession allocation, scoped reads and early cancellation.
+Migration and verification evidence is in the
+[C4A3A completion record](phase-c4a3a-laboratory-orders.md). Specimen workflows
+remain the scope of a separate phase.
+
+## C4A3B synthetic specimens
+
+Collection, slot assignment, opaque identifiers and scoped label issuance are available in isolated synthetic development. See [C4A3B verification](phase-c4a3b-specimen-collection.md).
+
+
+## C4A3C specimen disposition
+
+Synthetic receipt, disposition, custody history, recollection and derived specimen readiness are implemented. Bench testing and result entry are separate C4A4 decisions. See [C4A3C](phase-c4a3c-specimen-disposition.md).
+
+## C4A4A laboratory bench entry
+
+Synthetic worklist, assignment and result submission are implemented. Clinical independent verification is a later checkpoint. See [C4A4A](phase-c4a4a-laboratory-result-entry.md) for verification and pending approvals.
+
+## C4A4B independent result review
+
+The synthetic review and correction workflow is implemented. Critical result communication is a later checkpoint. See [C4A4B](phase-c4a4b-laboratory-result-authorization.md) for verification and open approvals.
+
+## C4A4C critical result communication
+
+The synthetic critical assessment and acknowledgment workflow is implemented. Report release and clinical activation remain separate. See [C4A4C](phase-c4a4c-critical-result-communication.md) for verification and approvals.
+
+## C4A5A synthetic report foundation
+
+Complete reports and private internal PDF generation are implemented. See [C4A5A](phase-c4a5a-laboratory-report-foundation.md) for evidence and approvals.
+
+## C4A5B synthetic report lifecycle
+
+Synthetic issue, separate clearance, amendment and withdrawal are implemented. See [C4A5B](phase-c4a5b-report-lifecycle.md) for verification and remaining approvals.
+
+## C4A5C patient portal laboratory reports
+
+The existing Carepoint portal reads current, issued and explicitly cleared synthetic reports through scoped list, detail and PDF operations. The new opt-in defaults off. See [implementation, verification and browser evidence](phase-c4a5c-patient-portal-reports.md).
+
+## C4A5D laboratory staff frontend
+
+The integrated Carepoint workspace connects catalogue, orders, specimen workflows, results, critical communication and report lifecycle to the existing APIs. Verification and screenshots are recorded in [C4A5D acceptance](phase-c4a5d-laboratory-workspace-acceptance.md).
+
+## C4A6A analyzer foundation
+
+Dedicated device credentials, independent profile approval and a durable synthetic inbox are implemented. Device matching, parameter mapping, clinical import and protocol adapters remain outside this phase. See the [C4A6A checkpoint](phase-c4a6a-analyzer-foundation.md).
+
+## C4A6B analyzer import
+
+Exact profile mappings, the scoped Carepoint inbox, immutable review history and deliberate working-result import are implemented. See the [C4A6B checkpoint](phase-c4a6b-analyzer-result-import.md).
+
+## C4A6C synthetic analyzer simulator and acceptance
+
+The loopback-only `simulate_analyzer` command, completed Carepoint analyzer device/inbox workspace and consolidated developer docs/PDFs are documented. See [C4A6C acceptance](phase-c4a6c-analyzer-integration-acceptance.md) for executed checks and pending host verification.

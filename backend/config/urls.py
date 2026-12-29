@@ -94,4 +94,9 @@ urlpatterns = [
     path("api/v1/scheduling/", include("apps.scheduling.urls")),
     path("api/v1/portal/", include("apps.portal.urls")),
     path("api/v1/queue/", include("apps.queue.urls")),
+    path("api/v1/laboratory/catalogue/", include("apps.laboratory.urls")),
+    path("api/v1/laboratory/orders/", include("apps.laboratory.order_urls")),
+    path("api/v1/laboratory/", include("apps.laboratory.specimen_urls")),
+    path("api/v1/laboratory/", include("apps.laboratory.result_urls")),
+    path("api/v1/laboratory/", include("apps.laboratory.analyzer_urls")),
 ]

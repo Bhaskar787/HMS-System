@@ -232,3 +232,83 @@ Queue and board mutation routes emit the actions listed in [C1I4B](phase-c1i4b-t
 ## Queue integration reference
 
 The handover lists staff and public endpoints, request examples, errors and scope. See [C1I6 queue handover](phase-c1i6-queue-handover.md).
+
+
+## C4A2 laboratory catalogue
+
+The `/api/v1/laboratory/catalogue/` namespace provides bounded catalogue
+queries, readiness inspection, master-data configuration, draft revision,
+publication and retirement. Staff JWT and explicit catalogue grants are
+required. Use `X-Facility-Code` for facility context, and use
+`X-Department-Code` only to narrow published definition reads. Draft edits
+replace the nested snapshot in one command. Mutations of existing rows require
+`expected_revision`. A stale revision or conflicting lifecycle decision returns
+409. See the [catalogue contract](phase-c4a2-laboratory-catalogue.md) and
+[OpenAPI](reference/openapi.json) for typed requests and responses.
+
+
+## C4A3A laboratory order routes
+
+The synthetic-only `/api/v1/laboratory/orders/` routes provide submission,
+scoped list/detail, cancellation request and independent early cancellation.
+Use `X-Department-Code` and staff JWT for all requests and
+`Idempotency-Key` for POST commands. Submit explicit catalogue version UUIDs
+and use the current revision for cancellation. See the
+[order contract](phase-c4a3a-laboratory-orders.md) and [OpenAPI](reference/openapi.json).
+
+## C4A3B laboratory collection API
+
+The collection queue lists exact pinned requirement slots. Staff with scoped laboratory.collect can collect using an order revision and idempotency key, perform protected POST barcode lookup, and issue or reprint labels. See [C4A3B routes and request rules](phase-c4a3b-specimen-collection.md) and [OpenAPI](reference/openapi.json).
+
+
+## C4A3C specimen disposition
+
+Receiving uses scoped laboratory.specimen_disposition, an explicit performing department and private responses. Use an expected specimen revision and Idempotency-Key for disposition. Barcode lookup accepts scope=receiving in the body. See [C4A3C](phase-c4a3c-specimen-disposition.md).
+
+## C4A4A laboratory bench API
+
+Synthetic bench routes add a paginated worklist, item detail, scoped result history, claim, reassign, start, edit and submit. Work assignment and result entry use distinct expected revisions. Clients send numeric observations as plain decimal strings with the pinned unit when required. See the phase guide for filters, response shapes and conflict handling.
+
+[C4A4A result entry](phase-c4a4a-laboratory-result-entry.md)
+
+## C4A4B result verification and authorization
+
+The synthetic review worklist, exact result detail and decision history provide scoped response fields for future Carepoint review screens. Mutations use expected edit and review versions. Authorization uses an explicit state-bound confirmation. Verify, return and authorize also use idempotency keys.
+
+[C4A4B laboratory result authorization](phase-c4a4b-laboratory-result-authorization.md)
+
+## C4A4C critical notification API
+
+The laboratory worklist and recipient inbox provide scoped list, detail and history. Synthetic communication and acknowledgment use exact revisions, sequence checks and idempotency keys. A scoped assessment command covers sealed C4A4B imports.
+
+[C4A4C critical result communication](phase-c4a4c-critical-result-communication.md)
+
+## C4A5A internal laboratory report API
+
+Scoped list, readiness, version, generation and PDF routes support the future Carepoint report workspace. Preparation and retry require expected versions and idempotency keys. Download checks current eligibility and verifies bytes.
+
+[C4A5A report foundation](phase-c4a5a-laboratory-report-foundation.md)
+
+## C4A5B staff report lifecycle
+
+The staff API exposes state, safe blockers and protected paginated decision history. Issue, clearance, amendment and withdrawal use the exact version, expected lifecycle sequence and idempotency key. Withdrawal uses a separate confirmation preview.
+
+[C4A5B report lifecycle](phase-c4a5b-report-lifecycle.md)
+
+## Patient portal laboratory reports
+
+The patient JWT from portal OTP is required for GET `/api/v1/portal/lab-reports/`, `/api/v1/portal/lab-reports/{version_id}/` and `/api/v1/portal/lab-reports/{version_id}/pdf/`. C4A5C allows these operations only in controlled synthetic testing. The session supplies the patient and the configured portal supplies the facility.
+
+The list accepts `q` (report number or accession), `category`, inclusive `issued_from` and `issued_through` dates, and `page`. Pages contain up to ten reports and an authorized category facet. Detail returns the exact version's structured results. The PDF operation returns authenticated `application/pdf` bytes for preview and download. An unavailable or unknown version, including one with a failed artifact integrity check, uses the same 404 response. See the [phase contract](phase-c4a5c-patient-portal-reports.md).
+
+## Laboratory staff frontend integration
+
+The staff workspace uses the existing laboratory endpoints and standard paginated response. Staff operations use the authorization context returned by auth/me and the current facility and department headers. Server-advertised review, critical and publication actions govern sensitive controls. Reuse the original strict OpenAPI schemas for draft configuration and clinical commands.
+
+## Synthetic analyzer intake
+
+The staff device and profile endpoints are under `/api/v1/laboratory/instruments/`. The dedicated machine endpoint is `POST /api/v1/laboratory/device/inbox/`. It accepts the synthetic v1 JSON envelope and returns an opaque transport receipt. A stored quarantine is a durable transport outcome. Conflicting bytes for the same external identifier return 409. The [C4A6A contract](phase-c4a6a-analyzer-foundation.md) lists the request limits and response codes.
+
+## Scoped analyzer review and import
+
+Staff review uses /api/v1/laboratory/analyzers/inbox/. Validation records a separate immutable attempt. Import requires the latest attempt and exact working result revisions. See the [C4A6B API contracts](phase-c4a6b-analyzer-result-import.md).

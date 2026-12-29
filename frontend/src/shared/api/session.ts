@@ -63,7 +63,7 @@ function endpoint(path: string): string {
 
 type Tokens = { access: string; refresh: string };
 type Options = { accessKey: string; refreshKey: string; expiredEvent: string; contextHeaders?: () => HeadersInit; allowsPath?: (path: string) => boolean };
-type RequestOptions = { public?: boolean; retry?: boolean; facilityWide?: boolean };
+type RequestOptions = { public?: boolean; retry?: boolean; facilityWide?: boolean; responseType?: "pdf" };
 
 async function send(path: string, init: RequestInit): Promise<Response> {
   try {
@@ -169,6 +169,14 @@ export function createSessionClient(options: Options) {
       throw error;
     }
     if (!response.ok) throw await responseError(response);
+    if (config.responseType === "pdf") {
+      if (response.headers.get("Content-Type")?.split(";")[0].trim() !== "application/pdf") {
+        throw new ApiError("This report file is unavailable.", 502);
+      }
+      const document = await response.blob();
+      ensureCurrent();
+      return document as T;
+    }
     const result = response.status === 204 ? undefined : await response.json();
     ensureCurrent();
     return result as T;

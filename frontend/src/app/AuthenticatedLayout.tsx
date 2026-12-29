@@ -57,7 +57,7 @@ export default function AuthenticatedLayout() {
     [routes.changePassword]: "Password update required",
     [routes.facilities]: "Hospital facilities",
   };
-  const currentPage = pageNames[location.pathname] ?? (location.pathname.startsWith(`${routes.doctors}/`) || location.pathname.startsWith(`${routes.myClinicalSetup}/`) ? "Doctor setup" : location.pathname.startsWith("/patients/") ? "Patient profile" : location.pathname === routes.staffCreate ? "Add staff member" : location.pathname.startsWith(`${routes.staff}/`) ? "Staff profile" : "Workspace");
+  const currentPage = pageNames[location.pathname] ?? (location.pathname.startsWith("/laboratory") ? "Laboratory" : location.pathname.startsWith(`${routes.doctors}/`) || location.pathname.startsWith(`${routes.myClinicalSetup}/`) ? "Doctor setup" : location.pathname.startsWith("/patients/") ? "Patient profile" : location.pathname === routes.staffCreate ? "Add staff member" : location.pathname.startsWith(`${routes.staff}/`) ? "Staff profile" : "Workspace");
   const department = selectedDepartment;
   const displayStyle = {
     "--hms-text-scale": Number(textScale) / 100,

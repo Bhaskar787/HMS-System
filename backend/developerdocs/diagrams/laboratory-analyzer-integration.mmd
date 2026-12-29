@@ -1,0 +1,14 @@
+flowchart LR
+    A["Register device<br/>(analyzers.configure)"] --> B["Draft immutable profile<br/>& exact mappings"]
+    B --> C["Independent Pathologist<br/>approval & activation"]
+    C --> D["One-time credential<br/>rotation / issuance"]
+    D --> E["Synthetic simulator<br/>POST /device/inbox/"]
+    E --> F{"Transport<br/>validation"}
+    F -->|401 / 400 / 413 / 415| G["Rejected<br/>(no receipt)"]
+    F -->|202 / 200 / 409| H["Encrypted receipt<br/>& intake event"]
+    H --> I["Scoped review &<br/>validation attempt"]
+    I -->|Mismatch / stale /<br/>unknown barcode| J["Quarantined<br/>(metadata only)"]
+    I -->|Validated| K["Explicit whole-message<br/>import into working result"]
+    K --> L["Result submission &<br/>independent verification"]
+    L --> M["Pathologist authorization<br/>& report lifecycle"]
+    M --> N["Patient portal<br/>report access"]

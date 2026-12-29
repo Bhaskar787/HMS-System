@@ -141,3 +141,76 @@ authorized query and may require more work on large histories.
 ## Queue persistence
 
 Queue migrations 0001–0004 and scheduling 0011 are part of the current migration graph. Cross-table visit integrity also depends on service locks. See [C1I6 queue handover](phase-c1i6-queue-handover.md).
+
+
+## C4A2 laboratory catalogue
+
+Laboratory migrations 0001–0002 create eight UUID tables with protected foreign
+keys. PostgreSQL check and unique constraints cover canonical codes, version
+identity, positions, datatype shape and dates. The btree_gist-backed exclusion
+constraint prevents overlapping published effective periods for a test.
+Triggers protect published definitions and children, enforce key facility and
+parent relationships, and prevent semantic edits to referenced master rows.
+Services serialize same-facility writes on the laboratory module flag and
+check cross-row panel and reference rules. Dates use inclusive starts and
+exclusive ends, with a null end representing an open period.
+See the [C4A2 migration and model guide](phase-c4a2-laboratory-catalogue.md) and
+[model relationships](reference/model-relationships.md).
+
+
+## C4A3A order foundation
+
+Laboratory migrations 0003–0004 add `LabOrder`, `LabOrderedTest` and
+`LabCommandReceipt`. UUID keys and protected references retain order and
+catalogue history. A facility-code trigger protects the namespace used by
+`NumberSeries` for LIS accessions. Order, line and receipt guards enforce
+identity, relationship and transition integrity. See the
+[relationship diagram](diagrams/model-relationships.mmd) and
+[C4A3A migration guide](phase-c4a3a-laboratory-orders.md).
+
+## C4A3B specimen relationships
+
+Laboratory migrations 0005–0006 add LabSpecimen, LabSpecimenAssignment and LabSpecimenEvent. The active assignment key joins an ordered test and pinned requirement. The specimen barcode is globally unique. The guard migrations preserve specimen identity, event sequencing, order progress and receipt consistency. See [C4A3B schema](phase-c4a3b-specimen-collection.md) and [model relationships](reference/model-relationships.md).
+
+
+## C4A3C specimen disposition
+
+Laboratory migrations 0007 and 0008 add state and custody fields, a protected predecessor relationship and a partial unique index for a current requirement assignment. PostgreSQL validates specimen state events, active assignments and receipt consistency. See [C4A3C](phase-c4a3c-specimen-disposition.md).
+
+## C4A4A result revisions and provenance
+
+Laboratory migrations 0009 and 0010 extend LabOrderedTest with an assignee and work revision and create LabResultSet, LabObservation and LabObservationSample. Exact catalogue, specimen, assignment and actor references are protected. Partial uniqueness permits one current result per ordered test. PostgreSQL protects sealed results and append-only observations and ensures specimen invalidation and result eligibility agree at commit.
+
+[C4A4A result entry](phase-c4a4a-laboratory-result-entry.md)
+
+## C4A4B result review ledger
+
+Migrations 0011 and 0012 add protected review decisions, review versions and correction lineage. PostgreSQL enforces append-only decisions, exact sealed generations, current specimen integrity and actor separation. Existing result observations keep their identifiers and content.
+
+[C4A4B laboratory result authorization](phase-c4a4b-laboratory-result-authorization.md)
+
+## C4A4C critical assessment and event ledgers
+
+Migrations 0013 and 0014 add an immutable assessment linked to each sealed observation and an append-only critical event ledger. Protected links capture exact provenance and lifecycle causes. PostgreSQL guards events, validates sequence and prevents generic deletion.
+
+[C4A4C critical result communication](phase-c4a4c-critical-result-communication.md)
+
+## C4A5A sealed reports and private artifacts
+
+Migrations 0015 and 0016 add four laboratory report tables and PostgreSQL guards. NumberSeries allocates a stable non-resetting facility sequence. Manifest content, exact result decisions and historical artifacts are retained.
+
+[C4A5A report foundation](phase-c4a5a-laboratory-report-foundation.md)
+
+## C4A5B report publication ledger
+
+Migrations 0017 and 0018 add a protected append-only publication ledger and PostgreSQL state, sequence and critical eligibility guards. Existing sealed report and artifact rows are preserved.
+
+[C4A5B report lifecycle](phase-c4a5b-report-lifecycle.md)
+
+## Analyzer transport schema
+
+Laboratory migrations 0019 and 0020 add scoped instruments, immutable profile revisions and approvals, credentials, transport messages and intake events. Retain original evidence and link conflicts to the first receipt. PostgreSQL enforces uniqueness and protected history. Read access to ciphertext is confined to the private database tier. See [C4A6A retention and verification](phase-c4a6a-analyzer-foundation.md).
+
+## Analyzer mapping, validation and provenance
+
+Migrations 0021 through 0024 add mappings, review attempts, candidates, unique message imports and links from observations to the exact validated candidates. Existing receipts and clinical result history are preserved.

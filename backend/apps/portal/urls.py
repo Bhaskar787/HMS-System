@@ -1,8 +1,11 @@
 from django.urls import path
 
-from . import otp_views, views, lifecycle_views
+from . import lab_report_views, otp_views, views, lifecycle_views
 
 urlpatterns = [
+    path("lab-reports/", lab_report_views.PortalLabReportsView.as_view(), name="portal-lab-reports"),
+    path("lab-reports/<uuid:version_id>/", lab_report_views.PortalLabReportDetailView.as_view(), name="portal-lab-report"),
+    path("lab-reports/<uuid:version_id>/pdf/", lab_report_views.PortalLabReportPdfView.as_view(), name="portal-lab-report-pdf"),
     path("patients/<uuid:patient_id>/account-status/", lifecycle_views.account_status, name="portal-account-status"),
     path("accounts/<int:pk>/lifecycle/<str:action>/", lifecycle_views.account_lifecycle, name="portal-account-lifecycle"),
     path("patients/<uuid:patient_id>/consents/", lifecycle_views.consent_history, name="portal-consent-history"),

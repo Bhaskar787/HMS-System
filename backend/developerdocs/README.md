@@ -81,3 +81,23 @@ See [queue integration acceptance](phase-c1i5-integration-acceptance.md) for the
 ## Queue development freeze
 
 Start with the consolidated handover for architecture, permissions, endpoints and manual acceptance. See [C1I6 queue handover](phase-c1i6-queue-handover.md).
+
+
+## Laboratory
+
+- [C4A1 architecture design](phase-c4a1-lis-architecture-design.md)
+- [C4A2 catalogue implementation, API and verification](phase-c4a2-laboratory-catalogue.md)
+- [C4A3A synthetic orders, accessions and verification](phase-c4a3a-laboratory-orders.md)
+- [C4A3B synthetic specimen collection, labels and verification](phase-c4a3b-specimen-collection.md)
+- [C4A3C synthetic receiving, disposition and recollection](phase-c4a3c-specimen-disposition.md)
+- [C4A4A synthetic bench worklist and manual result entry](phase-c4a4a-laboratory-result-entry.md)
+- [C4A4B synthetic result verification, authorization and correction](phase-c4a4b-laboratory-result-authorization.md)
+- [C4A4C synthetic critical communication and acknowledgment](phase-c4a4c-critical-result-communication.md)
+- [C4A5A synthetic reports and private PDF generation](phase-c4a5a-laboratory-report-foundation.md)
+- [C4A5B synthetic report lifecycle](phase-c4a5b-report-lifecycle.md)
+- [C4A5C synthetic patient portal reports and browser evidence](phase-c4a5c-patient-portal-reports.md)
+
+- [C4A5D laboratory staff workspace and synthetic acceptance](phase-c4a5d-laboratory-workspace-acceptance.md)
+- [C4A6A synthetic analyzer foundation](phase-c4a6a-analyzer-foundation.md)
+- [C4A6B analyzer review and result import](phase-c4a6b-analyzer-result-import.md)
+- [C4A6C synthetic analyzer simulator, frontend completion and acceptance](phase-c4a6c-analyzer-integration-acceptance.md)

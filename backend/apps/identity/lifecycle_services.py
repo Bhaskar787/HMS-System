@@ -69,6 +69,7 @@ def _snapshot(state, items, blocking):
 
 
 def _facility_details(row, action):
+    from apps.laboratory.selectors import unresolved_orders
     from apps.queue.selectors import unresolved_ticket_states
     items = {
         "active_departments": _ids(Department.objects.filter(facility=row, is_active=True)),
@@ -79,17 +80,20 @@ def _facility_details(row, action):
             Q(valid_to__isnull=True) | Q(valid_to__gte=timezone.localdate()))),
         "appointments_and_holds": _ids(_appointments(slot__facility=row)),
         "unresolved_walk_in_tickets": unresolved_ticket_states(facility=row),
+        "unresolved_laboratory_orders": unresolved_orders(facility=row),
         "enabled_modules": _ids(FacilityModule.objects.filter(facility=row, is_enabled=True)),
         "portal_configuration": int(settings.PORTAL_FACILITY_CODE == row.code),
         "active_portal_accounts": _ids(PatientAccount.objects.filter(patient__registered_facility=row, is_active=True)),
     }
     blocked = ("active_departments", "active_staff", "role_assignments", "practitioners",
                "active_schedules", "appointments_and_holds", "unresolved_walk_in_tickets",
+               "unresolved_laboratory_orders",
                "portal_configuration", "active_portal_accounts")
     return _snapshot({"active": row.is_active}, items, blocked if action == "deactivate" else ())
 
 
 def _department_details(row, action):
+    from apps.laboratory.selectors import unresolved_orders
     from apps.queue.selectors import unresolved_ticket_states
     items = {
         "active_staff": _ids(StaffProfile.objects.filter(department=row, status=StaffProfile.Status.ACTIVE)),
@@ -99,6 +103,7 @@ def _department_details(row, action):
             Q(valid_to__isnull=True) | Q(valid_to__gte=timezone.localdate()))),
         "appointments_and_holds": _ids(_appointments(slot__department=row)),
         "unresolved_walk_in_tickets": unresolved_ticket_states(department=row),
+        "unresolved_laboratory_orders": unresolved_orders(department=row),
         "role_assignments": _ids(_assignments(department=row)),
     }
     return _snapshot({"active": row.is_active, "facility_active": row.facility.is_active},
@@ -106,6 +111,7 @@ def _department_details(row, action):
 
 
 def _staff_details(row, action):
+    from apps.laboratory.selectors import unresolved_orders
     from apps.queue.selectors import unresolved_ticket_states
     practitioner = PractitionerProfile.objects.filter(staff=row).first()
     items = {
@@ -114,6 +120,7 @@ def _staff_details(row, action):
             Q(valid_to__isnull=True) | Q(valid_to__gte=timezone.localdate()))) if practitioner else [],
         "appointments_and_holds": _ids(_appointments(practitioner=practitioner)) if practitioner else [],
         "unresolved_walk_in_tickets": unresolved_ticket_states(practitioner=practitioner) if practitioner else [],
+        "unresolved_laboratory_orders": unresolved_orders(practitioner=practitioner) if practitioner else [],
     }
     return _snapshot({
         "status": row.status, "active": row.user.is_active, "joined": str(row.joined_on),

@@ -19,8 +19,8 @@ from reportlab.platypus.tableofcontents import TableOfContents
 from reportlab.graphics.shapes import Drawing, Rect, String, Line
 
 DOCS = Path(__file__).resolve().parents[1]
-VERSION = "C1I6 | 1.0"
-DATE = "27 December 2026"
+VERSION = "C4A6C | 1.0"
+DATE = "29 December 2026"
 BLUE = colors.HexColor("#173b62")
 TEAL = colors.HexColor("#087e86")
 INK = colors.HexColor("#23374b")
@@ -51,7 +51,7 @@ toc_sub = style("tocSubH", fontSize=8, leading=12, leftIndent=24, textColor=MUTE
 
 
 def clean(s):
-    return (s.replace("–", "-").replace("—", "-").replace("→", " > ")
+    return (s.replace("–", "-").replace("—", "-").replace("→", " > ").replace("↔", " <-> ")
             .replace("’", "'").replace("“", '"').replace("”", '"')
             .replace("•", "*").replace("…", "...").replace("×", "x"))
 
@@ -118,10 +118,12 @@ def figure(kind):
         box(150, 163, 190, 36, ["React / TypeScript / Vite"], True)
         line(245,163,245,145)
         box(150,109,190,36,["Django REST API"],True)
-        line(245,109,245,94); line(48,94,442,94)
-        for x, label in [(4,"Core"),(102,"Identity"),(200,"Patients"),(298,"Scheduling"),(396,"Portal")]:
-            line(x+44,94,x+44,80); box(x,48,88,32,[label]); line(x+44,48,x+44,36)
-        line(48,36,440,36); line(245,36,245,26)
+        line(245,109,245,94); line(36,94,456,94)
+        labels = [["Core"], ["Identity"], ["Patients"], ["Scheduling"], ["Portal"], ["Queue"], ["Laboratory", "LIS"]]
+        for index, label in enumerate(labels):
+            x = 4 + 70 * index
+            line(x+32,94,x+32,80); box(x,48,64,32,label); line(x+32,48,x+32,36)
+        line(36,36,456,36); line(245,36,245,26)
         box(165,0,160,26,["PostgreSQL"])
     elif kind == "database":
         box(5,151,135,38,["User / StaffProfile"],True)
@@ -168,8 +170,14 @@ def table(rows):
     count = max(len(r) for r in rows)
     if count == 2:
         widths = [135,355]
+    elif rows[0] == ["Permission", "C4A5A default", "Authority"]:
+        widths = [155, 132, 203]
     elif count == 3:
         widths = [105,170,215]
+    elif rows[0] == ["Resource", "Authority", "Transition", "Dependencies"]:
+        widths = [74,135,104,177]
+    elif rows[0] == ["Role", "Read", "Configure", "Approve and retire"]:
+        widths = [120,130,115,125]
     elif count == 4:
         widths = [49,200,172,69]
     else:
@@ -262,8 +270,8 @@ if __name__ == "__main__":
         "api-reference.md", "workflows.md", "scheduling-security.md",
         "patient-portal-otp.md", "portal-authorization.md", "local-otp-development.md",
         "staff-onboarding-email.md", "frontend-integration.md", "testing.md",
-        "operations-b3g.md", "development-progress.md", "phase-b3n8-local-readiness.md", "phase-c1i3d-scope-alignment.md", "phase-c1i3e-queue-dashboard-alignment.md", "phase-c1i4a-public-queue-integration.md", "phase-c1i4b-transactional-audit.md", "phase-c1i5-integration-acceptance.md", "phase-c1i6-queue-handover.md", "known-limitations.md"])
+        "operations-b3g.md", "development-progress.md", "phase-b3n8-local-readiness.md", "phase-c1i3d-scope-alignment.md", "phase-c1i3e-queue-dashboard-alignment.md", "phase-c1i4a-public-queue-integration.md", "phase-c1i4b-transactional-audit.md", "phase-c1i5-integration-acceptance.md", "phase-c1i6-queue-handover.md", "phase-c4a2-laboratory-catalogue.md", "phase-c4a3a-laboratory-orders.md", "phase-c4a3b-specimen-collection.md", "phase-c4a3c-specimen-disposition.md", "phase-c4a4a-laboratory-result-entry.md", "phase-c4a4b-laboratory-result-authorization.md", "phase-c4a4c-critical-result-communication.md", "phase-c4a5a-laboratory-report-foundation.md", "phase-c4a5b-report-lifecycle.md", "phase-c4a5c-patient-portal-reports.md", "phase-c4a5d-laboratory-workspace-acceptance.md", "phase-c4a6a-analyzer-foundation.md", "phase-c4a6b-analyzer-result-import.md", "phase-c4a6c-analyzer-integration-acceptance.md", "known-limitations.md"])
     generate("HMS Backend Architecture and API", "HMS_Backend_Architecture_and_API.pdf", [
         "HMS_Backend_Architecture_and_API.md", "architecture.md", "database-guide.md",
         "security.md", "reference/default-role-permissions.md", "scheduling-security.md", "portal-authorization.md",
-        "api-reference.md", "reference/api-operations.md"])
+        "api-reference.md", "phase-c4a4a-laboratory-result-entry.md", "phase-c4a4b-laboratory-result-authorization.md", "phase-c4a4c-critical-result-communication.md", "phase-c4a5a-laboratory-report-foundation.md", "phase-c4a5b-report-lifecycle.md", "phase-c4a5c-patient-portal-reports.md", "phase-c4a5d-laboratory-workspace-acceptance.md", "phase-c4a6a-analyzer-foundation.md", "phase-c4a6b-analyzer-result-import.md", "phase-c4a6c-analyzer-integration-acceptance.md", "reference/api-operations.md"])

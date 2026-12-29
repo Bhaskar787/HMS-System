@@ -57,7 +57,10 @@ def role_is_delegatable(name):
         return False
     grants = set(RolePermission.objects.filter(group__name=name)
                  .values_list("permission__code", flat=True))
-    return not any(code.startswith("admin.") for code in grants) and grants <= permissions_for_role(name)
+    protected_grants = {"laboratory.catalog_configure", "laboratory.catalog_approve"}
+    return (not grants.intersection(protected_grants)
+            and not any(code.startswith("admin.") for code in grants)
+            and grants <= permissions_for_role(name))
 
 
 def require_delegation(request, scope, role, department):

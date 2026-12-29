@@ -83,3 +83,9 @@ these actions and retains department context for consent operations. Confirmatio
 are bound to the effective scope and current authorization is checked again.
 The new default registration write grant alone does not authorize recovery or
 consent management.
+
+## C4A5C synthetic laboratory reports
+
+My Reports is disabled by default. A controlled local test requires the synthetic report opt-in, a current patient OTP session, an active exclusive account, an active portal-link consent and both portal and laboratory modules at the configured facility. The report must match the authenticated account's exact synthetic provenance and an active performing laboratory. Staff and system administrators need their existing staff workflows. They cannot use patient report endpoints.
+
+The exact issued version and its private artifact must have a separate disclosure decision. Revocation and clinical eligibility checks govern subsequent requests. See [C4A5C authorization and verification](phase-c4a5c-patient-portal-reports.md).

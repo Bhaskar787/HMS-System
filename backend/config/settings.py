@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "apps.scheduling",
     "apps.portal",
     "apps.queue",
+    "apps.laboratory",
 ]
 
 MIDDLEWARE = [
@@ -127,6 +128,8 @@ REST_FRAMEWORK = {
         "portal_booking": env("PORTAL_BOOKING_RATE", default="10/min"),
         "portal_cancel": env("PORTAL_CANCEL_RATE", default="20/min"),
         "portal_auth": "20/min",       # patient register / link / login, per IP
+        "analyzer_intake_ip": "240/min",
+        "analyzer_intake_device": "120/min",
         "queue_board": "120/min",      # public waiting-hall board page, per IP
         "queue_ticket": "60/min",      # public ticket status page (QR on the slip), per IP
     },
@@ -171,6 +174,7 @@ CORS_ALLOW_HEADERS = (
 
 # Patient portal (apps.portal)
 PORTAL_FACILITY_CODE = env("PORTAL_FACILITY_CODE", default="")   # where online sign-ups are registered
+PORTAL_SYNTHETIC_LAB_REPORTS_ENABLED = env.bool("PORTAL_SYNTHETIC_LAB_REPORTS_ENABLED", default=False)
 PORTAL_PRIVACY_NOTICE_VERSION = "2026-12"                               # version of the notice patients accept
 
 # Payment for online bookings. "demo" = a Pay button that confirms without real money
@@ -230,3 +234,15 @@ EMAIL_USE_SSL = False
 
 # Walk-in tickets (apps.queue): fee paid at the counter until Billing exists.
 WALK_IN_FEE_NPR = env("WALK_IN_FEE_NPR", default="505.00")
+
+# Catalogue routing is explicitly approved by facility and department code.
+LABORATORY_PERFORMING_DEPARTMENTS = env.list("LABORATORY_PERFORMING_DEPARTMENTS", default=[])
+LABORATORY_OPERATIONALLY_APPROVED_FACILITIES = env.list("LABORATORY_OPERATIONALLY_APPROVED_FACILITIES", default=[])
+
+# Temporary standalone order policy. All independent isolation checks must also pass.
+LABORATORY_SYNTHETIC_ORDERING_ENABLED = env.bool("LABORATORY_SYNTHETIC_ORDERING_ENABLED", default=False)
+LABORATORY_ORDER_INTEGRATION_MODE = env("LABORATORY_ORDER_INTEGRATION_MODE", default="")
+
+# An explicitly provisioned private directory is required for synthetic report artifacts.
+ANALYZER_SYNTHETIC_INTAKE_ENABLED = env.bool("ANALYZER_SYNTHETIC_INTAKE_ENABLED", default=False)
+LABORATORY_REPORT_STORAGE_ROOT = env("LABORATORY_REPORT_STORAGE_ROOT", default="")

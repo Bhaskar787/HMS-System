@@ -2,12 +2,12 @@
 import { createBrowserRouter, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense, useState } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
-import AuthenticatedLayout from "./AuthenticatedLayout";
 import { AdminFeatureAccessRoute, AuthenticatedRoute, FacilityAuditRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
 import { routes } from "./routePaths";
-import { PasswordSetupPage } from "../features/auth/PasswordSetupPage";
 
+const AuthenticatedLayout = lazy(() => import("./AuthenticatedLayout"));
+const PasswordSetupPage = lazy(() => import("../features/auth/PasswordSetupPage").then(module => ({ default: module.PasswordSetupPage })));
 const LoginPage = lazy(() => import("../features/auth/LoginPage"));
 const AdministrationPage = lazy(() => import("../features/administration/pages/AdministrationPage"));
 const AuditWorkspacePage = lazy(() => import("../features/administration/pages/AuditWorkspacePage"));
@@ -30,6 +30,20 @@ const PortalGuard = lazy(() => import("../features/portal/PortalPages").then(m =
 const PortalHomePage = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalHomePage })));
 const PortalBookingPage = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalBookingPage })));
 const PortalAppointmentsPage = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalAppointmentsPage })));
+const PortalReportsPage = lazy(() => import("../features/portal/PortalReportsPage"));
+
+const LabWorkspace = lazy(() => import("../features/laboratory/Workspace"));
+const LabOverview = lazy(() => import("../features/laboratory/Overview"));
+const LabCatalogue = lazy(() => import("../features/laboratory/Catalogue"));
+const LabOrders = lazy(() => import("../features/laboratory/Orders"));
+const LabCollection = lazy(() => import("../features/laboratory/Collection"));
+const LabReceiving = lazy(() => import("../features/laboratory/Receiving"));
+const LabWorklist = lazy(() => import("../features/laboratory/Worklist"));
+const LabAnalyzerDevices = lazy(() => import("../features/laboratory/AnalyzerDevices"));
+const LabAnalyzerInbox = lazy(() => import("../features/laboratory/AnalyzerInbox"));
+const LabReview = lazy(() => import("../features/laboratory/Review"));
+const LabCritical = lazy(() => import("../features/laboratory/Critical"));
+const LabReports = lazy(() => import("../features/laboratory/Reports"));
 
 const DashboardPage = lazy(() => import("./DashboardPage"));
 
@@ -49,6 +63,8 @@ export const router = createBrowserRouter([
     { index: true, element: <PortalHomePage /> },
     { path: "book", element: <PortalBookingPage /> },
     { path: "appointments", element: <PortalAppointmentsPage /> },
+    { path: "reports", element: <PortalReportsPage /> },
+    { path: "reports/:versionId", element: <PortalReportsPage /> },
   ] },
   { path: routes.setupPassword, element: <PasswordSetupPage /> },
   { path: routes.legacySetupPassword, element: <PasswordSetupPage /> },
@@ -86,6 +102,19 @@ export const router = createBrowserRouter([
     ] },
     { element: <ModuleRoute module="appointments" />, children: [{ element: <PermissionRoute permission="appointments.read" />, children: [{ path: routes.appointments, element: <AppointmentManagementPage /> }, { element: <PermissionRoute permission="appointments.write" />, children: [{ path: routes.appointmentBook, element: <AppointmentManagementPage mode="book" /> }] }] }] },
     { element: <OwnClinicSessionsRoute />, children: [{ path: routes.myClinicSessions, element: <MyClinicSessionsPage /> }] },
+    { path: "/laboratory", element: <LabWorkspace />, children: [
+      { index: true, element: <LabOverview /> },
+      { path: "catalogue", element: <LabCatalogue /> },
+      { path: "orders", element: <LabOrders /> },
+      { path: "collection", element: <LabCollection /> },
+      { path: "receiving", element: <LabReceiving /> },
+      { path: "worklist", element: <LabWorklist /> },
+      { path: "review", element: <LabReview /> },
+      { path: "analyzer", element: <LabAnalyzerInbox /> },
+      { path: "devices", element: <LabAnalyzerDevices /> },
+      { path: "critical", element: <LabCritical /> },
+      { path: "reports", element: <LabReports /> },
+    ] },
     { element: <ModuleRoute module="queue" />, children: [
       { element: <QueuePermissionRoute permission="queue.read" />, children: [{ path: routes.walkIn, element: <WalkInDeskPage /> }] },
       { element: <QueuePermissionRoute permission="emr.write" />, children: [{ path: routes.myQueue, element: <DoctorQueuePage /> }] },

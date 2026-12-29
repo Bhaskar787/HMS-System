@@ -196,17 +196,17 @@ class PatientModelTests(PatientBase):
     def test_patient_foreign_keys_remain_initially_deferred(self):
         with connections["default"].cursor() as cursor:
             cursor.execute(
-                "SELECT c.condeferrable, c.condeferred "
+                "SELECT c.conrelid::regclass::text, c.condeferrable, c.condeferred "
                 "FROM pg_constraint c "
                 "WHERE c.contype = 'f' "
                 "AND c.confrelid = 'patients_patient'::regclass"
             )
             foreign_key_settings = cursor.fetchall()
 
-        # Merge and department-access history each add two protected patient FKs,
-        # plus queue.WalkInTicket.patient (walk-in tokens).
-        self.assertEqual(len(foreign_key_settings), 19)
-        self.assertTrue(all(is_deferrable and initially_deferred for is_deferrable, initially_deferred in foreign_key_settings))
+        # The laboratory order adds one protected patient FK to the existing 19.
+        self.assertEqual(len(foreign_key_settings), 20)
+        self.assertIn(("laboratory_laborder", True, True), foreign_key_settings)
+        self.assertTrue(all(deferrable and deferred for _, deferrable, deferred in foreign_key_settings))
 
     def test_primary_key_is_generated_uuid_and_has_rollback_crosswalk(self):
         patient = self.make()

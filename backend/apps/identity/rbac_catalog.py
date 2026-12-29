@@ -187,7 +187,25 @@ EXTRA_PERMISSION_PAIRS = {("registration", "grant_patient_access"), ("registrati
                           ("appointments", "manage_schedule_lifecycle"),
                           ("appointments", "manage_own_schedule_lifecycle")}
 
-ACTIONS = ("review_duplicates", "merge_patient", "reverse_patient_merge", "read_merge_history", "manage_account_status", "manage_consent", "read", "write", "approve", "manage_own_setup", "recover_account",
+CATALOGUE_ACTIONS = ("catalog_read", "catalog_configure", "catalog_approve")
+EXTRA_PERMISSION_PAIRS.update(("laboratory", action) for action in CATALOGUE_ACTIONS)
+
+ORDER_ACTIONS = ("order_place", "clinical_read", "order_cancel_request", "worklist_read", "order_disposition")
+EXTRA_PERMISSION_PAIRS.update(("laboratory", action) for action in ORDER_ACTIONS)
+
+SPECIMEN_ACTIONS = ("collect", "specimen_disposition")
+EXTRA_PERMISSION_PAIRS.update(("laboratory", action) for action in SPECIMEN_ACTIONS)
+
+BENCH_ACTIONS = ("result_enter", "worklist_assign", "result_verify", "result_authorize", "critical_notify", "critical_ack", "report_prepare", "report_internal_read")
+EXTRA_PERMISSION_PAIRS.update(("laboratory", action) for action in BENCH_ACTIONS)
+
+REPORT_LIFECYCLE_ACTIONS = ("report_issue", "report_disclose", "report_amend", "report_history")
+EXTRA_PERMISSION_PAIRS.update(("laboratory", action) for action in REPORT_LIFECYCLE_ACTIONS)
+
+ANALYZER_ACTIONS = ("configure", "approve_profile", "review")
+EXTRA_PERMISSION_PAIRS.update(("analyzers", action) for action in ANALYZER_ACTIONS)
+
+ACTIONS = ANALYZER_ACTIONS + CATALOGUE_ACTIONS + ORDER_ACTIONS + SPECIMEN_ACTIONS + BENCH_ACTIONS + REPORT_LIFECYCLE_ACTIONS + ("review_duplicates", "merge_patient", "reverse_patient_merge", "read_merge_history", "manage_account_status", "manage_consent", "read", "write", "approve", "manage_own_setup", "recover_account",
            "manage_schedule_lifecycle", "manage_own_schedule_lifecycle")
 ACTION_RANK = {"read": 1, "write": 2, "approve": 3}
 
@@ -207,6 +225,23 @@ def permission_code(module: str, action: str) -> str:
 
 def permissions_for_role(role: str) -> set[str]:
     granted = set(EXTRA_ROLE_PERMISSIONS.get(role, set()))
+    if role in {"Hospital administrator", "Doctor", "Nurse", "Lab technologist", "Pathologist"}:
+        granted.add("laboratory.catalog_read")
+    if role == "Hospital administrator":
+        granted.update({"laboratory.catalog_configure", "analyzers.configure"})
+    if role == "Pathologist":
+        granted.update({"analyzers.approve_profile", "analyzers.review"})
+        granted.update({"laboratory.catalog_approve", "laboratory.worklist_assign", "laboratory.result_authorize", "laboratory.critical_notify", "laboratory.report_prepare", "laboratory.report_internal_read"})
+        granted.update(f"laboratory.{action}" for action in REPORT_LIFECYCLE_ACTIONS)
+    if role == "Nurse":
+        granted.add("laboratory.collect")
+    if role == "Doctor":
+        granted.update({"laboratory.order_place", "laboratory.clinical_read", "laboratory.order_cancel_request", "laboratory.critical_ack"})
+    if role == "Lab technologist":
+        granted.add("analyzers.review")
+        granted.update({"laboratory.result_enter", "laboratory.result_verify", "laboratory.critical_notify"})
+    if role in {"Lab technologist", "Pathologist"}:
+        granted.update({"laboratory.worklist_read", "laboratory.order_disposition", "laboratory.specimen_disposition"})
     for module, action in ROLE_MATRIX.get(role, {}).items():
         for implied in implied_actions(action):
             granted.add(permission_code(module, implied))
