@@ -8,6 +8,13 @@ from .models import (
     Vitals,
 )
 
+def person_name(user) -> str:
+    """The staff member's full name (e.g. "Dr Sunita Sharma"), else the login name."""
+    if user is None:
+        return ""
+    staff = getattr(user, "staff_profile", None)
+    return (staff.full_name if staff else "") or user.get_full_name() or user.username
+
 class EncounterSerializer(serializers.ModelSerializer):
     """The visit folder's header. Clinical content (vitals, notes, orders) comes in later steps."""
 
@@ -16,6 +23,7 @@ class EncounterSerializer(serializers.ModelSerializer):
     doctor_name = serializers.CharField(source="practitioner.staff.full_name", read_only=True)
     department_name = serializers.CharField(source="department.name", read_only=True)
     source = serializers.SerializerMethodField()
+    is_my_visit = serializers.SerializerMethodField()
 
     class Meta:
         model = Encounter
@@ -23,7 +31,7 @@ class EncounterSerializer(serializers.ModelSerializer):
             "id", "number", "encounter_type", "status",
             "patient_id", "patient_uhid", "patient_name",
             "practitioner_id", "doctor_name", "department_id", "department_name",
-            "appointment_id", "walk_in_ticket_id", "source",
+            "appointment_id", "walk_in_ticket_id", "source", "is_my_visit",
             "opened_at", "consultation_started_at", "closed_at", "cancelled_at", "cancel_reason",
         ]
         read_only_fields = fields
@@ -34,6 +42,12 @@ class EncounterSerializer(serializers.ModelSerializer):
         if encounter.walk_in_ticket_id:
             return "walk_in"
         return ""
+    
+    
+    def get_is_my_visit(self, encounter) -> bool:
+        """True when the signed-in user is this visit's doctor: the screen then shows the
+        note, diagnosis and prescription tools (the backend checks again on every save)."""
+        return encounter.practitioner_id == self.context.get("my_practitioner_id")
 
 
 class EncounterListQuerySerializer(serializers.Serializer):
@@ -65,10 +79,7 @@ class VitalsSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_recorded_by_name(self, vitals) -> str:
-        user = vitals.created_by
-        if user is None:
-            return ""
-        return user.get_full_name() or user.username
+        return person_name(vitals.created_by)
 
     def get_corrected(self, vitals) -> bool:
         """True when a later set replaced this one."""
@@ -127,8 +138,7 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_signed_by_name(self, note) -> str:
-        user = note.signed_by
-        return "" if user is None else (user.get_full_name() or user.username)
+        return person_name(note.signed_by)
 
 class NoteDraftInputSerializer(serializers.Serializer):
     """Send only the sections you changed. `version` is required once the note exists."""

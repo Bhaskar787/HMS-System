@@ -91,7 +91,12 @@ class EncounterViewSet(viewsets.ViewSet):
             request=request, actor=request.user, facility=facility, action=f"emr.note.{action_name}",
             result="success", resource_type="encounter", resource_id=encounter.pk, metadata=metadata,
         )
-
+    
+    @staticmethod
+    def _me(request, facility):
+        practitioner = practitioner_for_user(request.user, facility)
+        return {"my_practitioner_id": practitioner.pk if practitioner else None}    
+        
     def _queryset(self, request):
         facility = facility_for_request(request)
         if facility is None:
@@ -121,8 +126,8 @@ class EncounterViewSet(viewsets.ViewSet):
             result="success", resource_type="encounter", resource_id="",
             metadata={"filters": sorted(filters), "count": len(rows)},
         )
-        return Response(EncounterSerializer(rows, many=True).data)
-
+        return Response(EncounterSerializer(rows, many=True, context=self._me(request, facility)).data)
+    
     @extend_schema(responses=EncounterSerializer)
     def retrieve(self, request, pk=None):
         """One encounter (every view of clinical data is audited, report section 7)."""
@@ -136,8 +141,7 @@ class EncounterViewSet(viewsets.ViewSet):
             request=request, actor=request.user, facility=facility, action="emr.encounter.viewed",
             result="success", resource_type="encounter", resource_id=encounter.pk,
         )
-        return Response(EncounterSerializer(encounter).data)
-    
+        return Response(EncounterSerializer(encounter, context=self._me(request, facility)).data)    
     
     @extend_schema(methods=["GET"], responses=VitalsSerializer(many=True))
     @extend_schema(methods=["POST"], request=VitalsInputSerializer, responses={201: VitalsSerializer})

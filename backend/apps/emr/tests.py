@@ -233,6 +233,12 @@ class EncounterApiTests(WalkInEncounterBase):
         self.assertTrue(SecurityAuditEvent.objects.filter(
             action="emr.encounter.viewed", resource_id=str(self.encounter.pk)).exists())
 
+    def test_is_my_visit_only_for_the_visits_doctor(self):
+        self.client.force_authenticate(self.doctor.staff.user)
+        self.assertTrue(self.client.get(f"/api/v1/emr/encounters/{self.encounter.pk}/").data["is_my_visit"])
+        self.login("Nurse")
+        self.assertFalse(self.client.get(f"/api/v1/emr/encounters/{self.encounter.pk}/").data["is_my_visit"])
+    
     def test_list_needs_a_filter(self):
         self.login("Doctor")
         self.assertEqual(self.client.get("/api/v1/emr/encounters/").status_code, 400)

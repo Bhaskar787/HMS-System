@@ -41,7 +41,7 @@ def vitals_for_encounter(encounter_id):
     later corrected are still returned (history is kept) and marked by `corrections`."""
     return (
         Vitals.objects.filter(encounter_id=encounter_id)
-        .select_related("created_by")
+        .select_related("created_by__staff_profile")
         .prefetch_related("corrections")
     )
 
@@ -55,7 +55,7 @@ def note_for_encounter(encounter_id):
     """The visit's note with its addenda and authors, or None."""
     return (
         ClinicalNote.objects.filter(encounter_id=encounter_id)
-        .select_related("author__staff", "signed_by")
+        .select_related("author__staff", "signed_by__staff_profile")
         .prefetch_related("addenda__author__staff")
         .first()
     )
