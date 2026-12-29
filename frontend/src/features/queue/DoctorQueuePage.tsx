@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
 import { Badge, Button, DataTable, EmptyState, PageHeader } from "../../shared/components/ui";
 import { formatHospitalTime } from "../../shared/formatting";
+import { routes } from "../../app/routePaths";
+import { findEncounter } from "../emr/api";
 import { callNext, doctorTicketAction, fetchDoctorQueue, STATUS_LABELS, type DoctorQueue } from "./api";
 import "./queue.css";
 
 const REFRESH_MS = 15000;   // new arrivals and desk check-ins show up without pressing anything
 
 /**
- * The signed-in doctor's own walk-in queue for today (backend step 4): who is with
+ * The signed-in doctor's own walk-in queue for today: who is with
  * the doctor now, the waiting line in calling order, and Call next / Start /
  * Complete / Send back. The backend takes the doctor from the login.
  */
@@ -17,6 +20,7 @@ export default function DoctorQueuePage() {
   const [queue, setQueue] = useState<DoctorQueue | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
 
   async function reload() {
     try { setQueue(await fetchDoctorQueue()); setProblem(""); }
@@ -38,6 +42,18 @@ export default function DoctorQueuePage() {
     try { const ticket = await action(); toast.success(success(ticket.token)); }
     catch (reason) { toast.error(reason instanceof Error ? reason.message : "Could not update the queue"); }
     finally { await reload(); setBusy(false); }
+  }
+
+
+    /** Open the visit record (EMR) of the ticket: the encounter opened when the patient arrived. */
+  async function openVisit(ticketId: number) {
+    try {
+      const encounter = await findEncounter({ walkInTicket: ticketId });
+      if (encounter) navigate(routes.visit.replace(":encounterId", String(encounter.id)));
+      else toast.error("No visit record yet. Ask the admin to switch on the OPD & EMR module.");
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Could not open the visit record");
+    }
   }
 
   const serving = queue?.now_serving ?? null;
@@ -77,8 +93,10 @@ export default function DoctorQueuePage() {
               <Button type="button" disabled={busy} onClick={() => void run(() => doctorTicketAction(serving.id, "start"), (t) => `${t} is with you now.`)}>Patient came in</Button>
               <Button type="button" variant="secondary" disabled={busy} onClick={() => void run(() => doctorTicketAction(serving.id, "send-back"), (t) => `${t} sent back to the waiting line.`)}>Not here, send back</Button>
             </>}
-            {serving.status === "in_consultation" &&
-              <Button type="button" disabled={busy} onClick={() => void run(() => doctorTicketAction(serving.id, "complete"), (t) => `${t} completed.`)}>Complete visit</Button>}
+            {serving.status === "in_consultation" && <>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => void openVisit(serving.id)}>Open visit record</Button>
+              <Button type="button" disabled={busy} onClick={() => void run(() => doctorTicketAction(serving.id, "complete"), (t) => `${t} completed.`)}>Complete visit</Button>
+            </>}
           </div>
         </div> : <div className="queue-now-empty">
           <p>{next ? `Next: ${next.token} · ${next.patient_name}` : "No one is waiting right now."}</p>

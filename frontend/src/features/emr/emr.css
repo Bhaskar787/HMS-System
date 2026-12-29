@@ -1,0 +1,65 @@
+/* OPD and EMR visit record. Reuses the shared card, badge, button and dialog styles from App.css. */
+
+.emr-banner { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 10px 14px; border: 1px solid #d9e6f7; border-radius: 10px; background: #f5f9fe; color: #40536d; }
+.emr-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+.emr-main, .emr-side { display: grid; gap: 16px; }
+.emr-side { position: sticky; top: 12px; }
+
+.emr-panel { display: grid; gap: 12px; text-align: left; }
+.emr-panel-heading { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.emr-panel-heading h2 { margin: 0; font-size: calc(16px * var(--hms-text-scale, 1)); }
+.emr-panel label { display: grid; gap: 5px; color: #40536d; }
+.emr-panel textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; resize: vertical; }
+.emr-wide { grid-column: 1 / -1; }
+.emr-panel label.check-option { display: flex; gap: 8px; align-items: center; }
+.emr-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.emr-label { display: inline-block; min-width: 82px; color: #7b8ba1; font-size: calc(11px * var(--hms-text-scale, 1)); text-transform: uppercase; letter-spacing: .3px; }
+.emr-time { color: #234a7c; font-weight: 700; }
+
+/* A corrected vitals set, a removed diagnosis or a cancelled prescription stays visible, struck through. */
+.emr-corrected > span:not(.badge):not(.field-help), .emr-corrected ol { text-decoration: line-through; color: #8796aa; }
+
+.emr-list, .emr-vitals-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.emr-list li, .emr-vitals-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.emr-vitals-grid { display: grid; grid-template-columns: repeat(4, minmax(90px, 1fr)); gap: 10px; }
+.emr-vitals-grid small { color: #7b8ba1; }
+.emr-vitals-form { display: grid; gap: 10px; }
+.emr-correcting { margin: 0; padding: 6px 10px; border-radius: 8px; background: #fff7e6; }
+
+.emr-note-sections { display: grid; gap: 10px; }
+.emr-note-text { margin: 0; padding: 8px 10px; border-radius: 8px; background: #f7f9fc; white-space: pre-wrap; color: #2c405b; }
+.emr-addenda { display: grid; gap: 8px; }
+.emr-addendum { padding: 8px 10px; border-left: 3px solid #3b72b4; background: #f5f9fe; border-radius: 0 8px 8px 0; }
+.emr-addendum p { margin: 0 0 4px; }
+
+.emr-dx-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr); gap: 10px; align-items: start; }
+.emr-dx-form .check-option, .emr-dx-form .emr-actions, .emr-dx-form > p { grid-column: 1 / -1; }
+.emr-dx-search { position: relative; }
+.emr-dx-results { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; display: grid; max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; box-shadow: 0 8px 20px rgba(20, 40, 70, .12); }
+/* The global "button:hover" colour would turn these rows dark blue; keep them light. */
+.emr-dx-results button { display: block; padding: 8px 10px; border: 0; border-radius: 0; color: #30445e; background: #fff; text-align: left; }
+.emr-dx-results button:hover:not(:disabled), .emr-dx-results button:focus-visible { color: #30445e; background: #f1f6fd; }
+
+.emr-rx { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+.emr-rx-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.emr-rx ol { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.emr-rx p { margin: 0; }
+.emr-rx-form { display: grid; gap: 10px; }
+.emr-rx-line { display: grid; grid-template-columns: repeat(4, minmax(110px, 1fr)); gap: 10px; align-items: end; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+.emr-rx-line legend { padding: 0 4px; color: #234a7c; font-weight: 700; }
+.emr-span-2 { grid-column: span 2; }
+
+.emr-history-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.emr-history-list li { display: grid; gap: 3px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
+.emr-history-list li.emr-current { border-color: #3b72b4; background: #f5f9fe; }
+.emr-history-list p { margin: 0; color: #40536d; }
+.emr-history-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+
+@media (max-width: 1100px) {
+  .emr-layout { grid-template-columns: 1fr; }
+  .emr-side { position: static; }
+}
+@media (max-width: 700px) {
+  .emr-vitals-grid, .emr-rx-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .emr-dx-form { grid-template-columns: 1fr; }
+}

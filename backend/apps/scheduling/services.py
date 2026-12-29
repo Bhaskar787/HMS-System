@@ -7,6 +7,7 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.emr import services as emr
 from apps.identity.models import PractitionerProfile, RoleAssignment, StaffProfile
 from apps.identity.selectors import active_role_assignments
 from apps.patients.models import Patient
@@ -356,7 +357,7 @@ def book(patient_id, slot_id, channel="counter", *, scope, audit=True):
     # through the queue module's selector, not its table, per ADR-001).
     from apps.queue.selectors import has_active_walk_in_ticket
     if has_active_walk_in_ticket(patient_id, slot.practitioner_id, day):
-            raise BookingError("Patient already has a walk-in ticket with this doctor on this day.")
+        raise BookingError("Patient already has a walk-in ticket with this doctor on this day.")
 
     # The database constraints are the final guard.
     try:
@@ -448,6 +449,18 @@ def cancel(appointment_id, reason, *, scope):
     audit_appointment(appt, scope, "cancel", previous)
     return appt
 
+def _emr(action, appt):
+    """Tell EMR about this visit (open, start or complete its encounter) in the same
+    transaction. EMR gets plain values from our row; it never reads our tables (ADR-001)."""
+    visit = emr.Visit(
+        facility_id=appt.slot.facility_id, department_id=appt.slot.department_id,
+        patient_id=appt.patient_id, practitioner_id=appt.practitioner_id, appointment_id=appt.pk,
+    )
+    try:
+        return action(visit)
+    except emr.EncounterError as problem:
+        raise BookingError(str(problem)) from problem
+
 
 def check_in_window_open(appt, now=None):
     now = now or timezone.now()
@@ -481,6 +494,7 @@ def check_in(appointment_id, *, scope):
     appt.checked_in_at = timezone.now()
     appt.save()
     audit_appointment(appt, scope, "check_in", "booked")
+    _emr(emr.open_encounter, appt)              # arrival opens the visit folder (OPD/EMR plan, decision 2)
     return appt
 
 
@@ -496,6 +510,7 @@ def start_consultation(appointment_id, *, scope):
     appt.status = Appointment.Status.IN_CONSULTATION
     appt.save()
     audit_appointment(appt, scope, "consultation_started", "checked_in")
+    _emr(emr.start_consultation, appt)
     return appt
 
 
@@ -511,6 +526,7 @@ def complete(appointment_id, *, scope):
     appt.status = Appointment.Status.COMPLETED
     appt.save()
     audit_appointment(appt, scope, "complete", "in_consultation")
+    _emr(emr.complete, appt)
     return appt
 
 def free_slots_range(practitioner_id, start_date, days=1, facility_id=None):

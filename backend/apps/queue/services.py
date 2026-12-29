@@ -10,6 +10,8 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import Case, IntegerField, Max, Value, When
 from django.utils import timezone
 
+from apps.emr import services as emr
+
 from apps.patients.models import Patient
 from apps.patients.selectors import visible_patient_queryset
 from apps.scheduling import selectors as scheduling
@@ -48,6 +50,17 @@ class SessionOpening:
         if now > estimate:
             estimate = now.replace(second=0, microsecond=0) + dt.timedelta(minutes=1)
         return estimate
+    
+def _emr(action, ticket):
+    """Tell EMR about this visit in the same transaction (plain values only, ADR-001)."""
+    visit = emr.Visit(
+        facility_id=ticket.facility_id, department_id=ticket.department_id, patient_id=ticket.patient_id,
+        practitioner_id=ticket.practitioner_id, walk_in_ticket_id=ticket.pk,
+    )
+    try:
+        return action(visit)
+    except emr.EncounterError as problem:
+        raise QueueError(str(problem)) from problem    
 
 
 def _bounds(schedule, day):
@@ -139,7 +152,7 @@ def issue_ticket(patient_id, practitioner_id, facility, issued_by=None, priority
     schedule = opening.schedule
     try:
         with transaction.atomic():
-            return WalkInTicket.objects.create(
+            ticket = WalkInTicket.objects.create(
                 facility=schedule.facility, department=schedule.department,
                 practitioner=schedule.practitioner, schedule=schedule, patient=patient,
                 session_date=opening.day, session_start_at=opening.start_at, session_end_at=opening.end_at,
@@ -151,6 +164,10 @@ def issue_ticket(patient_id, practitioner_id, facility, issued_by=None, priority
                 fee_npr=Decimal(settings.WALK_IN_FEE_NPR), payment_reference=payment_reference,
                 public_code=_new_public_code(), created_by=issued_by,
             )
+            if same_day:                        # arrived now: open the visit folder
+                _emr(lambda visit: emr.open_encounter(visit, now=now), ticket)
+            return ticket
+        
     except IntegrityError as error:                     # the database rules are the final guard
         raise QueueError("Could not issue the ticket just now. Please try again.") from error
 
@@ -179,6 +196,7 @@ def check_in(ticket_id, now=None):
     ticket.status = WalkInTicket.Status.WAITING
     ticket.arrived_at = now
     ticket.save(update_fields=["status", "arrived_at"])
+    _emr(lambda visit: emr.open_encounter(visit, now=now), ticket)
     return ticket
 
 
@@ -194,6 +212,10 @@ def cancel(ticket_id, reason, now=None):
     ticket.cancelled_at = now
     ticket.cancel_reason = reason
     ticket.save(update_fields=["status", "cancelled_at", "cancel_reason"])
+    try:
+        emr.cancel(walk_in_ticket_id=ticket.pk, reason=f"Walk-in ticket cancelled: {reason}", now=now)
+    except emr.EncounterError as problem:
+        raise QueueError(str(problem)) from problem
     return ticket
 
 
@@ -282,6 +304,7 @@ def start_consultation(ticket_id, practitioner_id, now=None):
     ticket.status = WalkInTicket.Status.IN_CONSULTATION
     ticket.consultation_started_at = timezone.localtime(now or timezone.now())
     ticket.save(update_fields=["status", "consultation_started_at"])
+    _emr(lambda visit: emr.start_consultation(visit, now=ticket.consultation_started_at), ticket)
     return ticket
 
 
@@ -294,6 +317,7 @@ def complete(ticket_id, practitioner_id, now=None):
     ticket.status = WalkInTicket.Status.COMPLETED
     ticket.completed_at = timezone.localtime(now or timezone.now())
     ticket.save(update_fields=["status", "completed_at"])
+    _emr(lambda visit: emr.complete(visit, now=ticket.completed_at), ticket)
     return ticket
 
 
@@ -424,6 +448,8 @@ def mark_walk_in_no_shows(now=None):
     In-consultation tickets are left alone: the doctor saw the patient and must
     complete the visit. Returns how many tickets were marked."""
     today = timezone.localtime(now or timezone.now()).date()
-    return WalkInTicket.objects.filter(session_date__lt=today, status__in=NO_SHOW_FROM).update(
-        status=WalkInTicket.Status.NO_SHOW
-    )
+    stale = WalkInTicket.objects.select_for_update().filter(session_date__lt=today, status__in=NO_SHOW_FROM)
+    ids = list(stale.values_list("pk", flat=True))
+    marked = WalkInTicket.objects.filter(pk__in=ids).update(status=WalkInTicket.Status.NO_SHOW)
+    emr.cancel_open_for_walk_in_tickets(ids, "Walk-in no-show", now=now)
+    return marked

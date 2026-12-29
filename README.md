@@ -335,3 +335,94 @@ All staff endpoints need the "queue" module on for the facility (`X-Facility-Cod
 ```
 python manage.py test apps.queue apps.scheduling.tests_sessions
 ```
+
+## OPD and EMR (visit record)
+
+App: `backend/apps/emr/`. Screen: `frontend/src/features/emr/`. Each OPD visit is one **encounter**: a numbered folder that holds the visit's vitals, doctor's note, diagnoses and prescriptions.
+
+### Logic
+
+| Part | What it is | Example |
+|------|------------|---------|
+| Encounter | One visit, opened when the patient arrives | `OP-2083-0000012`, Sita, Dr Sunita, open |
+| Vitals | One set of measurements at one moment; never edited, a mistake is fixed by a correcting set | BP 120/80, pulse 96, temp 38.6 °C |
+| ClinicalNote | The doctor's note: complaint, history, examination, assessment, plan. Draft, then signed and locked | "Fever and cough for 3 days" |
+| NoteAddendum | Added to a signed note later | "CBC: WBC 14,000" |
+| Diagnosis | A code from the code list, the doctor's own words, or both; one primary per visit | J20.9 Acute bronchitis, unspecified (primary) |
+| DiagnosisCode | The code list (ICD-10 now, ICD-11 later), loaded by a command | J20.9, source `demo` |
+| Prescription | Issued once with all its medicines; never edited, cancelled with a reason | Amoxicillin 500 mg, 1 capsule TDS × 5 days, qty 15 |
+
+Rules:
+
+- **Opening:** an appointment check-in, or a walk-in ticket becoming `waiting` (same-day ticket or check-in), opens the encounter in the same transaction. The doctor's start and complete move it along; a cancelled ticket or a nightly walk-in no-show cancels it. If the `emr` module is off for the facility, nothing is opened.
+- **Numbers:** `OP-<BS year>-<7 digits>`, gap-free per facility, restarting each BS year (`core.next_number`, series `ENC-OP-2083`). The BS year comes from `nepali-datetime` (`apps/emr/bsdate.py`).
+- **ADR-001:** scheduling and queue call `apps.emr.services` with plain values; EMR never reads their tables. Other modules read EMR through `apps.emr.selectors` (for example `encounter_summary` for billing, `prescription_for_dispense` for pharmacy, `active_diagnoses` for claims).
+- **Append-only:** nothing is deleted. Vitals are corrected by a new set (`corrects`), notes get addenda after signing, diagnoses are removed with a reason, prescriptions are cancelled with a reason. The originals stay in the history.
+- **Who writes:** the visit's own doctor writes the note, diagnoses and prescriptions. Any doctor can add an addendum to a signed note. Vitals: doctors (`emr.write`), and nurses once the Nursing module is on (`nursing.write`).
+- **When:** vitals and prescriptions only while the visit is open or in consultation (report: orders need an open encounter). The note and diagnoses can still be finished after Complete, never on a cancelled visit.
+- **Note versions:** every save sends the version it loaded. If someone saved in between (another tab), the save is refused with 409 and the doctor reloads (optimistic locking).
+- **Controlled drugs:** the doctor ticks "controlled"; the prescription then needs a council registration on file and not expired. The registration number is copied onto every prescription.
+- **Plausibility limits on vitals** catch typing mistakes (temperature 382, pulse 7). They are not clinical normal ranges.
+- **Privacy:** restricted and merged patients are hidden, as in patient search. Every view of clinical data and every change is written to the security audit log.
+
+### Flow
+
+```mermaid
+stateDiagram-v2
+    [*] --> open: appointment check-in / walk-in arrives
+    open --> in_consultation: doctor starts
+    in_consultation --> completed: doctor completes
+    open --> cancelled: ticket cancelled / walk-in no-show
+    completed --> [*]
+    cancelled --> [*]
+```
+
+### Commands
+
+```
+python manage.py load_demo_icd10            # 20 demo ICD-10 codes, marked "demo" (development only; senior, 28 Dec 2026)
+python manage.py load_icd_codes icd10.csv   # the hospital's licensed list (CSV columns: code,title); before go-live
+python manage.py load_icd_codes icd11.csv --system ICD11
+```
+
+`load_icd_codes` loads the whole file in one transaction (one bad row and nothing changes). Codes missing from the new file are switched off, not deleted. The demo command never overwrites imported codes. ICD-10 belongs to the WHO and needs a licence for use in software; ICD-11 is free to use.
+
+### API
+
+All under `/api/v1/emr/`.
+
+| Method | URL | Who | Purpose |
+|--------|-----|-----|---------|
+| GET | `encounters/?walk_in_ticket=12` (or `?appointment=`, `?patient=`) | `emr.read` | Find a visit; includes `is_my_visit` |
+| GET | `encounters/{id}/` | `emr.read` | One visit |
+| GET | `encounters/history/?patient=<uuid>&before=<id>&limit=20` | `emr.read` | Past visits, newest first: complaint, diagnoses, latest vitals, medicines |
+| GET, POST | `encounters/{id}/vitals/` | read: `emr.read`; record: `emr.write` or `nursing.write` | List vitals; record a set (`{"bp_systolic": 120, "bp_diastolic": 80, "temperature_c": "38.6"}`; correction: add `"corrects": <id>`) |
+| GET, PUT | `encounters/{id}/note/` | read: `emr.read`; write: visit's doctor | Read the note (404 if none yet); save the draft (send `version` once it exists) |
+| POST | `encounters/{id}/note/sign/` | visit's doctor | `{"version": 3}`; locks the note |
+| POST | `encounters/{id}/note/addenda/` | any doctor | `{"text": "..."}`; signed notes only |
+| GET | `diagnosis-codes/?q=bronch` | `emr.read` | Search the code list (at least 2 letters, at most 20 results) |
+| GET, POST | `encounters/{id}/diagnoses/` | read: `emr.read`; add: visit's doctor | `{"code_id": 12, "text": "", "is_primary": true}` |
+| POST | `encounters/{id}/diagnoses/{dx_id}/remove/` | visit's doctor | `{"reason": "..."}` |
+| GET, POST | `encounters/{id}/prescriptions/` | read: `emr.read`; issue: visit's doctor | `{"items": [{"drug_name": "Amoxicillin", "strength": "500 mg", "form": "capsule", "dose": "1 capsule", "frequency": "TDS", "duration_days": 5, "quantity": 15}], "advice": ""}` |
+| POST | `encounters/{id}/prescriptions/{rx_id}/cancel/` | the prescriber | `{"reason": "..."}` |
+
+There is no endpoint to create an encounter: only an arrival opens one. Every endpoint needs the "emr" module on for the facility (`X-Facility-Code` header). Responses: 400 bad input, 403 no permission, 404 not found (or patient hidden), 409 refused by an EMR rule (`detail` says why).
+
+Frequency codes: `OD` once a day, `BD` twice, `TDS` three times, `QID` four times, `HS` at bedtime, `SOS` when needed, `STAT` once now.
+
+### Screen
+
+`/visits/:encounterId` (module `emr`, permission `emr.read`): patient banner, then Vitals, Doctor's note, Diagnoses and Prescription on the left, Past visits on the right. Writing tools show only for the visit's own doctor; others see it read only. Reached from **My walk-in queue** ("Open visit record" once the patient is in) and from the appointment list's action menu.
+
+### Settings and dependencies
+
+| Item | Value | Meaning |
+|------|-------|---------|
+| `nepali-datetime` | `1.0.8.5` (in `requirements.txt`) | BS year for encounter numbers; to move into `apps.core` when a shared BS helper is agreed |
+| Code list | demo until go-live | Load the licensed list with `load_icd_codes` |
+
+### Tests
+
+```
+python manage.py test apps.emr --parallel 1
+```
