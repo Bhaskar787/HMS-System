@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.laboratory",
     "apps.emr",
     "apps.stores",
+    "apps.charges",
 ]
 
 MIDDLEWARE = [

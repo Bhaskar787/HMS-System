@@ -25,6 +25,7 @@ export type Me = {
     valid_to: string | null;
   }[];
   facility: string | null;
+  facility_name?: string | null;
   administration?: { department: string | null; delegatable_roles: string[] } | null;
   permissions: string[];
   facility_permissions?: string[];

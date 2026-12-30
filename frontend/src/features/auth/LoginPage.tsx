@@ -1,68 +1,115 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { Link, Navigate } from "react-router-dom";
+import { toast } from "sonner";
 import { AuthLayout } from "./AuthLayout";
-import { PortalAuthPage } from "../portal/PortalAuthForm";
+import { identifierKind, signInErrorMessage } from "./signInIdentifier";
+import { PatientCodeForm, PatientDetailsForm } from "../portal/PortalAuthForm";
+import { usePortalAuth } from "../portal/PortalProvider";
+import { patientPortalOptions } from "../portal/portalPresentation";
+import { usePatientOtp } from "../portal/usePatientOtp";
 
 type LoginPageProps = {
-  facility: string;
-  onFacilityChange: (value: string) => void;
-  onSubmit: (username: string, password: string) => Promise<void>;
-  audience: "staff" | "patient";
-  onAudienceChange: (audience: "staff" | "patient") => void;
-  externalError?: string | null;
+  /** Staff sign-in. Rejects with the reason when it fails. */
+  onStaffSignIn: (username: string, password: string) => Promise<void>;
+  /** Called after a patient session is saved. */
+  onPatientSignedIn: () => void;
+  staffName: string | null;
+  /** Where to send a signed-in patient who was asked to sign in again. */
+  patientReturn: string | null;
 };
 
-export default function LoginPage({ facility, onFacilityChange, onSubmit, audience, onAudienceChange, externalError }: LoginPageProps) {
-  const [username, setUsername] = useState("");
+const PATIENT_ACCESS_CLOSED = "Online access for patients isn’t open yet. Please contact the hospital registration desk.";
+
+export default function LoginPage({ onStaffSignIn, onPatientSignedIn, staffName, patientReturn }: LoginPageProps) {
+  const portal = usePortalAuth();
+  const [step, setStep] = useState<"identify" | "password" | "register" | "link">("identify");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [offerPassword, setOfferPassword] = useState(false);
+  const otp = usePatientOtp(tokens => { portal.accept(tokens); onPatientSignedIn(); });
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    setBusy(true);
-    try {
-      await onSubmit(username, password);
-    } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "Sign-in failed. Please try again.";
-      setError(message.includes("No active account found")
-        ? "Sign-in failed. Use your staff username (not your email) and password. Ask your administrator to check that your login is active and that password setup is complete."
-        : message);
-    } finally {
-      setBusy(false);
-    }
+  const options = portal.capabilities ? patientPortalOptions(portal.capabilities) : null;
+  const kind = identifierKind(identifier);
+  const portalPending = kind === "mobile" && (!options || portal.status === "initializing");
+
+  function go(next: typeof step) {
+    otp.reset(); setError(""); setPassword(""); setShowPassword(false); setOfferPassword(false); setStep(next);
   }
 
-  const activeError = error ?? externalError;
+  function identify(event: FormEvent) {
+    event.preventDefault();
+    setError(""); setOfferPassword(false);
+    if (kind === "username") { go("password"); return; }
+    // A staff username may look like a number, so the password step stays reachable.
+    setOfferPassword(true);
+    if (kind === "incomplete-mobile") { setError("Check your mobile number. It should have 10 digits, like 98XXXXXXXX."); return; }
+    if (!options?.signIn) { setError(PATIENT_ACCESS_CLOSED); return; }
+    void otp.send("login", { phone: identifier.trim() });
+  }
 
-  return (
-    <AuthLayout panelClass={audience === "patient" ? "auth-panel-patient" : undefined}
-      footerLabel={audience === "staff" ? "Authorized staff only" : "Private patient access"}>
+  async function signIn(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setError(""); setBusy(true);
+    try { await onStaffSignIn(identifier.trim(), password); }
+    catch (reason) { setError(signInErrorMessage(reason)); }
+    finally { setBusy(false); }
+  }
 
-          <div className="login-audience-switch" role="group" aria-label="Choose sign-in type"><button type="button" className={audience === "staff" ? "is-active" : ""} aria-pressed={audience === "staff"} onClick={() => onAudienceChange("staff")}>Staff</button><button type="button" className={audience === "patient" ? "is-active" : ""} aria-pressed={audience === "patient"} onClick={() => onAudienceChange("patient")}>Patient</button></div>
-          {audience === "patient" ? <PortalAuthPage /> : <>
-          <div className="auth-heading"><span className="auth-welcome">STAFF PORTAL</span><h2>Welcome back</h2><p>Sign in with your hospital account to continue.</p></div>
-          <form className="auth-form" onSubmit={(event) => void submit(event)}>
-            <div className="auth-field"><label htmlFor="staff-login-facility">Facility code</label><span className="auth-input-wrap">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V6.5L10 3l7 3.5V17M7 17v-4h6v4M7 8h.01M10 8h.01M13 8h.01M7 10.5h.01M10 10.5h.01M13 10.5h.01" /></svg>
-              <input id="staff-login-facility" value={facility} onChange={(event) => onFacilityChange(event.target.value.toUpperCase())} placeholder="e.g. A01" autoComplete="off" required aria-required="true" aria-describedby="facility-help" />
-            </span><small id="facility-help">Enter the code for the hospital or branch you work at.</small></div>
-            <label className="auth-field"><span>Username</span><span className="auth-input-wrap">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6.5" r="3" /><path d="M4 17c.4-3 2.4-4.5 6-4.5s5.6 1.5 6 4.5" /></svg>
-              <input value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Your staff username" autoComplete="username" required aria-required="true" aria-invalid={Boolean(activeError)} aria-describedby={activeError ? "login-error" : undefined} />
-            </span></label>
-            <div className="auth-field"><label htmlFor="staff-login-password">Password</label><span className="auth-input-wrap">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="8.5" width="12" height="9" rx="2" /><path d="M6.5 8.5V6a3.5 3.5 0 0 1 7 0v2.5M10 12v2" /></svg>
-              <input id="staff-login-password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password or 8-digit invitation code" autoComplete="current-password" required aria-required="true" aria-invalid={Boolean(activeError)} aria-describedby={activeError ? "login-error" : "password-help"} />
-              <button className="password-toggle" type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}>{showPassword ? "Hide" : "Show"}</button>
-            </span><small id="password-help">New staff can use the one-time code from their HMS email.</small></div>
-            {activeError && <p id="login-error" className="auth-error" role="alert">{activeError}</p>}
-            <button className="auth-submit" type="submit" disabled={busy}>{busy ? <><span className="auth-spinner" /> Verifying your access…</> : <>Sign in securely <span aria-hidden="true">→</span></>}</button>
-          </form>
-          <div className="auth-security-note"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4.7c0 3.7-2.5 6.4-6 7.8-3.5-1.4-6-4.1-6-7.8V5l6-2.5Z" /><path d="m7.5 9.8 1.7 1.7 3.5-3.6" /></svg><span><strong>Private staff access</strong><small>Your permissions are checked for this facility.</small></span></div>
-          <p className="auth-help">Need help signing in? Contact your hospital administrator.</p>
-          </>}
-    </AuthLayout>
-  );
+  if (portal.patient && patientReturn) return <Navigate to={patientReturn} replace />;
+
+  if (otp.active) return <AuthLayout>
+    <PatientCodeForm otp={otp} onChange={otp.reset}
+      onRegister={otp.purpose === "login" && options?.register ? () => go("register") : undefined} />
+  </AuthLayout>;
+
+  if ((step === "register" || step === "link") && options?.register) return <AuthLayout>
+    <PatientDetailsForm key={step} mode={step} initialPhone={kind === "mobile" ? identifier.trim() : ""}
+      otp={otp} onMode={go} onBack={() => go("identify")} />
+  </AuthLayout>;
+
+  if (step === "password") return <AuthLayout>
+    <div className="auth-heading"><h1>Enter your password</h1>
+      <p>Signing in as <strong>{identifier.trim()}</strong>{" "}
+        <button type="button" className="auth-link" disabled={busy} onClick={() => go("identify")}>Change</button></p></div>
+    <form className="auth-form" onSubmit={event => void signIn(event)}>
+      <input className="sr-only" type="text" value={identifier.trim()} autoComplete="username" readOnly tabIndex={-1} aria-hidden="true" />
+      <div className="auth-field"><label htmlFor="sign-in-password">Password</label><span className="auth-input-wrap">
+        <input id="sign-in-password" type={showPassword ? "text" : "password"} value={password}
+          onChange={event => setPassword(event.target.value)} autoComplete="current-password" required autoFocus
+          aria-invalid={Boolean(error)} aria-describedby={error ? "sign-in-error" : "password-help"} />
+        <button className="password-toggle" type="button" onClick={() => setShowPassword(visible => !visible)}
+          aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}>{showPassword ? "Hide" : "Show"}</button>
+      </span><small id="password-help">First time here? Enter the 8-digit code from your invitation email.</small></div>
+      {error && <p id="sign-in-error" className="auth-error" role="alert">{error}</p>}
+      <button className="auth-submit" disabled={busy}>{busy ? <><span className="auth-spinner" /> Signing in…</> : "Sign in"}</button>
+    </form>
+    <p className="auth-aside">Forgot your password? Ask your hospital administrator to reset it.</p>
+  </AuthLayout>;
+
+  const message = error || otp.error;
+  return <AuthLayout>
+    <div className="auth-heading"><h1>Sign in</h1></div>
+    {staffName && <p className="auth-session">Signed in as {staffName}. <Link to="/">Open workspace</Link></p>}
+    {portal.patient && <p className="auth-session">Signed in as {portal.patient.name}. <Link to="/portal">Open patient portal</Link></p>}
+    {portal.status === "restricted" && <div className="auth-error" role="alert">Your previous patient session could not be verified.{" "}
+      <button type="button" className="auth-link" onClick={() => void portal.signOut()
+        .catch(() => toast.error("Signed out locally. Server revocation could not be confirmed."))}>Sign out of it</button></div>}
+    <form className="auth-form" onSubmit={identify}>
+      <label className="auth-field"><span>Mobile number or username</span><span className="auth-input-wrap">
+        <input value={identifier} onChange={event => { setIdentifier(event.target.value); setError(""); setOfferPassword(false); }}
+          autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus
+          aria-invalid={Boolean(message)} aria-describedby={message ? "sign-in-error" : "identifier-help"} />
+      </span><small id="identifier-help">Patients: your mobile number. Hospital staff: your username.</small></label>
+      {message && <p id="sign-in-error" className="auth-error" role="alert">{message}</p>}
+      <button className="auth-submit" disabled={otp.busy || portalPending || (kind === "mobile" && (otp.retrySeconds > 0 || portal.status === "restricted"))}>
+        {otp.busy ? "Sending code…" : kind === "mobile" && otp.retrySeconds ? `Try again in ${otp.retrySeconds}s` : "Continue"}</button>
+      {offerPassword && !otp.busy && <button type="button" className="auth-link" onClick={() => go("password")}>Hospital staff? Use a password instead</button>}
+    </form>
+    {options?.register && <p className="auth-aside">New patient?{" "}
+      <button type="button" className="auth-link" onClick={() => go("register")}>Create an account</button></p>}
+  </AuthLayout>;
 }

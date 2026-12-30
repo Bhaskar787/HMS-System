@@ -53,19 +53,19 @@ export function SearchField({ label, className = "", ...props }: InputHTMLAttrib
   return <label className={`search-field ${className}`}><span className="sr-only">{label}</span><Icon name="search"/><input {...props} aria-label={label}/></label>;
 }
 
-export function ConfirmDialog({ open, title, description, confirmLabel = "Confirm", confirmDisabled = false, onConfirm, onCancel, children }: { open: boolean; title: string; description?: string; confirmLabel?: string; confirmDisabled?: boolean; onConfirm: () => void; onCancel: () => void; children?: ReactNode }) {
+export function ConfirmDialog({ open, title, description, confirmLabel = "Confirm", cancelLabel = "Cancel", confirmDisabled = false, onConfirm, onCancel, children }: { open: boolean; title: string; description?: string; confirmLabel?: string; cancelLabel?: string; confirmDisabled?: boolean; onConfirm: () => void; onCancel: () => void; children?: ReactNode }) {
   return <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
     <Dialog.Portal>
-      <Dialog.Overlay className="dialog-backdrop" />
+      <Dialog.Overlay className="dialog-backdrop">{/* centres its child */}
       <Dialog.Content className="dialog" aria-describedby={description ? "dialog-description" : undefined}>
         <Dialog.Title asChild><h2 id="dialog-title">{title}</h2></Dialog.Title>
         {description && <Dialog.Description asChild><p id="dialog-description">{description}</p></Dialog.Description>}
         {children}
         <div className="dialog-actions">
-          <Button variant="secondary" type="button" onClick={onCancel}>Cancel</Button>
+          <Button variant="secondary" type="button" onClick={onCancel}>{cancelLabel}</Button>
           <Button variant="danger" type="button" disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</Button>
         </div>
-      </Dialog.Content>
+      </Dialog.Content></Dialog.Overlay>
     </Dialog.Portal>
   </Dialog.Root>;
 }

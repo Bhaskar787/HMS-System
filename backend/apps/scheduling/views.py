@@ -221,10 +221,17 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         appointment_status = validated_filters.get("status")
         if appointment_status:
             qs = qs.filter(status=appointment_status)
+        elif validated_filters.get("hide_cancelled"):
+            qs = qs.exclude(status__in=[
+                Appointment.Status.CANCELLED, Appointment.Status.EXPIRED, Appointment.Status.RESCHEDULED])
         patient_q = validated_filters.get("patient_q", "")
         if patient_q:
             qs = qs.filter(Q(patient__name__icontains=patient_q) | Q(patient__uhid__icontains=patient_q))
-        return qs.order_by("-created_at", "-pk") if self.action == "list" else qs
+        if self.action != "list":
+            return qs
+        if validated_filters.get("order") == "time":
+            return qs.order_by("slot__start_at", "pk")
+        return qs.order_by("-created_at", "-pk")
 
     @extend_schema(responses=AppointmentFilterOptionsSerializer, description="Authorized historical appointment filter choices.")
     @action(detail=False, methods=["get"], url_path="filter-options")

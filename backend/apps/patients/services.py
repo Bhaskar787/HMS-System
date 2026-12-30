@@ -70,6 +70,7 @@ def register_patient(*, facility, data, registered_by):
     category = data.get("category")
     patient = Patient(
         uhid=generate_uhid(facility),
+        tenant=facility.tenant,
         registered_facility=facility,
         name=data["name"].strip(),
         name_local=data.get("name_local", "").strip(),

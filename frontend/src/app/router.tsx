@@ -1,10 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createBrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
 import { AdminFeatureAccessRoute, AuthenticatedRoute, FacilityAuditRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
-import { routes } from "./routePaths";
+import { routes, staffReturnPath } from "./routePaths";
 
 const AuthenticatedLayout = lazy(() => import("./AuthenticatedLayout"));
 const PasswordSetupPage = lazy(() => import("../features/auth/PasswordSetupPage").then(module => ({ default: module.PasswordSetupPage })));
@@ -50,17 +50,20 @@ const StoresWorkspacePage = lazy(() => import("../features/stores/StoresWorkspac
 const DashboardPage = lazy(() => import("./DashboardPage"));
 
 function LoginRoute() {
-  const { signIn, facility: savedFacility, user } = useAuth();
-  const [facility, setFacility] = useState(savedFacility);
-  const [error, setError] = useState<string | null>(null);
+  const { signIn, signOut, user } = useAuth();
   const location = useLocation();
-  const requestedAudience = (location.state as { audience?: string } | null)?.audience === "patient" ? "patient" : "staff";
-  const [audienceChoice, setAudienceChoice] = useState<{ key: string; value: "staff" | "patient" } | null>(null);
-  const audience = audienceChoice?.key === location.key ? audienceChoice.value : requestedAudience;
-  const fromState = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
-  const from = fromState?.pathname ? `${fromState.pathname}${fromState.search ?? ""}${fromState.hash ?? ""}` : undefined;
   const navigate = useNavigate();
-  return <LoginPage facility={facility} audience={audience} onAudienceChange={next => { setError(null); if (next === "staff" && user) navigate(routes.home, { replace: true }); else setAudienceChoice({ key: location.key, value: next }); }} externalError={error} onFacilityChange={setFacility} onSubmit={async (username, password) => { setError(null); try { const setup = await signIn(username, password, facility); if (setup) { navigate(routes.setupPassword, { replace: true, state: { setupAuthorization: setup } }); return; } navigate(from ?? routes.home, { replace: true }); } catch (reason) { setError(reason instanceof Error ? reason.message : "Sign-in failed. Please try again."); throw reason; } }} />;
+  const state = location.state as { audience?: string; from?: unknown } | null;
+  const patientFrom = typeof state?.from === "string" && /^\/portal(?:[/?]|$)/.test(state.from) ? state.from : routes.portal;
+  return <LoginPage staffName={user ? user.staff?.full_name ?? user.username : null}
+    patientReturn={state?.audience === "patient" ? patientFrom : null}
+    onPatientSignedIn={() => navigate(patientFrom, { replace: true })}
+    onStaffSignIn={async (username, password) => {
+      if (user) await signOut().catch(() => undefined);
+      const setup = await signIn(username, password);
+      if (setup) navigate(routes.setupPassword, { replace: true, state: { setupAuthorization: setup } });
+      else navigate(staffReturnPath(state), { replace: true });
+    }} />;
 }
 
 export const router = createBrowserRouter([
