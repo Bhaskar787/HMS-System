@@ -6,6 +6,9 @@ prescription and order of that visit belongs to.
 An OPD encounter is opened by the visit it comes from: an appointment at check-in, or
 a walk-in ticket when the patient arrives. The source modules call apps.emr.services;
 this module never reads their tables (ADR-001).
+
+An emergency encounter has no booking behind it: apps.emergency opens it when the
+patient is registered, before any doctor is assigned.
 """
 
 from django.conf import settings
@@ -19,7 +22,8 @@ from apps.core.models import AuditedModel
 class Encounter(AuditedModel):
     class Type(models.TextChoices):
         OPD = "OP", "Outpatient (OPD)"
-        # Emergency ("ER") and inpatient ("IP") come in phase 2.
+        ER = "ER", "Emergency"
+        # Inpatient ("IP") comes with the IPD module; the constraints below already fit it.
 
     class Status(models.TextChoices):
         OPEN = "open", "Open (patient arrived)"
@@ -34,10 +38,11 @@ class Encounter(AuditedModel):
     department = models.ForeignKey("core.Department", on_delete=models.PROTECT, related_name="+")
     patient = models.ForeignKey("patients.Patient", on_delete=models.PROTECT, related_name="encounters")
     practitioner = models.ForeignKey(
-        "identity.PractitionerProfile", on_delete=models.PROTECT, related_name="encounters"
+        "identity.PractitionerProfile", null=True, blank=True, on_delete=models.PROTECT, related_name="encounters",
+        help_text="The treating doctor. Always set for OPD; an emergency visit waits until a doctor takes it.",
     )
 
-    # Where the visit came from: an appointment or a walk-in ticket (never both).
+    # Where an OPD visit came from: an appointment or a walk-in ticket (never both).
     # draws Appointment -> Encounter but shows no column; these fill that gap.
     appointment = models.ForeignKey(
         "scheduling.Appointment", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
@@ -71,9 +76,14 @@ class Encounter(AuditedModel):
                 name="emr_encounter_one_per_walk_in_ticket",
             ),
             models.CheckConstraint(
-                condition=(Q(appointment__isnull=False, walk_in_ticket__isnull=True)
-                           | Q(appointment__isnull=True, walk_in_ticket__isnull=False)),
+                condition=(Q(encounter_type="OP", appointment__isnull=False, walk_in_ticket__isnull=True)
+                           | Q(encounter_type="OP", appointment__isnull=True, walk_in_ticket__isnull=False)
+                           | (~Q(encounter_type="OP") & Q(appointment__isnull=True, walk_in_ticket__isnull=True))),
                 name="emr_encounter_single_source",
+            ),
+            models.CheckConstraint(
+                condition=~Q(encounter_type="OP") | Q(practitioner__isnull=False),
+                name="emr_encounter_opd_has_doctor",
             ),
             models.CheckConstraint(
                 condition=Q(status="cancelled") | Q(cancelled_at__isnull=True),

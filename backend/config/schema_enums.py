@@ -9,6 +9,9 @@ def choices_for(module, model, field):
 
 
 ENUMS = {
+    "EmergencyVisitStatus": choices_for("apps.emergency.models", "EmergencyVisit", "Status"),
+    "EmergencyDispositionKind": choices_for("apps.emergency.models", "Disposition", "Kind"),
+    "AdmissionRequestStatus": choices_for("apps.emergency.models", "AdmissionRequest", "Status"),
     "EncounterStatus": choices_for("apps.emr.models", "Encounter", "Status"),
     "AnalyzerInstrumentStatus": choices_for("apps.laboratory.models", "LabInstrument", "Status"),
     "LaboratoryReportWithdrawalReason": ("synthetic_safety_hold", "synthetic_identity_hold"),

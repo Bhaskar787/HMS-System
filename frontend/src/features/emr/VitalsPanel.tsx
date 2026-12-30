@@ -35,7 +35,7 @@ function summary(v: Vitals): string {
  * Vitals for this visit. A set is never edited: "Correct" records a new set
  * that replaces the wrong one, and the wrong one stays in the list, struck through.
  */
-export default function VitalsPanel({ encounterId, canRecord }: { encounterId: number; canRecord: boolean }) {
+export default function VitalsPanel({ encounterId, canRecord, path }: { encounterId: number; canRecord: boolean; path?: string }) {
   const [rows, setRows] = useState<Vitals[]>([]);
   const [form, setForm] = useState<VitalsInput>({});
   const [correcting, setCorrecting] = useState<Vitals | null>(null);
@@ -44,11 +44,11 @@ export default function VitalsPanel({ encounterId, canRecord }: { encounterId: n
 
   useEffect(() => {
     let cancelled = false;
-    fetchVitals(encounterId)
+    fetchVitals(encounterId, path)
       .then((data) => { if (!cancelled) setRows(data); })
       .catch((reason) => { if (!cancelled) setProblem(errorText(reason, "Could not load vitals")); });
     return () => { cancelled = true; };
-  }, [encounterId]);
+  }, [encounterId, path]);
 
   function startCorrection(row: Vitals) {
     setCorrecting(row);
@@ -64,11 +64,11 @@ export default function VitalsPanel({ encounterId, canRecord }: { encounterId: n
     event.preventDefault();
     setBusy(true);
     try {
-      await recordVitals(encounterId, { ...form, ...(correcting ? { corrects: correcting.id } : {}) });
+      await recordVitals(encounterId, { ...form, ...(correcting ? { corrects: correcting.id } : {}) }, path);
       toast.success(correcting ? "Correction saved. The earlier set is kept and marked." : "Vitals saved.");
       setForm({});
       setCorrecting(null);
-      setRows(await fetchVitals(encounterId));
+      setRows(await fetchVitals(encounterId, path));
       setProblem("");
     } catch (reason) {
       toast.error(errorText(reason, "Could not save vitals"));

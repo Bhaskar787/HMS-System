@@ -21,15 +21,16 @@ def sync_permissions():
     sync_module_catalog()
     wanted = set(all_permission_codes())
     names = {code: name for code, name, *_ in MODULES}
+    current = {row["code"]: row for row in ModulePermission.objects.values("code", "module_id", "action", "name")}
     for module_code, action in sorted(wanted):
-        ModulePermission.objects.update_or_create(
-            code=permission_code(module_code, action),
-            defaults={
-                "module_id": module_code,
-                "action": action,
-                "name": PERMISSION_NAMES.get(permission_code(module_code, action)) or f"{ACTION_LABELS.get(action, action)} {names.get(module_code, module_code)}",
-            },
-        )
+        code = permission_code(module_code, action)
+        defaults = {
+            "module_id": module_code,
+            "action": action,
+            "name": PERMISSION_NAMES.get(code) or f"{ACTION_LABELS.get(action, action)} {names.get(module_code, module_code)}",
+        }
+        if current.get(code) != {"code": code, **defaults}:
+            ModulePermission.objects.update_or_create(code=code, defaults=defaults)
     # Retain retired catalog entries and their custom grants for review.
     # They are not newly granted by the default matrix.
 

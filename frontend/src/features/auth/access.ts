@@ -8,6 +8,12 @@ export function isModuleEnabled(user: Me | null, moduleCode: string): boolean {
   return Boolean(user?.modules.some((module) => module.code === moduleCode && module.is_enabled));
 }
 
+/** ER staff read the board, the front desk only registers arrivals, administrators only configure. */
+export function canOpenEmergency(user: Me | null): boolean {
+  return isModuleEnabled(user, "emergency")
+    && ["read", "register", "configure"].some((action) => hasPermission(user, `emergency.${action}`));
+}
+
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
     user

@@ -21,7 +21,7 @@ class EncounterSerializer(serializers.ModelSerializer):
 
     patient_uhid = serializers.CharField(source="patient.uhid", read_only=True)
     patient_name = serializers.CharField(source="patient.name", read_only=True)
-    doctor_name = serializers.CharField(source="practitioner.staff.full_name", read_only=True)
+    doctor_name = serializers.CharField(source="practitioner.staff.full_name", read_only=True, default="")
     department_name = serializers.CharField(source="department.name", read_only=True)
     department_code = serializers.CharField(source="department.code", read_only=True)
     source = serializers.SerializerMethodField()
@@ -43,13 +43,14 @@ class EncounterSerializer(serializers.ModelSerializer):
             return "appointment"
         if encounter.walk_in_ticket_id:
             return "walk_in"
-        return ""
+        return "emergency" if encounter.encounter_type == Encounter.Type.ER else ""
 
 
     def get_is_my_visit(self, encounter) -> bool:
         """True when the signed-in user is this visit's doctor: the screen then shows the
         note, diagnosis and prescription tools (the backend checks again on every save)."""
-        return encounter.practitioner_id == self.context.get("my_practitioner_id")
+        mine = self.context.get("my_practitioner_id")
+        return mine is not None and encounter.practitioner_id == mine  # an ER visit may have no doctor yet
 
 
 class EncounterListQuerySerializer(serializers.Serializer):
@@ -255,7 +256,7 @@ class HistoryVitalsSerializer(serializers.Serializer):
 class HistoryVisitSerializer(serializers.ModelSerializer):
     """One past visit, summarised for the history list. Open a visit for the full detail."""
 
-    doctor_name = serializers.CharField(source="practitioner.staff.full_name", read_only=True)
+    doctor_name = serializers.CharField(source="practitioner.staff.full_name", read_only=True, default="")
     department_name = serializers.CharField(source="department.name", read_only=True)
     chief_complaint = serializers.SerializerMethodField()
     note_status = serializers.SerializerMethodField()

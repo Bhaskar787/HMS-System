@@ -61,9 +61,19 @@ def _locked(**source):
     return Encounter.objects.select_for_update().filter(**source).first()
 
 
-def encounter_number(bs_year_value: int, sequence: int) -> str:
+def encounter_number(bs_year_value: int, sequence: int, encounter_type: str = Encounter.Type.OPD) -> str:
     """OP-2083-0001234 (report page 29)."""
-    return f"{Encounter.Type.OPD}-{bs_year_value}-{sequence:07d}"
+    return f"{encounter_type}-{bs_year_value}-{sequence:07d}"
+
+
+def _lock_enabled(facility) -> bool:
+    """Whether EMR is on, serialized against switching it off without blocking other encounters."""
+    from apps.scheduling.services import _share_lock
+    flag = FacilityModule.objects.filter(facility=facility, module_id=MODULE).first()
+    if not flag:
+        return False
+    _share_lock(FacilityModule, flag.pk)
+    return is_module_enabled(facility, MODULE)
 
 
 @transaction.atomic
@@ -73,13 +83,7 @@ def open_encounter(visit: Visit, now=None):
     restarting each BS year."""
     source = visit.source()
     facility = Facility.objects.get(pk=visit.facility_id)
-    # Serialize against module disabling without blocking other encounters.
-    from apps.scheduling.services import _share_lock
-    flag = FacilityModule.objects.filter(facility=facility, module_id=MODULE).first()
-    if not flag:
-        return None
-    _share_lock(FacilityModule, flag.pk)
-    if not is_module_enabled(facility, MODULE):
+    if not _lock_enabled(facility):
         return None
     # A source may not have an encounter row yet. Lock its stable identity first.
     from django.db import connection
@@ -177,6 +181,55 @@ def cancel_open_for_walk_in_tickets(ticket_ids, reason, now=None) -> int:
     ).update(status=Encounter.Status.CANCELLED, cancelled_at=now or timezone.now(), cancel_reason=reason[:200],
              updated_at=timezone.now())
 
+
+# ---------------------------------------------------------------- visits without a booking (ER, later IPD)
+
+@transaction.atomic
+def open_direct_encounter(*, facility, department, patient, encounter_type, practitioner=None, now=None):
+    """Open a visit that has no appointment or walk-in ticket. The calling module owns the
+    rule that prevents duplicates (e.g. one open emergency visit per patient). Numbered
+    like OPD: gap-free per facility and type, restarting each BS year."""
+    if encounter_type == Encounter.Type.OPD:
+        raise EncounterError("An OPD encounter comes from an appointment or a walk-in ticket.")
+    if not _lock_enabled(facility):
+        raise EncounterError("Switch on the EMR module first: the visit's clinical record is kept there.")
+    now = now or timezone.now()
+    year = bs_year(now)
+    sequence = next_number(scope=facility.code, series_type=f"ENC-{encounter_type}-{year}")
+    return Encounter.objects.create(
+        facility=facility, department=department, patient=patient, practitioner=practitioner,
+        encounter_type=encounter_type, number=encounter_number(year, sequence, encounter_type), bs_year=year,
+        status=Encounter.Status.OPEN, opened_at=now,
+    )
+
+
+def _active_direct(encounter_id):
+    encounter = _active_encounter(encounter_id)
+    if encounter.encounter_type == Encounter.Type.OPD:
+        raise EncounterError("An OPD visit is managed by its appointment or walk-in ticket.")
+    return encounter
+
+
+@transaction.atomic
+def assign_practitioner(encounter_id, *, practitioner, now=None):
+    """A doctor takes the visit, or takes it over: from now on only they write its note,
+    diagnoses and prescriptions. The first doctor starts the consultation."""
+    encounter = _active_direct(encounter_id)
+    encounter.practitioner = practitioner
+    encounter.status = Encounter.Status.IN_CONSULTATION
+    encounter.consultation_started_at = encounter.consultation_started_at or now or timezone.now()
+    encounter.save(update_fields=["practitioner", "status", "consultation_started_at"])
+    return encounter
+
+
+@transaction.atomic
+def close_direct_encounter(encounter_id, now=None):
+    """The visit is over. It may close before a doctor took it (the patient left)."""
+    encounter = _active_direct(encounter_id)
+    encounter.status = Encounter.Status.COMPLETED
+    encounter.closed_at = now or timezone.now()
+    encounter.save(update_fields=["status", "closed_at"])
+    return encounter
 
 
 # ---------------------------------------------------------------- vitals
@@ -280,6 +333,7 @@ def save_note_draft(encounter_id, *, practitioner_id, fields, expected_version=N
     if note.is_signed:
         raise EncounterError("This note is signed and locked. Add an addendum instead.")
     _check_version(note, expected_version)
+    note.author_id = practitioner_id  # an emergency visit's draft may pass to the next doctor
     for name, value in cleaned.items():
         setattr(note, name, value)
     note.version += 1
@@ -299,6 +353,7 @@ def sign_note(encounter_id, *, practitioner_id, expected_version, user=None, now
     _check_version(note, expected_version)
     if not note.chief_complaint:
         raise EncounterError("Write the chief complaint before signing.")
+    note.author_id = practitioner_id
     note.status = ClinicalNote.Status.SIGNED
     note.signed_at = now or timezone.now()
     note.signed_by = user
@@ -374,17 +429,19 @@ def issue_prescription(encounter_id, *, practitioner_id, items, advice="", user=
 
 @transaction.atomic
 def cancel_prescription(prescription_id, *, encounter_id, practitioner_id, reason, user=None, now=None):
-    """Cancel an issued prescription (wrong medicine, wrong dose). Only its prescriber may.
+    """Cancel an issued prescription (wrong medicine, wrong dose). Only its prescriber may, or
+    the doctor who has since taken over the visit (emergency handover).
     The record stays, marked cancelled.
     Once pharmacy exists, a prescription already dispensed will not be cancellable."""
     prescription = (
-        Prescription.objects.select_for_update().filter(pk=prescription_id, encounter_id=encounter_id).first()
+        Prescription.objects.select_for_update(of=("self",)).select_related("encounter")
+        .filter(pk=prescription_id, encounter_id=encounter_id).first()
     )
     if prescription is None:
         raise EncounterError("Prescription not found.")
     if prescription.status == Prescription.Status.CANCELLED:
         raise EncounterError("This prescription is already cancelled.")
-    if prescription.prescriber_id != practitioner_id:
+    if practitioner_id not in (prescription.prescriber_id, prescription.encounter.practitioner_id):
         raise EncounterError("Only the doctor who issued this prescription can cancel it.")
     reason = (reason or "").strip()
     if not reason:

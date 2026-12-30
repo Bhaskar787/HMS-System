@@ -13,6 +13,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.core.audit_context import get_current_user_id, set_current_user_id
 from apps.core.models import Department, Facility, SecurityAuditEvent
+from apps.core.tenant_context import apply_rls_tenant_id, set_current_tenant_id
 
 from .authentication import AuditJWTAuthentication
 from .models import PractitionerProfile, RoleAssignment, StaffProfile, User
@@ -443,6 +444,8 @@ class LoginThrottleTests(APITestCase):
 class AuditJwtTests(TestCase):
     def tearDown(self):
         set_current_user_id(None)  # never leave an acting user behind in the test thread
+        set_current_tenant_id(None)  # nor the tenant: no middleware runs here to restore it
+        apply_rls_tenant_id(None)
 
     def test_authentication_tells_the_audit_layer_who_is_acting(self):
         from .sessions import issue_tokens

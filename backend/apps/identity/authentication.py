@@ -2,7 +2,7 @@ from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from apps.core.audit_context import set_current_user_id
-from apps.core.tenant_context import apply_rls_tenant_id, set_current_tenant_id
+from apps.core.tenant_context import apply_rls_tenant_id, set_current_tenant_id, tenant_context
 from .models import StaffProfile
 from .sessions import validate_session
 
@@ -29,11 +29,14 @@ class AuditJWTAuthentication(JWTAuthentication):
         audience = "patient" if (request.path.startswith("/api/v1/portal/")
                                  and not staff_recovery and not staff_lifecycle) else "staff"
         if audience == "staff":
-            staff = (
-                StaffProfile.unscoped.filter(user=user)
-                .select_related("tenant", "tenant__plan")
-                .first()
-            )
+            # Look up the caller's own hospital without the requested tenant's row
+            # policy, which would hide the profile and skip the check below.
+            with tenant_context(None):
+                staff = (
+                    StaffProfile.unscoped.filter(user=user)
+                    .select_related("tenant", "tenant__plan")
+                    .first()
+                )
             req_tenant = getattr(request, "tenant", None)
             if req_tenant is not None:
                 if not user.is_superuser and staff is not None and staff.tenant_id != req_tenant.pk:

@@ -1,4 +1,4 @@
-import { canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
+import { canOpenEmergency, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -43,6 +43,7 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (canViewOwnClinicSessions(user)) shortcuts.push({ title: "My clinic sessions", description: "Review your weekly clinic hours and available slots.", to: routes.myClinicSessions, icon: "calendar", label: "Scheduling" });
   if (canUseQueue(user, "queue.read")) shortcuts.push({ title: "Walk-in tickets", description: "Issue walk-in tokens, check patients in and reprint tickets.", to: routes.walkIn, icon: "calendar", label: "Queue" });
   if (canUseQueue(user, "admin.write")) shortcuts.push({ title: "Waiting-hall boards", description: "Manage authorized department display boards.", to: routes.boards, icon: "settings", label: "Queue" });
+  if (canOpenEmergency(user)) shortcuts.push({ title: "Emergency", description: "Register arrivals, triage and follow patients in the ER.", to: routes.emergency, icon: "patients", label: "Patient care" });
   if (hasOwnWalkInQueue(user)) shortcuts.push({ title: "My walk-in queue", description: "Call your next walk-in patient, start and complete visits.", to: routes.myQueue, icon: "patients", label: "Queue" });
 
   if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.write")) {
@@ -77,6 +78,7 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   if (isModuleEnabled(user, "appointments") && hasPermission(user, "appointments.read")) care.push({ label: "Appointments", to: routes.appointments, icon: "calendar" });
   if (canViewOwnClinicSessions(user)) care.push({ label: "My clinic sessions", to: routes.myClinicSessions, icon: "calendar" });
   if (canUseQueue(user, "queue.read")) care.push({ label: "Walk-in tickets", to: routes.walkIn, icon: "calendar" });
+  if (canOpenEmergency(user)) care.push({ label: "Emergency", to: routes.emergency, icon: "patients" });
   if (hasOwnWalkInQueue(user)) care.push({ label: "My walk-in queue", to: routes.myQueue, icon: "patients" });
   if (canAccessOwnPractitionerSetup(user)) care.push({ label: "My practitioner setup", to: routes.myClinicalSetup, icon: "calendar" });
   

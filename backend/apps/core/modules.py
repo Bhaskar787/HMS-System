@@ -2,23 +2,18 @@ from django.db import transaction
 
 from .catalog import MODULES
 from .errors import ModuleDisabledError, ModuleLockedError
-from .models import Facility, FacilityModule, Module
+from .models import Facility, FacilityModule, Module, TenantModuleEntitlement
 from .tenants import is_tenant_entitled, sync_tenant_entitlements
 
 
 def sync_module_catalog():
     """Create or update Module rows from the code catalog. Safe to re-run."""
-    for index, (code, name, domain, phase, always_on) in enumerate(MODULES):
-        Module.objects.update_or_create(
-            code=code,
-            defaults={
-                "name": name,
-                "domain": domain,
-                "phase": phase,
-                "always_on": always_on,
-                "sort_order": index,
-            },
-        )
+    fields = ("name", "domain", "phase", "always_on", "sort_order")
+    current = {row["code"]: row for row in Module.objects.values("code", *fields)}
+    for index, (code, *values) in enumerate(MODULES):
+        wanted = dict(zip(fields, (*values, index)))
+        if current.get(code) != {"code": code, **wanted}:
+            Module.objects.update_or_create(code=code, defaults=wanted)
 
 
 def default_enabled(module: Module) -> bool:
@@ -69,6 +64,25 @@ def is_module_enabled(facility: Facility | None, module_code: str) -> bool:
     return flag.is_enabled or flag.module.always_on
 
 
+def enabled_module_codes(facility: Facility | None) -> set[str]:
+    """Every module code for which is_module_enabled() is true, in a fixed number of queries."""
+    if facility is None:
+        return set()
+    entitled = {}
+    phases = None
+    if facility.tenant_id:
+        entitled = dict(TenantModuleEntitlement.objects.filter(tenant_id=facility.tenant_id)
+                        .values_list("module_id", "is_entitled"))
+        plan = facility.tenant.plan
+        phases = set(plan.allowed_phases) if plan else {"P1", "P2", "P3", "P4"}
+    return {
+        code
+        for code, phase, always_on, is_enabled in FacilityModule.objects.filter(facility=facility)
+        .values_list("module_id", "module__phase", "module__always_on", "is_enabled")
+        if always_on or (is_enabled and (phases is None or entitled.get(code, phase in phases)))
+    }
+
+
 @transaction.atomic
 def set_module_enabled(facility: Facility, module_code: str, is_enabled: bool) -> FacilityModule:
     ensure_facility_modules(facility)
@@ -82,6 +96,11 @@ def set_module_enabled(facility: Facility, module_code: str, is_enabled: bool) -
         count = active_encounter_count(facility)
         if count:
             raise ModuleLockedError(f"EMR cannot be disabled while {count} encounters are active.")
+    if module_code == "emergency" and not is_enabled:
+        from apps.emergency.selectors import open_visit_count
+        count = open_visit_count(facility)
+        if count:
+            raise ModuleLockedError(f"Emergency cannot be disabled while {count} patients are still in the ER.")
     flag.is_enabled = is_enabled
     flag.save(update_fields=["is_enabled", "updated_at"])
     return flag

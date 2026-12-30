@@ -39,7 +39,7 @@ export type Encounter = {
   department_code: string;
   appointment_id: number | null;
   walk_in_ticket_id: number | null;
-  source: "appointment" | "walk_in" | "";
+  source: "appointment" | "walk_in" | "emergency" | "";
   is_my_visit: boolean;
   opened_at: string;
   consultation_started_at: string | null;
@@ -86,16 +86,17 @@ export type VitalsInput = Partial<Record<
   "bp_systolic" | "bp_diastolic" | "pulse" | "respiratory_rate" | "temperature_c" | "spo2" | "weight_kg" | "height_cm",
   string>> & { note?: string; corrects?: number };
 
-export function fetchVitals(encounterId: number): Promise<Vitals[]> {
-  return api<Vitals[]>(`${BASE}/encounters/${encounterId}/vitals/`);
+/** `path` is given where another module opens the same vitals to its own staff (emergency). */
+export function fetchVitals(encounterId: number, path = `${BASE}/encounters/${encounterId}/vitals/`): Promise<Vitals[]> {
+  return api<Vitals[]>(path);
 }
 
-export function recordVitals(encounterId: number, input: VitalsInput): Promise<Vitals> {
+export function recordVitals(encounterId: number, input: VitalsInput, path = `${BASE}/encounters/${encounterId}/vitals/`): Promise<Vitals> {
   const body: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(input)) {
     if (value !== undefined && value !== "") body[key] = value;
   }
-  return post<Vitals>(`${BASE}/encounters/${encounterId}/vitals/`, body);
+  return post<Vitals>(path, body);
 }
 
 /* --- doctor's note --- */

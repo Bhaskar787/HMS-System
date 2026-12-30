@@ -2,7 +2,7 @@
 import { createBrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense, useState } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
-import { AdminFeatureAccessRoute, AuthenticatedRoute, FacilityAuditRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
+import { AdminFeatureAccessRoute, AuthenticatedRoute, EmergencyRoute, FacilityAuditRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
 import { routes } from "./routePaths";
 
@@ -24,6 +24,8 @@ const WalkInDeskPage = lazy(() => import("../features/queue/WalkInDeskPage"));
 const DoctorQueuePage = lazy(() => import("../features/queue/DoctorQueuePage"));
 const PublicBoardPage = lazy(() => import("../features/queue/PublicBoardPage"));
 const VisitPage = lazy(() => import("../features/emr/VisitPage"));
+const EmergencyPage = lazy(() => import("../features/emergency/EmergencyPage"));
+const EmergencyVisitPage = lazy(() => import("../features/emergency/EmergencyVisitPage"));
 const PublicTicketPage = lazy(() => import("../features/queue/PublicTicketPage"));
 const BoardsAdminPage = lazy(() => import("../features/queue/BoardsAdminPage"));
 const FacilityManagementPage = lazy(() => import("../features/administration/pages/FacilityManagementPage"));
@@ -128,6 +130,10 @@ export const router = createBrowserRouter([
     ] },
     { element: <ModuleRoute module="emr" />, children: [
       { element: <PermissionRoute permission="emr.read" />, children: [{ path: routes.visit, element: <VisitPage /> }] },
+    ] },
+    { element: <EmergencyRoute />, children: [
+      { path: routes.emergency, element: <EmergencyPage /> },
+      { element: <PermissionRoute permission="emergency.read" />, children: [{ path: routes.emergencyVisit, element: <EmergencyVisitPage /> }] },
     ] },
     { element: <ModuleRoute module="stores" />, children: [
       { element: <PermissionRoute permission="stores.read" />, children: [{ path: routes.stores, element: <StoresWorkspacePage /> }] },

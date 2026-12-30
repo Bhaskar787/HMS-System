@@ -190,6 +190,19 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
     ModuleRBACManifest(
         module="emergency",
         role_levels={"Doctor": "write", "Nurse": "write"},
+        extra_actions=("register", "configure", "mlc_read", "mlc_write"),
+        extra_grants={
+            "Front office": ("register",),
+            "Nurse": ("register",),
+            "Doctor": ("register", "mlc_read", "mlc_write"),
+            "Hospital administrator": ("configure",),
+        },
+        permission_names={
+            "emergency.register": "Register patients in the emergency department",
+            "emergency.configure": "Configure emergency beds, department and target times",
+            "emergency.mlc_read": "Read restricted medico-legal case records",
+            "emergency.mlc_write": "Write and lock restricted medico-legal case records",
+        },
     ),
     ModuleRBACManifest(
         module="ipd",
