@@ -123,7 +123,7 @@ class AssignInput(VersionInput):
     assigned_to_id = serializers.IntegerField(allow_null=True)
 
 
-class LinkInput(VersionInput):
+class LinkPatientInput(VersionInput):
     patient_id = serializers.UUIDField()
 
 

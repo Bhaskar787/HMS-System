@@ -24,6 +24,12 @@ export function canOpenNursing(user: Me | null): boolean {
   return isModuleEnabled(user, "ipd") && isModuleEnabled(user, "nursing") && hasPermission(user, "nursing.read");
 }
 
+/** The bench enters and reviews, administrators keep the lists, doctors read the counts. */
+export function canOpenMicrobiology(user: Me | null): boolean {
+  return isModuleEnabled(user, "microbiology")
+    && ["write", "approve", "configure", "antibiogram"].some((action) => hasPermission(user, `microbiology.${action}`));
+}
+
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
     user

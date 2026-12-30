@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import { routes } from "../../app/routePaths";
 import { Button, Card } from "../../shared/components/ui";
 import { type BenchItem, type Confirmation, type Eligibility, type LabRow, type Result, writeLab } from "./api";
 import { Blockers, ConfirmCommand, History, LabList, LoadState, Status, TwoStepCommand, useLab, words } from "./components";
@@ -38,7 +40,8 @@ function ResultReview({ id, revision, changed, close }: { id: string; revision: 
               {observation.analyzer_imported && " · Analyzer import"}</span>
             <span className="lab-muted">{words(observation.reference_status)} · {observation.samples.length} linked specimens</span>
           </div>)}
-          <div className="lab-actions">{row.available_actions.filter(name => labels[name]).map(name =>
+          {detail.specialty && <p>This line is only a summary. <Link to={`${routes.microbiology}?item=${row.ordered_test_id}`}>Read the full findings and decide in microbiology</Link></p>}
+          <div className="lab-actions">{!detail.specialty && row.available_actions.filter(name => labels[name]).map(name =>
             <Button key={name} variant="secondary" onClick={() => setAction(name)}>{labels[name]}</Button>)}</div>
         </div>}</LoadState>
         <Blockers reasons={row.blocking_reasons} />

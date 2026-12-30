@@ -1,0 +1,22 @@
+/* Culture and histopathology. Page layout reuses the er- and ipd- styles. */
+
+.micro-finding { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.micro-finding p, .micro-finding dl { margin: 0; }
+.micro-isolate { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.micro-isolate table { width: 100%; max-width: 480px; border-collapse: collapse; }
+.micro-isolate th, .micro-isolate td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); text-align: left; }
+.micro-text, .micro-finding dd { white-space: pre-wrap; }
+.micro-finding dt { margin-top: 6px; color: #5d6d83; font-size: calc(12px * var(--hms-text-scale, 1)); }
+.micro-finding dd { margin: 0; }
+.micro-form label { display: grid; gap: 6px; min-width: 0; }
+.micro-draft { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.micro-draft legend { padding: 0 6px; font-weight: 600; }
+.micro-drugs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.micro-block { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 3fr) auto; gap: 10px; align-items: end; }
+.micro-check { display: flex !important; gap: 8px; align-items: center; }
+.micro-check input { width: 18px; height: 18px; min-height: 0; flex: none; }
+.micro-versions { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.micro-versions > li { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.micro-antibiogram { overflow-x: auto; }
+.micro-antibiogram table { width: 100%; min-width: 420px; }
+@media (max-width: 600px) { .micro-block { grid-template-columns: minmax(0, 1fr); } }

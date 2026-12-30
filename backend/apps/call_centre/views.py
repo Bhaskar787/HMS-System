@@ -94,11 +94,11 @@ class AssignView(EnquiryActionView):
 
 
 class LinkView(EnquiryActionView):
-    @extend_schema(request=s.LinkInput, responses=s.EnquiryDetailData)
+    @extend_schema(request=s.LinkPatientInput, responses=s.EnquiryDetailData)
     def post(self, request, enquiry_id):
         self.enquiry(enquiry_id)
-        self.patient(self.valid(s.LinkInput)["patient_id"])
-        return self.act(services.link, enquiry_id, s.LinkInput)
+        self.patient(self.valid(s.LinkPatientInput)["patient_id"])
+        return self.act(services.link, enquiry_id, s.LinkPatientInput)
 
 
 class BookView(EnquiryActionView):

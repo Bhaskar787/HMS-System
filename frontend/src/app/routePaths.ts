@@ -35,6 +35,8 @@ export const routes = {
   patientProfile: "/patients/:patientId",
   appointments: "/appointments",
   appointmentBook: "/appointments/book",
+  callCentre: "/call-centre",
+  microbiology: "/microbiology",
   stores: "/stores",
   pharmacy: "/pharmacy",
   narcotics: "/narcotics",
