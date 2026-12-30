@@ -103,6 +103,9 @@ def _requested_definitions(facility, tests, day):
     }
     if len(roots) != len(ids):
         raise OrderConflict("One or more requested catalogue versions are no longer orderable.")
+    if len(tests) > 1 and any(row.test.specialty for row in roots.values()):
+        # A report covers its whole order, so another test would have to wait days for the culture.
+        raise ValidationError("Order each culture or histopathology test on its own.")
     routes = {row.department_id for row in roots.values()}
     if len(routes) != 1:
         raise ValidationError("Submit a separate order for each performing laboratory department.")

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Card, SelectInput, TextInput } from "../../shared/components/ui";
 import { useAuth } from "../auth/AuthProvider";
-import { labGrant } from "../auth/access";
+import { routes } from "../../app/routePaths";
+import { canOpenMicrobiology, labGrant } from "../auth/access";
 import { type BenchItem, type LabPage, type Observation, type Parameter, type Result, type Sample, writeLab } from "./api";
 import { Blockers, ConfirmCommand, History, LabList, LoadState, Status, useCommand, useLab, words } from "./components";
 
@@ -11,6 +12,7 @@ const workflow = ["awaiting_collection", "awaiting_receipt", "awaiting_specimen_
 const writable = ["none", "working", "returned", "invalidated"];
 
 export default function Worklist() {
+  const { user } = useAuth();
   const [item, setItem] = useState("");
   const [revision, setRevision] = useState(0);
   return <div className="lab-stack">
@@ -19,7 +21,9 @@ export default function Worklist() {
       filters={[{ name: "accession", label: "Exact accession" }, { name: "workflow_status", label: "Workflow", choices: workflow },
         { name: "priority", label: "Priority", choices: ["routine", "urgent"] }, { name: "receipt_date", label: "Receipt date", type: "date" }]}>
       {row => <><div><strong>{row.accession} · {row.test_code}</strong><div className="lab-muted">{row.assigned_to_id ? `Practitioner ${row.assigned_to_id}` : "Unassigned"}</div></div>
-        <Status value={row.workflow_status} /><Button variant="secondary" onClick={() => setItem(row.id)}>Open bench item</Button></>}
+        <Status value={row.workflow_status} />{row.specialty
+          ? canOpenMicrobiology(user) && <Link className="button button-secondary" to={`${routes.microbiology}?item=${row.id}`}>Open in microbiology</Link>
+          : <Button variant="secondary" onClick={() => setItem(row.id)}>Open bench item</Button>}</>}
     </LabList>
   </div>;
 }

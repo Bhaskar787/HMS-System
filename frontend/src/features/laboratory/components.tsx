@@ -113,7 +113,8 @@ export function Status({ value }: { value: string }) {
 }
 
 export function Blockers({ reasons }: { reasons: string[] }) {
-  return reasons.length ? <ul className="lab-blockers">{reasons.map(reason => <li key={reason}>{words(reason)}</li>)}</ul> : null;
+  return reasons.length ? <ul className="lab-blockers">{reasons.map(reason => <li key={reason}>{reason === "reporting_pathologist"
+    ? "The pathologist who read the slides cannot authorize this report. A different pathologist must." : words(reason)}</li>)}</ul> : null;
 }
 
 export function ReviewDialog({ title, busy, close, children }: { title: string; busy: boolean; close: () => void; children: ReactNode }) {

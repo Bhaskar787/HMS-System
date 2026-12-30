@@ -30,7 +30,7 @@ def _require_action(request, row, action, permission, revision, review_version):
     if not row.integrity or row.state not in (State.SUBMITTED, State.VERIFIED):
         raise OrderConflict("This result is no longer eligible for review.")
     actions, blockers = review_availability(row, request.user.pk, {permission})
-    if "result_contributor" in blockers or "independent_verifier" in blockers:
+    if {"result_contributor", "independent_verifier", "reporting_pathologist"} & set(blockers):
         raise PermissionDenied("Independent result review is required.")
     if action not in actions:
         raise OrderConflict("This action is unavailable for the current result review state.")

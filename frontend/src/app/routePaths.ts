@@ -43,6 +43,8 @@ export const routes = {
   billingAccount: "/billing/patients/:patientId",
   billingInvoice: "/billing/invoices/:invoiceId",
   cashier: "/cashier",
+  callCentre: "/call-centre",
+  microbiology: "/microbiology",
   stores: "/stores",
   pharmacy: "/pharmacy",
   narcotics: "/narcotics",

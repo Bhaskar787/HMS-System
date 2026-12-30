@@ -16,10 +16,12 @@ def performing_departments(facility):
 
 def effective_versions(facility, day=None):
     day = day or timezone.localdate()
-    return LabTestVersion.objects.filter(
+    rows = LabTestVersion.objects.filter(
         test__facility=facility, published_at__isnull=False, effective_from__lte=day,
         department__in=performing_departments(facility),
     ).filter(Q(effective_until__isnull=True) | Q(effective_until__gt=day))
+    # Without the microbiology module nobody could enter the result, so the test is not on offer.
+    return rows if is_module_enabled(facility, "microbiology") else rows.filter(test__specialty="")
 
 
 def published_versions(facility, department=None):
@@ -59,5 +61,6 @@ def unresolved_orders(*, facility=None, department=None, practitioner=None, pati
     from .report_services import eligibility
     issued = facts(eligibility(LabReportVersion.objects.filter(report__order_id=OuterRef("pk")))).filter(
         ordinary_eligible=True, was_issued=True, last_issue_id=F("pk"))
-    rows = rows.filter(~Exists(issued))
+    from apps.microbiology.selectors import open_items
+    rows = rows.filter(~Exists(issued) | Exists(open_items().filter(order_id=OuterRef("pk"))))
     return [str(key) for key in rows.order_by("pk").values_list("pk", flat=True)]

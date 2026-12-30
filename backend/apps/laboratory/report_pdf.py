@@ -115,6 +115,51 @@ def _render(snapshot, tests):
         (f"Prepared: {_date(snapshot['prepared_at'])}", f"Facility: {snapshot['facility_code']}"),
     ]
     story.extend([table([[p(cell) for cell in row] for row in metadata], [width / 2] * 2), Spacer(1, 15)])
+
+    def signatures(item):
+        story.extend([
+            p(f"Entered by {item['entered_by']}   •   Submitted {_date(item['submitted_at'])}", small),
+            p(f"Verified by {item['verified_by']}   •   {_date(item['verified_at'])}", small),
+            p(f"Authorized by {item['authorized_by']}   •   {_date(item['authorized_at'])}", small),
+            Spacer(1, 14),
+        ])
+
+    def prose(heading, text):
+        story.append(p(heading, section))
+        # One paragraph per line, so long text can run over as many pages as it needs.
+        story.extend(p(line) for line in text.splitlines() if line.strip())
+        story.append(Spacer(1, 7))
+
+    def specialist(data):
+        if data["stage"] == "preliminary":
+            story.append(p("PRELIMINARY RESULT. The final report will follow.", section))
+        if data["amendment_reason"]:
+            story.append(p(f"AMENDED RESULT. Reason: {data['amendment_reason']}", section))
+        if data["kind"] == "histopathology":
+            for heading, name in (("Diagnosis", "diagnosis"), ("Gross examination", "gross"), ("Microscopy", "microscopy")):
+                prose(heading, data[name])
+            if data["blocks"]:
+                rows = [[p("Block", column), p("Slides", column)]]
+                rows += [[p(row["number"]), p(row["slides"] or "—")] for row in data["blocks"]]
+                story.extend([table(rows, [width * .3, width * .7], labels=True), Spacer(1, 5)])
+            story.append(p(f"Reported by {data['reported_by']}", small))
+            return
+        if data["growth"] == "no_growth":
+            story.append(p("No growth"))
+        elif not data["isolates"]:
+            story.append(p("Growth present. The organism is not yet identified."))
+        for number, isolate in enumerate(data["isolates"], 1):
+            amount = f" ({isolate['quantity']})" if isolate["quantity"] else ""
+            story.append(p(f"{number}. {isolate['organism']}{amount}", section))
+            if isolate["susceptibilities"]:
+                rows = [[p("Antibiotic", column), p("Result", column)]]
+                rows += [[p(row["antibiotic"]), p({"S": "S - Susceptible", "I": "I - Intermediate",
+                                                   "R": "R - Resistant"}[row["result"]])]
+                         for row in isolate["susceptibilities"]]
+                story.extend([table(rows, [width * .6, width * .4], labels=True), Spacer(1, 7)])
+        if data["comment"]:
+            prose("Comment", data["comment"])
+
     previous_group = None
     for item in tests:
         group = (item["category"], item["panel"])
@@ -128,6 +173,10 @@ def _render(snapshot, tests):
                 small,
             ))
         story.append(Spacer(1, 5))
+        if "specialist" in item:
+            specialist(item["specialist"])
+            signatures(item)
+            continue
         rows = [[p(label, column) for label in ("Parameter", "Result", "Unit", "Pinned reference", "Flag")]]
         for obs in item["observations"]:
             cells = [p(obs["parameter"]), p(obs["value"]), p(obs["unit"] or "—"),
@@ -141,12 +190,7 @@ def _render(snapshot, tests):
                     chunk[2] = p(obs["unit"] or "—")
                 rows.append(chunk)
         story.extend([table(rows, result_widths, labels=True), Spacer(1, 5)])
-        story.extend([
-            p(f"Entered by {item['entered_by']}   •   Submitted {_date(item['submitted_at'])}", small),
-            p(f"Verified by {item['verified_by']}   •   {_date(item['verified_at'])}", small),
-            p(f"Authorized by {item['authorized_by']}   •   {_date(item['authorized_at'])}", small),
-            Spacer(1, 14),
-        ])
+        signatures(item)
 
     def page(canvas, document):
         height = A4[1]

@@ -55,12 +55,20 @@ class LabTest(FacilityCodeRecord):
         SINGLE = "single", "Individual test"
         PANEL = "panel", "Flat panel"
 
+    class Specialty(models.TextChoices):
+        CULTURE = "culture", "Microbiology culture"
+        HISTOPATHOLOGY = "histopathology", "Histopathology"
+
     kind = models.CharField(max_length=6, choices=Kind)
+    # Structured results for these tests live in apps.microbiology. Fixed when the test is created.
+    specialty = models.CharField(max_length=14, choices=Specialty, blank=True, default="")
 
     class Meta(FacilityCodeRecord.Meta):
         ordering = ["code"]
         constraints = FacilityCodeRecord.Meta.constraints + [
             models.CheckConstraint(condition=Q(kind__in=["single", "panel"]), name="lab_test_kind"),
+            models.CheckConstraint(condition=Q(specialty="") | Q(specialty__in=["culture", "histopathology"], kind="single"),
+                                   name="lab_test_specialty"),
         ]
 
 
