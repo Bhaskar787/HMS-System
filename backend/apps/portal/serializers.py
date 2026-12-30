@@ -45,10 +45,15 @@ class PortalDoctorSerializer(serializers.ModelSerializer):
 
     name = serializers.CharField(source="staff.full_name")
     department = serializers.CharField(source="staff.department.name", default="")
+    fee_npr = serializers.SerializerMethodField(help_text="Consultation fee in NPR (placeholder for now)")
 
     class Meta:
         model = PractitionerProfile
-        fields = ("id", "name", "specialty", "department")
+        fields = ("id", "name", "specialty", "department", "fee_npr")
+
+    def get_fee_npr(self, obj) -> str:
+        """Must match the fee on the appointment the patient then reserves."""
+        return settings.DEMO_CONSULTATION_FEE_NPR
 
 
 class PortalBookSerializer(serializers.Serializer):

@@ -78,10 +78,11 @@ class PortalBookingTests(TestCase):
 
     # --- choose doctor ---
 
-    def test_doctor_list_shows_name_department_specialty_only(self):
+    def test_doctor_list_shows_only_what_a_patient_needs(self):
         doctors = self.client.get("/api/v1/portal/doctors/").json()
         self.assertEqual(doctors, [
-            {"id": self.doctor.pk, "name": "Dr Sunita Sharma", "specialty": "Medicine", "department": "General OPD"},
+            {"id": self.doctor.pk, "name": "Dr Sunita Sharma", "specialty": "Medicine", "department": "General OPD",
+             "fee_npr": "500.00"},
         ])
 
     def test_free_slots(self):
@@ -158,7 +159,9 @@ class PortalBookingTests(TestCase):
         return self.client.post(f"/api/v1/portal/appointments/{appt_id}/pay/")
 
     def test_book_shows_the_fee(self):
+        listed = self.client.get("/api/v1/portal/doctors/").json()[0]["fee_npr"]
         self.assertEqual(self.book(self.slots[0]).json()["fee_npr"], "500.00")
+        self.assertEqual(listed, "500.00")                                 # same fee before and after reserving
 
     @override_settings(DEBUG=True, HMS_ENVIRONMENT="test", PORTAL_DEMO_CONFIRMATION_ENABLED=True, PAYMENT_MODE="demo")
     def test_demo_pay_turns_held_into_booked(self):

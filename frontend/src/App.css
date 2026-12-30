@@ -681,6 +681,7 @@ label { color: #52627a; font-size: calc(10px * var(--hms-text-scale, 1)); font-w
 .dialog > p { margin: 0 0 15px; color: #77859a; font-size: calc(11px * var(--hms-text-scale, 1)); }
 .dialog-field { display: grid; gap: 7px; margin: 14px 0; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+@media (max-width: 560px) { .dialog-actions { flex-wrap: wrap; } .dialog-actions .button { flex: 1 1 auto; white-space: nowrap; } }
 .lifecycle-dialog-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(13, 27, 47, .38); }
 .lifecycle-dialog { position: fixed; z-index: 101; top: 50%; left: 50%; transform: translate(-50%, -50%); max-height: 85svh; overflow: auto; }
 .lifecycle-dialog input, .lifecycle-dialog textarea { width: 100%; border: 1px solid #d4deea; border-radius: 8px; padding: 9px; }
