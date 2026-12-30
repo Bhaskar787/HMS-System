@@ -37,9 +37,86 @@ def access(path, method):
     if p.startswith("portal/"):
         if any(p.startswith("portal/" + n) for n in ("capabilities/", "register/", "login/", "link/", "otp/")):
             return "Public or challenge holder; facility, module and OTP checks"
+        if p.startswith("portal/lab-reports/"):
+            return "Patient OTP JWT, active portal-link consent and exact current issued and cleared synthetic report at the configured facility"
         if p.startswith("portal/recovery/"):
             return "Staff JWT, registration.write and portal.recover_account, facility-wide"
         return "Patient JWT, verified ownership, configured facility and portal module"
+    if p.startswith("laboratory/analyzers/inbox/"):
+        if p.endswith("/import/"):
+            return "Scoped technologist with analyzers.review and laboratory.result_enter; current work ownership"
+        return "Scoped eligible technologist or Pathologist with analyzers.review and laboratory.worklist_read"
+    if p == "laboratory/device/inbox/":
+        return "Dedicated scoped synthetic analyzer credential; no staff or patient token"
+    if p.startswith("laboratory/instruments/"):
+        if p.endswith("/activate/"):
+            return "Scoped Pathologist with analyzers.approve_profile and independent approval"
+        if method == "get":
+            return "Scoped staff with analyzers.configure or analyzers.approve_profile; device metadata only"
+        return "Scoped staff with analyzers.configure"
+    if p.startswith(("laboratory/reports/", "laboratory/report-versions/")):
+        if p.endswith("/issue/"):
+            return "Scoped synthetic Pathologist with laboratory.report_issue"
+        if p.endswith("/disclose-to-portal/"):
+            return "Scoped synthetic Pathologist with laboratory.report_disclose and exact current issue"
+        if p.endswith(("/amendments/", "/withdraw/", "/withdraw/preview/")):
+            return "Scoped synthetic Pathologist with laboratory.report_amend"
+        if p.endswith("/lifecycle-history/"):
+            return "Scoped synthetic Pathologist with laboratory.report_history"
+        if p.endswith("/lifecycle/"):
+            return "Scoped synthetic Pathologist with internal read or a report lifecycle grant"
+    if p.startswith(("laboratory/reports/", "laboratory/report-versions/")) or (
+        p.startswith("laboratory/orders/") and p.endswith("/reports/")
+    ):
+        if p.endswith("/generate/") or p.startswith("laboratory/orders/"):
+            return "Scoped synthetic Pathologist with laboratory.report_prepare"
+        return "Scoped synthetic Pathologist with laboratory.report_internal_read"
+    if p.startswith("laboratory/critical-notifications/"):
+        if p.endswith("/acknowledge/"):
+            return "Synthetic staff JWT, scoped laboratory.critical_ack and exact originally delivered Doctor recipient"
+        if p.endswith("/communicate/"):
+            return "Eligible performing-lab professional with scoped laboratory.critical_notify and worklist_read"
+        return "Scoped laboratory.critical_notify and worklist_read or laboratory.critical_ack and exact recipient scope"
+    if p.startswith("laboratory/results/") and p.endswith("/critical-notifications/"):
+        return "Eligible performing-lab professional with scoped laboratory.critical_notify and worklist_read"
+    if p == "laboratory/review-worklist/":
+        return "Synthetic staff JWT and scoped laboratory.worklist_read plus result_verify or result_authorize"
+    if p.startswith("laboratory/results/"):
+        if p.endswith("/verify/"):
+            return "Scoped laboratory.result_verify and independent Lab technologist"
+        if "/authorize/" in p:
+            return "Scoped laboratory.result_authorize and independent Pathologist"
+        if p.endswith("/return/"):
+            return "Independent reviewer with scoped result_verify for submitted or result_authorize for verified"
+    if p.startswith(("laboratory/worklists/", "laboratory/items/", "laboratory/results/")):
+        if method == "get":
+            return "Synthetic staff JWT, eligible performing-lab professional and laboratory.worklist_read"
+        if p.endswith("/reassign/"):
+            return "Synthetic staff JWT and Pathologist with scoped laboratory.worklist_read and laboratory.worklist_assign"
+        return "Synthetic staff JWT and Lab technologist with scoped laboratory.worklist_read and laboratory.result_enter"
+    if p == "laboratory/specimens/lookup/":
+        return "Synthetic staff JWT with scoped laboratory.collect or laboratory.specimen_disposition"
+    if p == "laboratory/receiving/" or (
+        p.startswith("laboratory/specimens/") and not p.endswith(("/label/", "/label/reprint/"))
+    ):
+        return "Synthetic staff JWT and scoped laboratory.specimen_disposition"
+    if (p.startswith(("laboratory/collection/", "laboratory/specimens/"))
+            or (p.startswith("laboratory/orders/") and p.endswith("/collect/"))):
+        return "Synthetic staff JWT and scoped laboratory.collect with current collection credentials"
+    if p.startswith("laboratory/orders/"):
+        if p.endswith("/request-cancellation/"):
+            return "Synthetic staff JWT, own order, laboratory.order_cancel_request and clinical_read"
+        if p.endswith("/cancel/"):
+            return "Synthetic staff JWT, performing lab, laboratory.order_disposition and worklist_read"
+        if method == "post":
+            return "Synthetic staff JWT, ordering Doctor, laboratory.order_place and clinical_read"
+        return "Synthetic staff JWT and scoped laboratory.clinical_read or laboratory.worklist_read"
+    if p.startswith("laboratory/catalogue/"):
+        if p.endswith(("/publish/", "/retire/")):
+            return "Staff JWT, facility-wide laboratory.catalog_approve and eligible Pathologist"
+        if method != "get":
+            return "Staff JWT and facility-wide laboratory.catalog_configure"
+        return "Staff JWT and laboratory.catalog_read, with additional facility authority for drafts"
     if p.startswith("patients/"):
         return "registration.read" if method == "get" else "registration.write"
     if p.startswith("scheduling/"):
@@ -98,6 +175,22 @@ def matrix():
              "| Role | Permission codes |", "|---|---|"]
     for role in ROLES:
         lines.append(f"| {role} | " + ", ".join(f"`{p}`" for p in sorted(permissions_for_role(role))) + " |")
+    lines.extend([
+        "", "## Queue role scope", "",
+        "The default catalog grants Front office queue.read/write and Doctor and Nurse queue.read. "
+        "Hospital administrator defaults include queue.read. Board management requires admin.write. "
+        "Customized roles may differ. See [C1I6 queue handover](../phase-c1i6-queue-handover.md).",
+        "", "## Laboratory staff scope", "",
+        "The staff profile advertises laboratory actions only from explicit role grants in the selected scope. "
+        "Facility-wide catalogue administration, performing department operations, and doctor recipient actions "
+        "have different requirements. See [C4A5D workspace acceptance](../phase-c4a5d-laboratory-workspace-acceptance.md).",
+        "", "## Analyzer permissions", "",
+        "C4A6A defaults analyzers.configure to Hospital administrator and analyzers.approve_profile to Pathologist. "
+        "Customized grants are preserved. The prior broad analyzer permissions confer no authority on the new routes. "
+        "Machine receipt uses a separate principal. C4A6B adds analyzers.review for eligible Lab technologists and "
+        "Pathologists. Import also requires laboratory.result_enter and current ownership. "
+        "See [C4A6A](../phase-c4a6a-analyzer-foundation.md) and [C4A6B](../phase-c4a6b-analyzer-result-import.md).",
+    ])
     (DOCS / "reference/default-role-permissions.md").write_text("\n".join(lines) + "\n")
 
 
@@ -107,7 +200,7 @@ def models():
     from django.apps import apps
     from django.db.models import ForeignKey, OneToOneField
 
-    labels = {"core", "identity", "patients", "scheduling", "portal"}
+    labels = {"core", "identity", "patients", "scheduling", "portal", "laboratory"}
     models_list = sorted((m for m in apps.get_models() if m._meta.app_label in labels),
                          key=lambda m: m._meta.label_lower)
     lines = ["# Model relationship reference", "",

@@ -1,0 +1,12 @@
+flowchart TD
+    R[All selected tests currently authorized] -->|Scoped Pathologist prepares| S[Seal report snapshot and manifest]
+    S -->|Reserve an attempt and commit| P[Pending artifact]
+    P -->|Render outside transaction and verify private bytes| V{Version still eligible?}
+    V -->|Yes| A[Artifact ready for internal access]
+    V -->|No| F[Failed attempt retained]
+    P -->|Renderer or storage failure| F
+    F -->|Scoped retry allocates new attempt| P
+    A -->|Recheck scope, eligibility and hash| D[Audited internal download]
+    S -->|Pinned specimen invalidated| I[Retain version and block ordinary access]
+    A -->|Pinned specimen invalidated| I
+    I -->|New accepted, independently reviewed results| R

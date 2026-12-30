@@ -56,9 +56,7 @@ def _authorize(request, row, facility, department):
         return
     if has_grant("appointments.manage_own_schedule_lifecycle"):
         staff = actor_staff
-        if staff and row.practitioner.staff_id == staff.pk and (
-            not staff.department_id or staff.department_id == department.pk
-        ) and _doctor_role(staff, facility, department):
+        if staff and row.practitioner.staff_id == staff.pk and _doctor_role(staff, facility, department):
             return
     raise PermissionDenied("No lifecycle authority for this practitioner and department.")
 
@@ -107,7 +105,6 @@ def _eligible(schedule):
     return (schedule.facility.is_active and schedule.department.is_active
         and schedule.department.facility_id == schedule.facility_id
         and staff.facility_id == schedule.facility_id
-        and (not staff.department_id or staff.department_id == schedule.department_id)
         and staff.status == StaffProfile.Status.ACTIVE and staff.user_id
         and staff.user.is_active and _doctor_role(staff, schedule.facility, schedule.department)
         and (not schedule.practitioner.valid_until or schedule.practitioner.valid_until >= _today()))
@@ -118,11 +115,13 @@ def _occupancy(slots):
 
 
 def _inspect(row, facility, department, kind, action):
+    from apps.queue.selectors import unresolved_tickets
     schedule = row if kind == "schedule" else row.schedule
     blockers = []
     slots = Slot.objects.filter(schedule=schedule) if kind == "schedule" else Slot.objects.filter(pk=row.pk)
     appointments = _occupancy(slots)
     occupied = list(appointments.order_by("pk").values_list("pk", "status", "hold_expires_at"))
+    tickets = list(unresolved_tickets(schedule=schedule).order_by("pk").values_list("pk", "status")) if kind == "schedule" else []
     slot_rows = list(slots.order_by("pk").values_list("pk", "is_blocked", "start_at", "end_at"))
     state = {
         "schedule_id": schedule.pk, "facility_id": facility.pk, "department_id": department.pk,
@@ -133,9 +132,12 @@ def _inspect(row, facility, department, kind, action):
         "start": str(schedule.start_time), "end": str(schedule.end_time), "minutes": schedule.slot_minutes,
         "slots": [(pk, blocked, str(start), str(end)) for pk, blocked, start, end in slot_rows],
         "occupancy": [(pk, status, str(expiry)) for pk, status, expiry in occupied],
+        "walk_in_tickets": tickets,
     }
     if occupied:
         blockers.append("Resolve active appointments and process expired holds through the expiry workflow first.")
+    if tickets and action == "deactivate":
+        blockers.append("Resolve outstanding walk-in tickets before deactivating the schedule.")
     if kind == "schedule":
         if schedule.is_active != (action == "deactivate"):
             raise LifecycleConflict("Schedule is already in the requested state.")
@@ -167,6 +169,7 @@ def _inspect(row, facility, department, kind, action):
             blockers.append("The slot no longer matches its schedule.")
     return {"state": state, "dependencies": [
         f"Generated slots: {len(slot_rows)}", f"Unresolved appointments and holds: {len(occupied)}",
+        f"Unresolved walk-in tickets: {len(tickets)}",
         f"Manually blocked slots: {sum(bool(s[1]) for s in slot_rows)}",
     ], "blockers": blockers}
 

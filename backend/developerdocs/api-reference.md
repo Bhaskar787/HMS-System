@@ -192,3 +192,134 @@ Unsupported, repeated or invalid parameters return HTTP 400. The existing
 role-permission-changes and security-events endpoints retain their response
 shapes. The legacy event endpoint now blanks resource IDs outside its
 allowlist of administrative resource types.
+
+### Visit conflicts
+
+Booking, rescheduling and walk-in issuance return HTTP 409 for a conflicting
+active visit or unavailable slot. A live hold occupies the same patient,
+practitioner and Kathmandu day. Refresh availability before a new attempt.
+Reuse the same Idempotency-Key for an uncertain booking retry with the same
+payload. See [visit integrity](phase-c1i3b-visit-integrity.md).
+
+## C1I3C queue lifecycle integration
+
+Queue lifecycle dependencies are included in existing lifecycle preview responses. Doctor queue mutations revalidate current scoped authorization. See [C1I3C](phase-c1i3c-queue-lifecycle.md).
+
+## C1I3D discovery and scope
+
+Historical appointment filters, booking availability and walk-in discovery use separate authorized data sources. See [scope alignment](phase-c1i3d-scope-alignment.md) for permissions and endpoint details.
+
+## C1I3D scope alignment
+
+C1I3D provides GET /api/v1/queue/walk-in/tickets/filter-options/ for authorized historical ticket choices and GET /api/v1/clinical-setup/departments/ for clinical setup choices. Both require the applicable staff authorization.
+
+
+## C1I3E queue dashboard
+
+GET /api/v1/queue/dashboard-summary/ accepts an optional ISO date and existing facility/department context. It returns scoped counts and department/practitioner summaries. See [C1I3E](phase-c1i3e-queue-dashboard-alignment.md).
+
+
+## C1I4A public queue
+
+Public queue status and board endpoints are documented in [C1I4A](phase-c1i4a-public-queue-integration.md).
+
+
+## C1I4B queue audit
+
+Queue and board mutation routes emit the actions listed in [C1I4B](phase-c1i4b-transactional-audit.md). Filter the existing security-events workspace by module, action or resource type.
+
+
+## Queue integration reference
+
+The handover lists staff and public endpoints, request examples, errors and scope. See [C1I6 queue handover](phase-c1i6-queue-handover.md).
+
+
+## C4A2 laboratory catalogue
+
+The `/api/v1/laboratory/catalogue/` namespace provides bounded catalogue
+queries, readiness inspection, master-data configuration, draft revision,
+publication and retirement. Staff JWT and explicit catalogue grants are
+required. Use `X-Facility-Code` for facility context, and use
+`X-Department-Code` only to narrow published definition reads. Draft edits
+replace the nested snapshot in one command. Mutations of existing rows require
+`expected_revision`. A stale revision or conflicting lifecycle decision returns
+409. See the [catalogue contract](phase-c4a2-laboratory-catalogue.md) and
+[OpenAPI](reference/openapi.json) for typed requests and responses.
+
+
+## C4A3A laboratory order routes
+
+The synthetic-only `/api/v1/laboratory/orders/` routes provide submission,
+scoped list/detail, cancellation request and independent early cancellation.
+Use `X-Department-Code` and staff JWT for all requests and
+`Idempotency-Key` for POST commands. Submit explicit catalogue version UUIDs
+and use the current revision for cancellation. See the
+[order contract](phase-c4a3a-laboratory-orders.md) and [OpenAPI](reference/openapi.json).
+
+## C4A3B laboratory collection API
+
+The collection queue lists exact pinned requirement slots. Staff with scoped laboratory.collect can collect using an order revision and idempotency key, perform protected POST barcode lookup, and issue or reprint labels. See [C4A3B routes and request rules](phase-c4a3b-specimen-collection.md) and [OpenAPI](reference/openapi.json).
+
+
+## C4A3C specimen disposition
+
+Receiving uses scoped laboratory.specimen_disposition, an explicit performing department and private responses. Use an expected specimen revision and Idempotency-Key for disposition. Barcode lookup accepts scope=receiving in the body. See [C4A3C](phase-c4a3c-specimen-disposition.md).
+
+## C4A4A laboratory bench API
+
+Synthetic bench routes add a paginated worklist, item detail, scoped result history, claim, reassign, start, edit and submit. Work assignment and result entry use distinct expected revisions. Clients send numeric observations as plain decimal strings with the pinned unit when required. See the phase guide for filters, response shapes and conflict handling.
+
+[C4A4A result entry](phase-c4a4a-laboratory-result-entry.md)
+
+## C4A4B result verification and authorization
+
+The synthetic review worklist, exact result detail and decision history provide scoped response fields for future Carepoint review screens. Mutations use expected edit and review versions. Authorization uses an explicit state-bound confirmation. Verify, return and authorize also use idempotency keys.
+
+[C4A4B laboratory result authorization](phase-c4a4b-laboratory-result-authorization.md)
+
+## C4A4C critical notification API
+
+The laboratory worklist and recipient inbox provide scoped list, detail and history. Synthetic communication and acknowledgment use exact revisions, sequence checks and idempotency keys. A scoped assessment command covers sealed C4A4B imports.
+
+[C4A4C critical result communication](phase-c4a4c-critical-result-communication.md)
+
+## C4A5A internal laboratory report API
+
+Scoped list, readiness, version, generation and PDF routes support the future Carepoint report workspace. Preparation and retry require expected versions and idempotency keys. Download checks current eligibility and verifies bytes.
+
+[C4A5A report foundation](phase-c4a5a-laboratory-report-foundation.md)
+
+## C4A5B staff report lifecycle
+
+The staff API exposes state, safe blockers and protected paginated decision history. Issue, clearance, amendment and withdrawal use the exact version, expected lifecycle sequence and idempotency key. Withdrawal uses a separate confirmation preview.
+
+[C4A5B report lifecycle](phase-c4a5b-report-lifecycle.md)
+
+## Patient portal laboratory reports
+
+The patient JWT from portal OTP is required for GET `/api/v1/portal/lab-reports/`, `/api/v1/portal/lab-reports/{version_id}/` and `/api/v1/portal/lab-reports/{version_id}/pdf/`. C4A5C allows these operations only in controlled synthetic testing. The session supplies the patient and the configured portal supplies the facility.
+
+The list accepts `q` (report number or accession), `category`, inclusive `issued_from` and `issued_through` dates, and `page`. Pages contain up to ten reports and an authorized category facet. Detail returns the exact version's structured results. The PDF operation returns authenticated `application/pdf` bytes for preview and download. An unavailable or unknown version, including one with a failed artifact integrity check, uses the same 404 response. See the [phase contract](phase-c4a5c-patient-portal-reports.md).
+
+## Laboratory staff frontend integration
+
+The staff workspace uses the existing laboratory endpoints and standard paginated response. Staff operations use the authorization context returned by auth/me and the current facility and department headers. Server-advertised review, critical and publication actions govern sensitive controls. Reuse the original strict OpenAPI schemas for draft configuration and clinical commands.
+
+## Synthetic analyzer intake
+
+The staff device and profile endpoints are under `/api/v1/laboratory/instruments/`. The dedicated machine endpoint is `POST /api/v1/laboratory/device/inbox/`. It accepts the synthetic v1 JSON envelope and returns an opaque transport receipt. A stored quarantine is a durable transport outcome. Conflicting bytes for the same external identifier return 409. The [C4A6A contract](phase-c4a6a-analyzer-foundation.md) lists the request limits and response codes.
+
+## Scoped analyzer review and import
+
+Staff review uses /api/v1/laboratory/analyzers/inbox/. Validation records a separate immutable attempt. Import requires the latest attempt and exact working result revisions. See the [C4A6B API contracts](phase-c4a6b-analyzer-result-import.md).
+
+## Encounter laboratory integration
+
+The optional `encounter_id` on laboratory order submission links a synthetic
+order to an authorized active encounter. The clinical report list and private PDF
+routes are documented in [C4A7C](phase-c4a7c-emr-lis-integration.md).
+
+
+## C4A7D encounter laboratory endpoints
+
+The order API accepts an optional encounter_id. The authorized encounter catalogue, report list and private PDF endpoints are documented in [C4A7C](phase-c4a7c-emr-lis-integration.md). A selected clinical department is required.

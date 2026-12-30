@@ -101,3 +101,7 @@ audit rows. The audit pages use debounced filters, cursor navigation and
 Nepal time. Changing authorization scope remounts the table and discards
 obsolete responses. Filter values and event payloads are kept in component
 state. Facility selection uses the existing workspace control.
+
+## Laboratory staff routes
+
+The /laboratory routes use the Carepoint sidebar and operational department selector. The workspace exposes only permitted sections, takes counts from scoped API responses and uses server-backed filters and pagination. A department or authorization change remounts the workspace and cancels in-flight staff requests.

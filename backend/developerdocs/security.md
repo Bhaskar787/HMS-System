@@ -138,8 +138,7 @@ StaffProfile, selected facility, enabled module and the relevant scoped
 permissions. Role assignments are effective only while active, unrevoked and
 within their validity dates.
 
-The existing permission resolver synthesizes catalog permissions for active
-superusers. Schedule lifecycle, merge and department grant approval also
+The current permission resolver synthesizes only global admin permissions for active superusers. Schedule lifecycle, merge and department grant approval also
 require explicit scoped grants. Do not treat a superuser's `auth/me` permission
 list as proof of those grants. Consent management uses the current permission
 resolver, while assisted portal recovery requires an explicit facility-wide
@@ -181,3 +180,137 @@ The legacy event endpoint retains its response shape and blanks resource IDs
 outside the administrative type allowlist.
 Successful audit reads do not create another audit event. Existing
 authorization denial logging remains active for rejected requests.
+
+## C1I3C queue lifecycle integration
+
+Queue mutations revalidate active scoped authorization and patient privacy within the transaction. Queue Admin minimizes sensitive fields. See [C1I3C](phase-c1i3c-queue-lifecycle.md).
+
+## C1I3D discovery and scope
+
+Historical appointment filters, booking availability and walk-in discovery use separate authorized data sources. See [scope alignment](phase-c1i3d-scope-alignment.md) for permissions and endpoint details.
+
+## C1I3D scope alignment
+
+C1I3D separates system authority from operational grants. Facility-wide and department-specific permissions are evaluated per assignment, with active facility, department, account and module checks. No superuser clinical bypass is permitted.
+
+
+## C1I3E queue dashboard
+
+Queue dashboard aggregates require explicit queue.read scope and existing patient visibility checks. Responses omit patient identifiers and use private, no-store caching. See [C1I3E](phase-c1i3e-queue-dashboard-alignment.md).
+
+
+## C1I4A public queue
+
+Public queue links are bearer secrets. Redact codes from proxy access logs and use no-store responses and no-referrer policies. See [C1I4A](phase-c1i4a-public-queue-integration.md).
+
+
+## C1I4B queue audit
+
+Queue mutations and mandatory security events share transactions. See [C1I4B](phase-c1i4b-transactional-audit.md) for redaction, denial handling and limitations.
+
+
+## Queue authorization
+
+Queue operations require explicit scoped grants and an active staff profile. Public code access is read-only and throttled. See [C1I6 queue handover](phase-c1i6-queue-handover.md).
+
+
+## C4A2 laboratory catalogue authorization
+
+`laboratory.catalog_read`, `laboratory.catalog_configure` and
+`laboratory.catalog_approve` are independent grants. Broad laboratory grants
+confer no catalogue authority. Active staff, facility, module and an
+applicable role assignment are checked server-side. A department selection
+narrowly scopes published reads. Facility-wide context is required for
+configuration and clinical publication. Publication and retirement require a
+facility-wide Pathologist assignment that carries the approval grant and an
+eligible practitioner registration. Draft contributors cannot publish their
+own version.
+
+Roles holding catalogue configuration or approval are protected from ordinary
+delegation. RBAC synchronization updates the default roles and preserves
+customizations. A system administrator has the same clinical authorization
+checks as other staff. Accepted catalogue mutations and mandatory redacted
+security audit events commit together. The catalogue readiness endpoint may
+report a disabled module to a staff member with an explicit catalogue read
+grant. See [C4A2 permission and verification details](phase-c4a2-laboratory-catalogue.md).
+
+
+## C4A3A order authorization
+
+Five dedicated order grants govern scoped Doctor and performing lab access.
+The synthetic boundary checks loopback requests, a live isolated PostgreSQL
+connection, deployment settings and server-created patient provenance.
+Department-scoped actions require live patient grants. Ordering-practitioner
+ownership controls Doctor access independently of broad clinical grants.
+Lab actors can finalize a pending cancellation only in the performing
+department and with actor separation. Role revocation and module disablement
+are rechecked under the transaction. See
+[C4A3A authorization, audit and lifecycle](phase-c4a3a-laboratory-orders.md).
+
+## C4A3B specimen authorization
+
+The Nurse default adds laboratory.collect. The action requires current NNC registration, a live scoped grant, the requesting-department task and patient eligibility. The C4A3A synthetic gate also applies to barcode lookup and labels. Shared audit records contain coded action metadata. See [collection privacy and lifecycle](phase-c4a3b-specimen-collection.md).
+
+
+## C4A3C specimen disposition
+
+The default Lab technologist and Pathologist roles add laboratory.specimen_disposition. Current professional eligibility, facility, performing department, staff session, patient visibility and isolated synthetic setup are checked for each action. See [C4A3C](phase-c4a3c-specimen-disposition.md).
+
+## C4A4A bench result security
+
+NHPC Lab technologists gain laboratory.result_enter by default, and NMC Pathologists gain laboratory.worklist_assign. Both require laboratory.worklist_read, current staff and professional eligibility, correct facility and performing department, applicable patient scope and the synthetic gate. Business and audit mutations are atomic. Audit metadata contains identifiers, revisions and counts.
+
+[C4A4A result entry](phase-c4a4a-laboratory-result-entry.md)
+
+## C4A4B independent review controls
+
+Review requires current professional eligibility and explicit scoped grants. A contributor cannot review their own result, and a verifier cannot authorize it. General audit records contain decision identifiers, sequence and reason codes. Authorization consumes a short-lived confirmation in the decision transaction.
+
+[C4A4B laboratory result authorization](phase-c4a4b-laboratory-result-authorization.md)
+
+## C4A4C critical recipient scope
+
+Laboratory staff need laboratory.critical_notify and worklist authority. The original eligible ordering Doctor needs laboratory.critical_ack and clinical read. The receiving doctor and current patient access are checked transactionally. Scoped responses omit raw results and patient contact information.
+
+[C4A4C critical result communication](phase-c4a4c-critical-result-communication.md)
+
+## C4A5A private laboratory artifact storage
+
+Synthetic PDFs use a private owner-only directory and opaque artifact names. The current scoped Pathologist grant and integrity are rechecked on download. Archived invalidated artifacts are unavailable through ordinary routes. Audit metadata excludes PDF contents and storage paths.
+
+[C4A5A report foundation](phase-c4a5a-laboratory-report-foundation.md)
+
+## C4A5B release authorization and revocation
+
+C4A1 issue, disclosure, amendment and history grants default to eligible scoped Pathologists. Withdrawal uses the single-use lifecycle confirmation. Ordinary download rechecks current version validity and immutable bytes. Specimen invalidation and withdrawal revoke effective clearance.
+
+[C4A5B report lifecycle](phase-c4a5b-report-lifecycle.md)
+
+## Patient laboratory report access
+
+Synthetic patient report reads use the established portal authentication and lock the configured facility and module flags, patient, account and user before reading. Detail and PDF reads recheck publication eligibility under the order lock and verify the private artifact's length and digest before returning content. This serializes authorization with laboratory withdrawal and invalidation. The endpoints return `private, no-store`, `no-referrer` and `nosniff`.
+
+A successful list access writes an audit event. Successful detail and PDF access record only the opaque version reference. Denials use an operation name without a target identifier. Result values, search terms and private storage names stay out of these events. Deployment logs for patient routes need equivalent query and identifier minimization. The portal holds its preview URL temporarily and clears it on leaving the report or revalidating access. A PDF already downloaded to a device cannot be remotely revoked.
+
+## Laboratory staff workspace access
+
+The auth/me permission projections only advertise laboratory permissions from explicit active grants within the corresponding scope. Administrator and superuser account flags supply no implicit laboratory authority. The backend still checks professional registration, department, patient restrictions, revisions, idempotency and confirmation for each operation. The frontend renders generic request failures and keeps scoped results, labels and private PDF previews in memory.
+
+## Analyzer credentials and private transport evidence
+
+The synthetic analyzer gate is off by default and reuses the isolated loopback checks. Staff manage device metadata through explicit action grants, and machines use one-time-issued high-entropy credentials. The server stores credential digests and encrypts original payload bytes. Staff have no endpoint for these payloads. Security audits use only opaque local references and coded outcomes. Revalidate live scope and credential state before writing each receipt. See [C4A6A analyzer foundation](phase-c4a6a-analyzer-foundation.md).
+
+## Analyzer review and import scope
+
+Analyzer review requires an explicit active grant, professional eligibility and applicable department and patient access. Import also requires result-entry authority and current assignment. The working revision and specimen are rechecked under the existing transaction locks. Raw payloads stay private.
+
+## Clinical laboratory access
+
+C4A7C uses existing clinical and laboratory permissions, active treatment
+relationships and independently checked patient access. Issued-report access
+and private downloads are audited. See [the integration policy](phase-c4a7c-emr-lis-integration.md).
+
+
+## C4A7D clinical integration
+
+Encounter-linked ordering requires the treating doctor and current operation permissions. Issued-report access rechecks the treatment relationship and patient privacy. Laboratory activity remains restricted to isolated synthetic databases. See [C4A7C](phase-c4a7c-emr-lis-integration.md).

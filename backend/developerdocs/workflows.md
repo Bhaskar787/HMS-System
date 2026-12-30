@@ -125,3 +125,116 @@ only when authorized. A separate eligible staff member must approve requests.
 If access is denied, check active staff, role validity, facility scope and
 module flags before considering any permission change. See
 [security](security.md) for provisioning.
+
+### Shared visit integrity
+
+Scheduled booking and walk-in issuance check the same active-visit boundary
+under the practitioner lock. Rescheduling replaces the original transactionally.
+See [visit integrity](phase-c1i3b-visit-integrity.md).
+
+## C1I3C queue lifecycle integration
+
+Lifecycle previews include unresolved walk-in counts. Resolve affected work through authorized workflows before deactivation or departure. Suspension remains available for security incidents. See [C1I3C](phase-c1i3c-queue-lifecycle.md).
+
+## C1I3D discovery and scope
+
+Historical appointment filters, booking availability and walk-in discovery use separate authorized data sources. See [scope alignment](phase-c1i3d-scope-alignment.md) for permissions and endpoint details.
+
+## C1I3D scope alignment
+
+For booking use available slots, for walk-in issuance use eligible walk-in sessions, and for history use authorized historical records. Switching operational department reloads permissions and clears old workspace data.
+
+
+## C1I3E queue dashboard
+
+The staff dashboard separates scheduled appointments from walk-in activity. Use the operational department selector, date control and refresh to review authorized queue totals. See [C1I3E](phase-c1i3e-queue-dashboard-alignment.md).
+
+
+## C1I4A public queue
+
+Public ticket QR links open /t/:code. Waiting-hall displays use /board/:code. See [C1I4A](phase-c1i4a-public-queue-integration.md).
+
+
+## C1I4B queue audit
+
+Ticket transitions and waiting-hall board changes record transactional security events. See the [C1I4B coverage matrix](phase-c1i4b-transactional-audit.md).
+
+
+## Queue and clinical handover
+
+The handover covers ticket states, calling order, board rotation, printing acceptance and future encounter boundaries. See [C1I6 queue handover](phase-c1i6-queue-handover.md).
+
+
+## C4A3A synthetic laboratory orders
+
+An eligible doctor in the requesting department submits exact published
+versions. The transaction expands panel members, issues an accession and
+records an idempotency receipt. The authorized doctor can retrieve the order
+or request early cancellation. A different authorized lab actor in the
+performing department can complete that cancellation. Historical lines and
+accession identity remain attached to the order. See
+[C4A3A order lifecycle](phase-c4a3a-laboratory-orders.md).
+
+## C4A3B synthetic collection
+
+The collector opens an outstanding request, confirms synthetic identity, selects pinned compatible requirements and collects into one protected specimen. First collection advances order progress and closes early cancellation. Staff can issue and reprint its synthetic label while current scope allows. See [C4A3B workflow](phase-c4a3b-specimen-collection.md).
+
+
+## C4A3C specimen disposition
+
+A scoped lab actor receives an exact scanned specimen, then accepts or rejects through a distinct command. Invalidation of an accepted specimen removes dependent readiness. An approved recollection request reopens collection for affected slots while preserving history and requires a newly issued barcode. See [C4A3C](phase-c4a3c-specimen-disposition.md).
+
+## C4A4A manual bench workflow
+
+Receive and accept every required specimen, then claim or assign work. Open a result, record typed observations under optimistic revision control and seal the revision for independent verification. If a pinned specimen is invalidated, collect and accept the replacement before opening another numbered result.
+
+[C4A4A result entry](phase-c4a4a-laboratory-result-entry.md)
+
+## C4A4B result review and correction
+
+The assigned technologist seals complete observations. An independent technologist verifies or returns them. An independent pathologist authorizes or returns the verified result. Correction opens a new numbered revision with a current accepted baseline and requires fresh review.
+
+[C4A4B laboratory result authorization](phase-c4a4b-laboratory-result-authorization.md)
+
+## C4A4C critical communication and exceptions
+
+Assess the sealed result after independent verification. For a matched result, verify the original ordering clinician and record a synthetic attempt only after authorization. A delivered notification can be acknowledged by that clinician. Failure, missing recipients, unresolved rules and invalidity remain explicit.
+
+[C4A4C critical result communication](phase-c4a4c-critical-result-communication.md)
+
+## C4A5A complete synthetic reports
+
+Prepare a complete report from independently authorized tests. Render the sealed snapshot privately and review the eligible internal version. Invalidating a pinned specimen retains the old version and blocks ordinary artifact access.
+
+[C4A5A report foundation](phase-c4a5a-laboratory-report-foundation.md)
+
+## C4A5B report lifecycle
+
+Issue the current complete verified artifact after the synthetic critical gate passes. Explicitly authorize disclosure for that issue if appropriate. Register an eligible replacement as an amendment and issue it separately. Withdraw an issue using a reasoned state-bound confirmation.
+
+[C4A5B report lifecycle](phase-c4a5b-report-lifecycle.md)
+
+## Patient access to a laboratory report
+
+A Pathologist issues an eligible private report and separately clears its exact version for portal disclosure. In an isolated synthetic portal test the patient signs in with OTP, opens My Reports, and can filter the list, read the authorized version and preview or download its PDF. Withdrawal and invalidation block subsequent access. An amended version becomes visible only after its own issuance and disclosure decision. See the [C4A5C workflow and evidence](phase-c4a5c-patient-portal-reports.md).
+
+## Integrated laboratory staff workspace
+
+Carepoint staff open Laboratory from the sidebar and select an authorized operational department. The catalogue uses facility-wide context for edits and publication. Staff work through the scoped order, collection, receiving, result worklist, review, critical communication and report pages. Issuance and portal disclosure are separate decisions for the exact report version. See the [laboratory workflow diagram](diagrams/laboratory-workspace.mmd) and [acceptance record](phase-c4a5d-laboratory-workspace-acceptance.md).
+
+## Synthetic analyzer review
+
+A scoped reviewer validates the message against its exact active profile and accepted specimen. The assigned eligible technologist imports all validated observations into the specified working results. Normal submission, independent verification and authorization follow.
+
+## Synthetic encounter laboratory workflow
+
+The treating doctor selects published tests in the visit workspace. Laboratory
+staff independently collect and process specimens, verify results and authorize
+reports. The doctor can view eligible issued reports while the treatment
+relationship remains active. Portal disclosure remains an independent decision.
+See [C4A7C](phase-c4a7c-emr-lis-integration.md).
+
+
+## C4A7D synthetic clinical acceptance
+
+The doctor orders from the encounter, laboratory staff process specimens and independently review results, and the pathologist issues and separately clears the report for the patient. The [acceptance checklist](phase-c4a7d-final-integration-acceptance.md) separates EMR completion from LIS work.

@@ -234,11 +234,7 @@ class SchedulingAdminSecurityTests(TestCase):
         )
         headers = self._login(superuser)
         response = self.client.get(self._url(Appointment, "changelist"), **headers)
-        self.assertEqual(response.status_code, 200)
-        visible_ids = set(response.context["cl"].result_list.values_list("pk", flat=True))
-        self.assertIn(self.visible_appointment.pk, visible_ids)
-        self.assertNotIn(self.restricted_appointment.pk, visible_ids)
-        self.assertNotIn(self.merged_appointment.pk, visible_ids)
+        self.assertEqual(response.status_code, 403)
 
     def test_no_inline_or_foreign_key_selector_can_create_or_reassign_scheduling_data(self):
         from django.contrib import admin

@@ -22,3 +22,6 @@ rpds-py==2026.9.1
 sqlparse==0.6.1
 uritemplate==4.2.0
 redis==6.4.0
+
+reportlab==4.4.10
+nepali-datetime==1.0.8.5

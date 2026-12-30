@@ -1,15 +1,17 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fetchMe, getFacility, isLoggedIn, login, logout, setupPassword, setFacility as persistFacility, type Me } from "./api";
-import { setStaffDepartment, staffSession } from "../../shared/api/client";
+import { getStaffDepartment, setStaffDepartment, staffSession } from "../../shared/api/client";
 import { ApiError, SessionChangedError } from "../../shared/api/session";
 import { switchFacilityContext } from "./facilityContext";
-import { authorizationScope } from "./access";
+import { authorizationScope, defaultStaffDepartment } from "./access";
 
 type AuthContextValue = {
   user: Me | null;
   status: "loading" | "authenticated" | "anonymous" | "expired" | "unavailable";
   facility: string;
+  department: string | null;
+  switchDepartment: (department: string | null) => Promise<void>;
   switchFacility: (facility: string) => Promise<void>;
   signIn: (username: string, password: string, facility: string) => Promise<string | null>;
   completePasswordSetup: (token: string, password: string) => Promise<void>;
@@ -22,7 +24,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Me | null>(null);
   const [status, setStatus] = useState<AuthContextValue["status"]>(() => isLoggedIn() ? "loading" : "anonymous");
   const [facility, setFacility] = useState(getFacility);
+  const [department, setDepartment] = useState(getStaffDepartment);
   const facilitySwitchInFlight = useRef(false);
+  const departmentSwitchInFlight = useRef(false);
   const scope = useRef("");
 
   const applyUser = useCallback((profile: Me | null) => {
@@ -31,14 +35,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       scope.current = next;
       staffSession.resetRequests();
     }
-    setStaffDepartment(profile?.staff?.facility === profile?.facility ? profile?.staff?.department ?? null : null);
+    if (!profile) setStaffDepartment(null);
+    setDepartment(getStaffDepartment());
     setUser(previous => JSON.stringify(previous) === JSON.stringify(profile) ? previous : profile);
   }, []);
 
   const reloadUser = useCallback(async () => {
     const version = staffSession.version();
     const selectedFacility = getFacility();
-    const profile = await fetchMe();
+    let profile = await fetchMe();
+    const selected = getStaffDepartment();
+    const valid = selected && profile.operational_departments?.some(item => item.code === selected);
+    const desired = valid ? selected : defaultStaffDepartment(profile);
+    if (selected !== desired) {
+      setStaffDepartment(desired);
+      profile = await fetchMe();
+    }
     if (version !== staffSession.version() || selectedFacility !== getFacility()) throw new SessionChangedError();
     if (profile.facility?.toUpperCase() !== selectedFacility.toUpperCase()) {
       throw new Error("This account does not have access to the selected facility.");
@@ -46,6 +58,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     applyUser(profile); setStatus("authenticated"); setFacility(selectedFacility);
     return profile;
   }, [applyUser]);
+
+  const switchDepartment = useCallback(async (next: string | null) => {
+    if (departmentSwitchInFlight.current) throw new Error("A department change is already in progress.");
+    if (next && !user?.operational_departments?.some(item => item.code === next)) throw new Error("Select an authorized department.");
+    if (!next && !user?.facility_wide_scope) throw new Error("Select an assigned department.");
+    const previous = getStaffDepartment();
+    if (previous === next) return;
+    departmentSwitchInFlight.current = true;
+    setStaffDepartment(next); setStatus("loading");
+    try { await reloadUser(); }
+    catch (error) {
+      setStaffDepartment(previous);
+      try { await reloadUser(); } catch { setStatus("unavailable"); }
+      throw error;
+    } finally { departmentSwitchInFlight.current = false; }
+  }, [user, reloadUser]);
 
   useEffect(() => {
     let active = true;
@@ -152,12 +180,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         requestedFacility: value, currentFacility: facility, currentUser: user,
         isCurrent: () => version === staffSession.version(),
         revalidatePrevious: true, onRestoreFailed: () => staffSession.clear(true),
-        fetchProfile: fetchMe, persistFacility, setFacility, setUser: applyUser, setStatus,
+        fetchProfile: async () => {
+          let profile = await fetchMe();
+          const current = getStaffDepartment();
+          const desired = current && profile.operational_departments?.some(item => item.code === current)
+            ? current : defaultStaffDepartment(profile);
+          if (current !== desired) { setStaffDepartment(desired); profile = await fetchMe(); }
+          return profile;
+        }, persistFacility, setFacility, setUser: applyUser, setStatus,
       });
     } finally { facilitySwitchInFlight.current = false; }
   }, [facility, user, applyUser]);
-  const value = useMemo(() => ({ user, status, facility, switchFacility, signIn, signOut, reloadUser, completePasswordSetup }),
-    [user, status, facility, switchFacility, signIn, signOut, reloadUser, completePasswordSetup]);
+  const value = useMemo(() => ({ user, status, facility, department, switchDepartment, switchFacility, signIn, signOut, reloadUser, completePasswordSetup }),
+    [user, status, facility, department, switchDepartment, switchFacility, signIn, signOut, reloadUser, completePasswordSetup]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 export function useAuth() {

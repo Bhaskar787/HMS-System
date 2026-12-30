@@ -21,6 +21,11 @@ class Weekday(models.IntegerChoices):
 
 
 class DoctorSchedule(TimeStampedModel):
+    class SessionType(models.TextChoices):
+        # Two kinds of shift that never overlap for one doctor:
+        APPOINTMENT = "appointment", "Appointment (timed slots for online and desk bookings)"
+        WALK_IN = "walk_in", "Walk-in (token queue, no booked times)"
+
     facility = models.ForeignKey(
         "core.Facility", on_delete=models.PROTECT, related_name="doctor_schedules"
     )
@@ -38,6 +43,15 @@ class DoctorSchedule(TimeStampedModel):
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
+    session_type = models.CharField(
+        max_length=12, choices=SessionType.choices, default=SessionType.APPOINTMENT,
+        help_text="Appointment sessions get timed slots; walk-in sessions give out tokens.",
+    )
+    room = models.CharField(max_length=40, blank=True, help_text="Where the doctor sits, e.g. Room 3")
+    walk_in_cutoff_minutes = models.PositiveSmallIntegerField(
+        default=30,
+        help_text="Walk-in sessions only: no new tickets this many minutes before the session ends.",
+    )
 
     class Meta:
         ordering = ["practitioner_id", "weekday", "start_time"]
@@ -68,8 +82,30 @@ class DoctorSchedule(TimeStampedModel):
             staff = self.practitioner.staff
             if staff.facility_id != self.facility_id:
                 raise ValidationError({"practitioner": "Practitioner's staff facility must match the schedule facility."})
-            if staff.department_id and staff.department_id != self.department_id:
-                raise ValidationError({"practitioner": "Practitioner's staff department must match the schedule department."})
+        if self.is_walk_in and self.start_time and self.end_time and self.slot_minutes and self.walk_in_capacity < 1:
+            raise ValidationError({
+                "walk_in_cutoff_minutes": "No walk-in ticket would fit: the session length minus the cut-off "
+                "must be at least one appointment length.",
+            })
+
+    @property
+    def is_walk_in(self):
+        return self.session_type == self.SessionType.WALK_IN
+
+    @property
+    def session_minutes(self):
+        """Length of the session in minutes, e.g. 11:00 to 13:00 = 120."""
+        start = self.start_time.hour * 60 + self.start_time.minute
+        end = self.end_time.hour * 60 + self.end_time.minute
+        return end - start
+
+    @property
+    def walk_in_capacity(self):
+        """How many walk-in tickets one session can take:
+        (session length - cut-off) / minutes per patient. 0 for appointment sessions."""
+        if not self.is_walk_in:
+            return 0
+        return max(0, (self.session_minutes - self.walk_in_cutoff_minutes) // self.slot_minutes)
 
     def save(self, *args, **kwargs):
         self.full_clean()
@@ -131,8 +167,6 @@ class Slot(TimeStampedModel):
             staff = self.practitioner.staff
             if staff.facility_id != self.facility_id:
                 raise ValidationError({"practitioner": "Practitioner's staff facility must match the slot facility."})
-            if staff.department_id and staff.department_id != self.department_id:
-                raise ValidationError({"practitioner": "Practitioner's staff department must match the slot department."})
 
     def save(self, *args, **kwargs):
         self.full_clean()

@@ -1,0 +1,17 @@
+flowchart TD
+    V[Independently verified sealed result] --> AS[Pinned critical rule assessment]
+    AS --> W[Within limits or unresolved rule exception]
+    AS --> M[Critical rule matched]
+    M --> E{Original ordering Doctor eligible?}
+    E -->|No| U[Recipient unresolved]
+    E -->|Yes| P[Communication pending]
+    U -->|Recheck same Doctor| E
+    P -->|After authorization and explicit simulation| D{Synthetic outcome}
+    D -->|Failure| F[Failed attempt retained]
+    F -->|Manual retry| P
+    D -->|Recorded delivery| A[Acknowledgment pending]
+    A -->|Exact authorized recipient| K[Acknowledged]
+    P -->|Return, supersession or invalidation| H[Retain history and block action]
+    A -->|Specimen invalidation| H
+    K -->|Specimen invalidation| H
+    H -->|New accepted and independently verified revision| AS

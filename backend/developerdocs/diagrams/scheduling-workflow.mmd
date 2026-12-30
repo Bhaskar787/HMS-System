@@ -4,7 +4,9 @@ flowchart LR
   Schedule -->|generate_slots| Slots[Slot rows]
   Slots --> Free[Facility-scoped availability]
   Patient[Patient UUID] --> Booking[Transactional booking]
-  Free --> Booking
+  Free --> Check[Shared active visit check under practitioner lock]
+  WalkIn[Walk-in issuance] --> Check
+  Check --> Booking
   Booking --> Held[held]
   Booking --> Booked[booked]
   Held -->|confirm| Booked

@@ -210,12 +210,11 @@ class PatientAdminSecurityTests(TestCase):
         # Superuser facility selection follows the API's default (first active
         # facility) unless an explicit facility header is supplied.
         superuser_list = self.client.get(urls["list"])
-        self.assertEqual(superuser_list.status_code, 200)
-        self.assertNotContains(superuser_list, self.restricted_patient.name)
+        self.assertEqual(superuser_list.status_code, 403)
         restricted_superuser_detail = self.client.get(
             reverse("admin:patients_patient_change", args=[self.restricted_patient.pk])
         )
-        self.assertEqual(restricted_superuser_detail.status_code, 302)
+        self.assertEqual(restricted_superuser_detail.status_code, 403)
 
     def test_patient_is_read_only_and_cannot_bypass_registration_or_delete(self):
         urls = self.urls("patient", self.patient.pk)

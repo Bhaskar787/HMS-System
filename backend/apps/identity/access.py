@@ -40,7 +40,14 @@ def facility_for_request(request) -> Facility | None:
 def department_scope_is_valid(request) -> bool:
     """An unknown or cross-facility department must not become a wider scope."""
     code = request.headers.get("X-Department-Code") or request.GET.get("department")
-    return not code or department_for_request(request) is not None
+    if not code:
+        return True
+    department = department_for_request(request)
+    if not department:
+        return False
+    return active_role_assignments(request.user).filter(facility=department.facility).filter(
+        Q(department__isnull=True) | Q(department=department)
+    ).exists()
 
 
 def department_for_request(request) -> Department | None:
@@ -52,9 +59,13 @@ def department_for_request(request) -> Department | None:
         # An invalid or cross-facility department must not silently widen the
         # request to every department assignment.
         return Department.objects.filter(facility=facility, code=code, is_active=True).first()
-    staff = staff_profile_for(request.user)
-    if staff is not None and staff.facility_id == facility.id and staff.department_id:
-        return staff.department if staff.department.is_active else None
+    # Infer only an unambiguous assigned scope, never the profile's home.
+    assignments = active_role_assignments(request.user).filter(facility=facility)
+    if assignments.filter(department__isnull=True).exists():
+        return None
+    ids = list(assignments.exclude(department__isnull=True).values_list("department_id", flat=True).distinct()[:2])
+    if len(ids) == 1:
+        return Department.objects.filter(pk=ids[0], facility=facility, is_active=True).first()
     return None
 
 
@@ -77,23 +88,19 @@ def granted_permission_codes(user, *, facility=None, department=None, explicit_o
         return set()
     if not getattr(user, "is_active", False):
         return set()
-    if getattr(user, "is_superuser", False) and not explicit_only:
-        staff = staff_profile_for(user)
-        if staff is not None and (
-            staff.status != StaffProfile.Status.ACTIVE or not staff.facility.is_active
-        ):
-            return set()
-        from .rbac_catalog import all_permission_codes, permission_code
-
-        return {permission_code(module, action) for module, action in all_permission_codes()}
+    # Global system administration remains available without an operational
+    # assignment. Clinical and facility operations always require explicit grants.
+    system_codes = {"admin.read", "admin.write"} if getattr(user, "is_superuser", False) and not explicit_only else set()
+    if facility is None:
+        return system_codes
     group_ids = list(_scoped_assignments(user, facility, department).values_list("group_id", flat=True))
     if not group_ids:
-        return set()
+        return system_codes
     from .rbac_catalog import all_permission_codes, permission_code
     catalog = {permission_code(module, action) for module, action in all_permission_codes()}
-    return set(
+    return system_codes | (set(
         RolePermission.objects.filter(group_id__in=group_ids).values_list("permission__code", flat=True)
-    ) & catalog
+    ) & catalog)
 
 
 def effective_permission_codes(user, *, facility=None, department=None) -> set[str]:
@@ -113,3 +120,10 @@ def user_has_permission(user, permission_code: str, *, facility=None, department
     return permission_code in effective_permission_codes(
         user, facility=facility, department=department
     )
+
+
+def user_has_scoped_permission(user, permission_code, *, facility, department=None):
+    """Operational authority must come from an assignment at this exact scope."""
+    return bool(facility and is_module_enabled(facility, permission_code.split(".", 1)[0])
+        and permission_code in granted_permission_codes(
+            user, facility=facility, department=department, explicit_only=True))

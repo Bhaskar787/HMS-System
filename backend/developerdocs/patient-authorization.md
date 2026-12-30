@@ -84,3 +84,17 @@ shows separate loading, denied and service-error states. A 403 from departments,
 requests or grants can indicate missing active staff, facility scope, module or
 permission. Refresh the signed-in session after provisioning. See
 [security](security.md) for the provisioning procedure.
+
+## C1I3D scope alignment
+
+Operational department scope comes from active role assignments, independently of the staff home department. Patient department grants remain separately required under the existing privacy policy. Queue or scheduling access does not grant longitudinal patient access.
+
+
+## Queue patient access
+
+Queue issuance does not create patient department grants. Existing patient privacy and explicit grant checks remain authoritative. See [C1I6 queue handover](phase-c1i6-queue-handover.md).
+
+
+## C4A7D clinical report access
+
+A current treatment relationship and existing patient access checks remain necessary for doctor report access. Portal access independently requires ownership, consent and explicit report clearance. See [C4A7C](phase-c4a7c-emr-lis-integration.md).

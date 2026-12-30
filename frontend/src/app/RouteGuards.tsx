@@ -2,7 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../features/auth/AuthProvider";
-import { canAccessOwnPractitionerSetup, canManagePatientAccess, canViewOwnClinicSessions, hasPermission, isModuleEnabled } from "../features/auth/access";
+import { canAccessOwnPractitionerSetup, canUseQueue, canManagePatientAccess, canViewOwnClinicSessions, hasPermission, isModuleEnabled } from "../features/auth/access";
 import { routes } from "./routePaths";
 import { canAccessAdminFeatures } from "./workspaceAccess";
 
@@ -34,6 +34,11 @@ export function AuthenticatedRoute() {
 export function PermissionRoute({ permission }: { permission: string }) {
   const { user } = useAuth();
   return hasPermission(user, permission) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
+}
+
+export function QueuePermissionRoute({ permission }: { permission: string }) {
+  const { user } = useAuth();
+  return canUseQueue(user, permission) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
 }
 
 export function ModuleRoute({ module }: { module: string }) {

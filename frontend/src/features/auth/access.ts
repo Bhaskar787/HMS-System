@@ -13,8 +13,7 @@ function isOwnFacilityDoctor(user: Me | null): boolean {
     user
     && user.staff
     && user.staff.facility === user.facility
-    && user.roles.some((role) => role.role === "Doctor" && role.facility === user.facility
-      && (!role.department || role.department === user.staff?.department))
+    && user.roles.some((role) => role.role === "Doctor" && role.facility === user.facility)
     && isModuleEnabled(user, "appointments")
   );
 }
@@ -31,8 +30,20 @@ export function hasFacilityPermission(user: Me | null, permission: string): bool
   return Boolean(user?.staff && user.staff.facility === user.facility && user.facility_permissions?.includes(permission));
 }
 
+export function canUseQueue(user: Me | null, permission: string): boolean {
+  return hasStaffInFacility(user) && isModuleEnabled(user, "queue") &&
+    Boolean(user?.queue_permissions?.includes(permission));
+}
+
 export function hasStaffInFacility(user: Me | null): boolean {
   return Boolean(user?.facility && user.staff?.facility === user.facility);
+}
+
+/** Select an assigned department only when no facility-wide role is active. */
+export function defaultStaffDepartment(user: Me | null): string | null {
+  if (!user?.facility || user.staff?.facility !== user.facility) return null;
+  if (user.roles.some(role => role.facility === user.facility && !role.department)) return null;
+  return user.roles.find(role => role.facility === user.facility && role.department)?.department ?? null;
 }
 
 export function canManageFacilityScheduleLifecycle(user: Me | null): boolean {
@@ -55,9 +66,40 @@ export function authorizationScope(user: Me | null): string {
   return JSON.stringify([
     user.id, user.facility, user.staff?.staff_code, user.staff?.facility, user.staff?.department,
     user.is_superuser, user.must_change_password, user.permissions.slice().sort(),
-    (user.facility_permissions ?? []).slice().sort(),
+    (user.facility_permissions ?? []).slice().sort(), (user.queue_permissions ?? []).slice().sort(),
     user.modules.map(m => [m.code, m.is_enabled]).sort(),
     user.roles.map(r => [r.role, r.facility, r.department, r.valid_from, r.valid_to]).sort(),
     user.administration?.department, (user.administration?.delegatable_roles ?? []).slice().sort(),
   ]);
+}
+
+export const labSections = [
+  { key: "catalogue", title: "Catalogue", grants: ["catalog_read"] },
+  { key: "orders", title: "Orders", grants: ["clinical_read", "worklist_read"] },
+  { key: "collection", title: "Collection", grants: ["collect"] },
+  { key: "receiving", title: "Receiving", grants: ["specimen_disposition"] },
+  { key: "worklist", title: "Result worklist", grants: ["worklist_read"] },
+  { key: "review", title: "Result review", grants: ["result_verify", "result_authorize"] },
+  { key: "analyzer", title: "Analyzer inbox", grants: ["worklist_read"] },
+  { key: "devices", title: "Analyzer devices", grants: [] },
+  { key: "critical", title: "Critical communication", grants: ["critical_notify", "critical_ack"] },
+  { key: "reports", title: "Reports", grants: ["report_internal_read", "report_prepare", "report_history"] },
+] as const;
+
+export function labGrant(user: Me | null, grant: string, facilityWide = false) {
+  return hasStaffInFacility(user) && isModuleEnabled(user, "laboratory") &&
+    Boolean((facilityWide ? user?.facility_permissions : user?.permissions)?.includes("laboratory." + grant));
+}
+
+export function analyzerGrant(user: Me | null, grant: "configure" | "approve_profile" | "review") {
+  return hasStaffInFacility(user) && isModuleEnabled(user, "laboratory") &&
+    isModuleEnabled(user, "analyzers") && hasPermission(user, "analyzers." + grant);
+}
+
+export function visibleLabSections(user: Me | null) {
+  return labSections.filter(section => {
+    if (section.key === "devices") return analyzerGrant(user, "configure") || analyzerGrant(user, "approve_profile");
+    return section.grants.some(grant => labGrant(user, grant)) &&
+      (section.key !== "analyzer" || analyzerGrant(user, "review"));
+  });
 }

@@ -1,0 +1,15 @@
+stateDiagram-v2
+    [*] --> submitted
+    submitted --> cancellation_requested: Request before collection
+    cancellation_requested --> cancelled: Lab disposition of the request
+    submitted --> in_progress: Collect first specimen
+    in_progress --> in_progress: Collect a remaining slot
+    state "Specimen and label" as label_flow {
+        [*] --> collected
+        collected --> label_issued: Issue label
+        label_issued --> label_issued: Reprint same barcode
+    }
+    note right of in_progress
+        Each collection creates one specimen.
+        Receipt and physical disposition are C4A3C.
+    end note

@@ -49,6 +49,10 @@ export type PractitionerChoice = {
 export type SchedulingDepartment = { id: number; code: string; name: string; practitioner_count: number };
 
 export const fetchSchedulingDepartments = () => api<SchedulingDepartment[]>("/api/v1/scheduling/departments/");
+export const fetchAppointmentFilterOptions = () => api<{
+  departments: SchedulingDepartment[];
+  practitioners: { id: number; name: string; department_id: number }[];
+}>("/api/v1/scheduling/appointments/filter-options/");
 export const searchPractitioners = (query = "", departmentCode = "") => {
   const params = new URLSearchParams();
   if (query.trim()) params.set("q", query.trim());

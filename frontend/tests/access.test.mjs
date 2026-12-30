@@ -35,6 +35,30 @@ test("access checks use backend permission codes and enabled module flags", asyn
   const viewer = { ...doctor, permissions: ["appointments.read"] };
   assert.equal(canViewOwnClinicSessions(viewer), true);
   assert.equal(canAccessOwnPractitionerSetup(viewer), false);
-  assert.equal(canViewOwnClinicSessions({ ...viewer, roles: [{ role: "Doctor", facility: "A01", department: "OTHER" }] }), false);
+  assert.equal(canViewOwnClinicSessions({ ...viewer, roles: [{ role: "Doctor", facility: "A01", department: "OTHER" }] }), true);
   assert.equal(canViewOwnClinicSessions({ ...viewer, modules: [] }), false);
+});
+
+test("queue controls require explicit staff grants in the selected facility", async () => {
+  const { canUseQueue } = await loadAccess();
+  const account = {
+    facility: "A01", staff: { facility: "A01" }, is_superuser: true,
+    permissions: ["queue.write"], modules: [{ code: "queue", is_enabled: true }],
+    queue_permissions: [],
+  };
+  assert.equal(canUseQueue(account, "queue.write"), false);
+  assert.equal(canUseQueue({ ...account, queue_permissions: ["queue.write"] }, "queue.write"), true);
+  assert.equal(canUseQueue({ ...account, staff: { facility: "B02" }, queue_permissions: ["queue.write"] }, "queue.write"), false);
+  assert.equal(canUseQueue({ ...account, modules: [], queue_permissions: ["queue.write"] }, "queue.write"), false);
+});
+
+test("home department does not narrow a facility-wide assignment", async () => {
+  const { defaultStaffDepartment } = await loadAccess();
+  const user = { facility: "A01", staff: { facility: "A01", department: "MED" },
+    roles: [{ facility: "A01", department: null }] };
+  assert.equal(defaultStaffDepartment(user), null);
+  assert.equal(defaultStaffDepartment({ ...user, roles: [{ facility: "A01", department: "MED" }] }), "MED");
+  assert.equal(defaultStaffDepartment({ ...user, roles: [{ facility: "B02", department: null }] }), null);
+  assert.equal(defaultStaffDepartment({ ...user, roles: [{ facility: "A01", department: "SURG" }] }), "SURG");
+  assert.equal(defaultStaffDepartment(null), null);
 });

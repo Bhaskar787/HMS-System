@@ -23,6 +23,9 @@ class DelegationSecurityTests(APITestCase):
         self.nurse = self.staff("nurse", "Nurse", self.surg)
         self.it = self.staff("it", "IT administrator")
         self.root = User.objects.create_superuser(username="root", password="Test-only-strong-password")
+        StaffProfile.objects.create(user=self.root, staff_code="ROOT", full_name="Root", facility=self.facility)
+        RoleAssignment.objects.create(user=self.root, group=Group.objects.get(name="Hospital administrator"),
+                                      facility=self.facility, valid_from=timezone.localdate())
         self.client.credentials(HTTP_X_FACILITY_CODE="B31")
         self.client.force_authenticate(self.facility_admin)
 

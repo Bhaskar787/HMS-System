@@ -62,6 +62,26 @@ test("permission change requires review and displays global impact warning", asy
   assert.match(markup, /Review and save permissions/);
 });
 
+test("permission editor includes special permissions and expandable module controls", async () => {
+  const { RBACMatrix } = await loadMatrix();
+  const codes = ["registration.read", "registration.grant_patient_access", "registration.revoke_patient_access"];
+  const admin = {
+    loading: false, loadError: null, modules: [{ code: "registration", name: "Registration" }],
+    matrix: [{ role: "Hospital administrator", permissions: codes }],
+    selectedRole: "Hospital administrator", roles: [{ name: "Hospital administrator" }],
+    permissionCodes: codes, editedPermissions: codes, savingPermissions: false,
+    onRoleSelect() {}, toggleRolePermission() {}, onSaveRolePermissions() {},
+  };
+  const markup = renderToStaticMarkup(createElement(RBACMatrix, { admin, canAdmin: true }));
+  assert.match(markup, /Expand all/);
+  assert.match(markup, /Collapse all/);
+  assert.match(markup, /registration\.grant_patient_access/);
+  assert.match(markup, /registration\.revoke_patient_access/);
+  assert.match(markup, /3 of 3 granted/);
+  assert.match(markup, /<details/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(RBACMatrix, { admin, canAdmin: false })), /Edit role permissions/);
+});
+
 test("role matrix provides loading, empty and error states", async () => {
   const { RBACMatrix } = await loadMatrix();
   const base = { modules: [], matrix: null, roles: [], permissionCodes: [], selectedRole: "", editedPermissions: [], onRoleSelect() {}, toggleRolePermission() {}, onSaveRolePermissions() {}, savingPermissions: false };

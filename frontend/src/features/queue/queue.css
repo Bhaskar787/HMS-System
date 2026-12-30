@@ -1,0 +1,236 @@
+/* Walk-in queue screens. Reuses the shared card, list and dialog styles from App.css. */
+
+/* --- desk: issue form --- */
+.walkin-issue { display: grid; gap: 14px; }
+.walkin-issue > h2 { margin: 0; }
+.walkin-issue-grid { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr); gap: 12px; align-items: start; }
+.walkin-issue-grid label, .walkin-confirm label, .walkin-patient-search label { display: grid; gap: 6px; }
+.walkin-issue-grid label { position: relative; }
+
+.walkin-session { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; padding: 14px 16px; border: 1px solid #d9e6f7; border-radius: 10px; background: #f5f9fe; }
+.walkin-session h3 { margin: 2px 0 4px; color: #2c405b; font-size: calc(15px * var(--hms-text-scale, 1)); }
+.walkin-session p { margin: 0 0 3px; color: #5d6e83; }
+.walkin-session-stats { display: flex; gap: 22px; align-items: center; }
+.walkin-session-stats div { display: grid; gap: 2px; text-align: right; }
+.walkin-session-stats span { color: #7b8ba1; font-size: calc(10px * var(--hms-text-scale, 1)); }
+.walkin-session-stats strong { color: #234a7c; font-size: calc(18px * var(--hms-text-scale, 1)); }
+
+.walkin-patient { display: grid; gap: 12px; }
+.walkin-patient-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.walkin-confirm { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) minmax(220px, 1.4fr); gap: 12px; align-items: start; }
+.walkin-confirm-summary { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+.walkin-confirm-summary p { margin: 0; color: #40536d; }
+.walkin-confirm-summary .button { margin-top: 6px; justify-self: start; }
+.walkin-list-tools { grid-template-columns: repeat(4, minmax(118px, 1fr)) auto; }
+/* The global "button:hover" colour would turn these list rows dark blue; keep them light. */
+.walkin-issue .practitioner-options button:hover:not(:disabled),
+.walkin-issue .patient-choice:hover:not(:disabled),
+.walkin-issue .patient-choice.selected { color: #30445e; background: #f1f6fd; }
+.walkin-issue .patient-choice.selected { box-shadow: inset 3px 0 0 #3b72b4; }
+.walkin-issue .patient-choice, .walkin-issue .practitioner-options button { display: grid; justify-content: stretch; justify-items: start; text-align: left; }
+
+@media (max-width: 860px) {
+  .walkin-issue-grid, .walkin-confirm { grid-template-columns: 1fr; }
+  .walkin-session-stats div { text-align: left; }
+  .walkin-list-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 480px) {
+  .walkin-list-tools { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* --- printed slip --- */
+.ticket-slip-dialog { width: min(100%, 380px); }
+.ticket-slip { display: grid; gap: 8px; padding: 14px; border: 1px dashed #b8c4ce; border-radius: 8px; color: #1d2b3c; background: #fff; font-size: 12px; }
+.ticket-slip header { display: grid; text-align: center; gap: 2px; }
+.ticket-slip header strong { font-size: 14px; }
+.ticket-slip header span { color: #5d6e83; }
+.ticket-slip-token { margin: 4px 0; text-align: center; font-size: 40px; font-weight: 800; letter-spacing: 1px; }
+.ticket-slip dl { display: grid; gap: 3px; margin: 0; }
+.ticket-slip dl div { display: grid; grid-template-columns: 92px 1fr; gap: 6px; }
+.ticket-slip dt { color: #5d6e83; }
+.ticket-slip dd { margin: 0; font-weight: 600; }
+.ticket-slip figure { display: grid; justify-items: center; gap: 2px; margin: 4px 0 0; }
+.ticket-slip figcaption { color: #5d6e83; font-size: 10px; }
+.ticket-slip-note { margin: 0; text-align: center; font-size: 11px; }
+.ticket-slip footer { text-align: center; color: #7b8ba1; font-size: 10px; }
+
+/* Only the slip goes on paper, sized for an 80 mm receipt printer (72 mm printable). */
+@media print {
+  @page { size: 80mm auto; margin: 4mm; }
+  html, body { background: #fff !important; }
+  body * { visibility: hidden !important; }
+  .ticket-slip, .ticket-slip * { visibility: visible !important; }
+  .ticket-slip { position: absolute; inset: 0 auto auto 0; width: 72mm; border: 0; padding: 0; }
+}
+
+/* --- doctor's queue --- */
+.queue-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.queue-counts div { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.queue-counts span { color: #7b8ba1; font-size: calc(10px * var(--hms-text-scale, 1)); }
+.queue-counts strong { color: #234a7c; font-size: calc(20px * var(--hms-text-scale, 1)); }
+.queue-now-body { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 20px; align-items: center; }
+.queue-now-token { min-width: 130px; padding: 14px 18px; border-radius: 12px; color: #fff; background: #285fa8; text-align: center; font-size: calc(34px * var(--hms-text-scale, 1)); font-weight: 800; letter-spacing: 1px; }
+.queue-now-patient h2 { margin: 0 0 4px; color: #23364f; font-size: calc(18px * var(--hms-text-scale, 1)); }
+.queue-now-patient p { margin: 0 0 6px; color: #5d6e83; }
+.queue-now-actions { display: grid; gap: 8px; }
+.queue-now-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.queue-now-empty p { margin: 0; color: #40536d; font-size: calc(13px * var(--hms-text-scale, 1)); }
+.queue-now-empty .button { min-width: 180px; min-height: 44px; font-size: calc(12px * var(--hms-text-scale, 1)); }
+@media (max-width: 860px) {
+  .queue-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .queue-now-body { grid-template-columns: 1fr; }
+}
+
+/* --- waiting-hall board (public, full screen) --- */
+.board-screen { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 2vh; overflow: auto; padding: 3vh 3vw; color: #f4f7fb; background: #0f2036; font-family: inherit; }
+.board-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 2vw; padding-bottom: 1.5vh; border-bottom: 2px solid #28476d; }
+.board-header h1 { margin: 0; font-size: clamp(24px, 3.6vw, 56px); font-weight: 750; }
+.board-header p { margin: 4px 0 0; color: #9db4d1; font-size: clamp(13px, 1.4vw, 22px); }
+.board-header-right { display: flex; align-items: center; gap: 1.5vw; }
+.board-clock { font-size: clamp(24px, 3.2vw, 52px); font-weight: 700; font-variant-numeric: tabular-nums; }
+.board-offline { color: #ffcf73; font-size: clamp(12px, 1.2vw, 18px); }
+.board-screen .board-sound { min-height: 0; padding: 8px 12px; border: 1px solid #3d6491; color: #cfe0f5; background: transparent; font-size: clamp(11px, 1vw, 15px); }
+/* The app's global h1, strong and table rules (dark text, sideways headers) are undone here. */
+.board-screen h1, .board-screen strong { color: #f4f7fb; }
+.board-table { width: 100%; border-collapse: collapse; font-size: clamp(16px, 2vw, 34px); }
+.board-table th, .board-table td { border: 0; white-space: normal; text-align: left; }
+.board-table thead th { height: auto; padding: 1.2vh 1vw; transform: none; writing-mode: horizontal-tb; color: #8fa9c9; font-size: clamp(11px, 1.1vw, 18px); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.board-table td { padding: 1.6vh 1vw; border-top: 1px solid #22405f; vertical-align: middle; }
+.board-doctor { font-weight: 650; }
+.board-room { color: #cfe0f5; }
+.board-token { display: inline-block; min-width: 4.5em; padding: .15em .5em; border-radius: .3em; color: #0f2036; background: #ffd75e; text-align: center; font-size: 1.35em; font-weight: 800; letter-spacing: .03em; }
+.board-token.appointment { background: #9fd8ff; }
+.board-next-list { display: flex; flex-wrap: wrap; gap: .5em; }
+.board-next-list span:not(.board-idle) { padding: .1em .45em; border: 1px solid #3d6491; border-radius: .3em; color: #e3ecf7; font-size: .85em; }
+.board-idle { color: #5f7c9f; }
+.board-table .board-waiting { font-variant-numeric: tabular-nums; text-align: center; }
+.board-row-called td { background: #1f4b7a; animation: board-flash 1s ease-in-out 4; }
+@keyframes board-flash { 50% { background: #2f6db0; } }
+.board-empty, .board-message p { color: #9db4d1; font-size: clamp(16px, 2vw, 28px); }
+.board-message { align-items: center; justify-content: center; text-align: center; }
+.board-message h1 { font-size: clamp(24px, 3vw, 48px); }
+.board-footer { margin-top: auto; color: #7f99ba; font-size: clamp(11px, 1.1vw, 18px); }
+
+/* --- patient's ticket page (public, phone) --- */
+.ticket-page { display: grid; min-height: 100vh; place-items: start center; padding: 24px 14px; background: #f1f5fa; }
+.ticket-card { display: grid; gap: 10px; width: min(100%, 420px); padding: 22px 20px; border: 1px solid #dde5ef; border-radius: 16px; background: #fff; box-shadow: 0 12px 40px rgba(10, 25, 48, .08); text-align: center; }
+.ticket-card h1 { margin: 0; color: #23364f; font-size: 20px; }
+.ticket-card p { margin: 0; color: #5d6e83; }
+.ticket-card-called { border-color: #2f9e6b; box-shadow: 0 0 0 3px rgba(47, 158, 107, .25); }
+.ticket-eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.ticket-token { color: #1d2b3c !important; font-size: 54px; font-weight: 800; letter-spacing: 1px; }
+.ticket-status { color: #285fa8 !important; font-size: 16px; font-weight: 700; }
+.ticket-card-called .ticket-status { color: #227a52 !important; }
+.ticket-text { font-size: 14px; }
+.ticket-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0; }
+.ticket-stats div { display: grid; gap: 2px; padding: 10px 6px; border-radius: 10px; background: #f2f6fc; }
+.ticket-stats span { color: #7b8ba1; font-size: 11px; }
+.ticket-stats strong { color: #234a7c; font-size: 20px; }
+.ticket-card dl { display: grid; gap: 6px; margin: 6px 0 0; text-align: left; }
+.ticket-card dl div { display: grid; grid-template-columns: 110px 1fr; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid #eef2f7; }
+.ticket-card dt { color: #7b8ba1; font-size: 13px; }
+.ticket-card dd { margin: 0; color: #23364f; font-size: 14px; font-weight: 600; }
+.ticket-footnote { font-size: 11px; line-height: 1.5; }
+
+/* --- boards admin --- */
+.boards-create { display: grid; gap: 12px; }
+.boards-create > h2 { margin: 0; }
+.boards-create-grid { display: grid; grid-template-columns: minmax(200px, 1.4fr) minmax(180px, 1fr) auto; gap: 12px; align-items: end; }
+.boards-create-grid label { display: grid; gap: 6px; }
+.boards-link { color: #5d6e83; font-size: calc(10px * var(--hms-text-scale, 1)); }
+@media (max-width: 860px) { .boards-create-grid { grid-template-columns: 1fr; } }
+
+/* Walk-in desk controls and ticket list */
+.walkin-issue { gap: 18px; }
+.walkin-issue-grid { grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr); gap: 16px; }
+.walkin-issue-grid select, .walkin-list-tools input, .walkin-list-tools select { width: 100%; min-width: 0; }
+.walkin-ticket-list .list-heading { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 14px; }
+.walkin-ticket-list .walkin-list-tools {
+  width: 100%; grid-template-columns: minmax(135px, 1fr) minmax(120px, 1fr) minmax(130px, 1fr) minmax(140px, 1.2fr) auto;
+  align-items: end; gap: 10px;
+}
+.walkin-ticket-list .data-table { min-width: 780px; }
+.walkin-ticket-list .data-table td { vertical-align: middle; }
+.walkin-token { white-space: nowrap; color: #285fa8; }
+.walkin-status {
+  display: inline-flex; align-items: center; gap: 6px; width: max-content; max-width: 100%;
+  padding: 5px 9px; border: 1px solid #cbdcf3; border-radius: 999px;
+  background: #f0f6ff; color: #285a99; font-size: calc(10px * var(--hms-text-scale, 1)); font-weight: 650;
+}
+.walkin-status > span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.walkin-status-waiting { color: #876016; background: #fff8e8; border-color: #ebd8a5; }
+.walkin-status-called, .walkin-status-in_consultation { color: #6244a2; background: #f5f0ff; border-color: #ddcff5; }
+.walkin-status-completed { color: #26704f; background: #edf8f1; border-color: #c5e5d2; }
+.walkin-status-cancelled, .walkin-status-no_show { color: #a13e39; background: #fff2f0; border-color: #efceca; }
+.walkin-menu-trigger {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; min-height: 36px; padding: 0;
+  border: 1px solid #d5deeb; border-radius: 9px; color: #405a78; background: #fff;
+}
+.walkin-menu-trigger:hover, .walkin-menu-trigger[data-state="open"] { color: #285fa8; background: #edf4fc; border-color: #a8c4e6; }
+.walkin-action-menu {
+  z-index: 50; min-width: 170px; padding: 5px; border: 1px solid #dce4ef; border-radius: 10px;
+  background: #fff; box-shadow: 0 10px 28px rgba(27, 48, 78, .16); color: #34465e;
+}
+.walkin-action-menu [role="menuitem"] {
+  display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 6px;
+  font-size: calc(12px * var(--hms-text-scale, 1)); cursor: pointer; outline: none;
+}
+.walkin-action-menu [data-highlighted] { background: #edf4fc; }
+.walkin-action-menu .danger { color: #a13e39; }
+.walkin-action-menu [data-disabled] { opacity: .55; cursor: not-allowed; }
+.walkin-action-menu > div:not([role="menuitem"]) { padding: 6px 10px; color: #697d96; font-size: 11px; font-weight: 650; }
+@media (max-width: 1100px) {
+  .walkin-ticket-list .walkin-list-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .walkin-issue-grid, .walkin-ticket-list .walkin-list-tools { grid-template-columns: minmax(0, 1fr); }
+  .walkin-ticket-list .table-wrap { overflow: visible; border: 0; padding: 0 12px 12px; }
+  .walkin-ticket-list .data-table, .walkin-ticket-list .data-table tbody { display: block; min-width: 0; width: 100%; }
+  .walkin-ticket-list .data-table thead { display: none; }
+  .walkin-ticket-list .data-table tbody { display: grid; gap: 10px; }
+  .walkin-ticket-list .data-table tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+    padding: 12px; border: 1px solid #dce4ef; border-radius: 10px; background: #fff;
+  }
+  .walkin-ticket-list .data-table td, .walkin-ticket-list .data-table td:first-child { display: block; min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .walkin-ticket-list .data-table td::before { content: attr(data-label); display: block; margin-bottom: 3px; color: #64748b; font-size: 10px; font-weight: 600; }
+  .walkin-session-stats { flex-wrap: wrap; gap: 12px; }
+  .walkin-patient-search { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Board administration */
+.boards-create { gap: 18px; }
+.boards-create-grid { gap: 14px; }
+.boards-admin-list .data-table { min-width: 620px; }
+.boards-admin-list .boards-link { display: inline-block; padding: 5px 8px; border: 1px solid #dce4ef; border-radius: 7px; background: #f5f8fc; }
+.boards-menu-separator { height: 1px; margin: 4px 5px; background: #e2e8f1; }
+.walkin-action-menu a { color: inherit; text-decoration: none; }
+@media (max-width: 640px) {
+  .boards-create-grid { grid-template-columns: minmax(0, 1fr); }
+  .boards-create-grid .button { width: 100%; }
+  .boards-admin-list .table-wrap { overflow: visible; border: 0; padding: 0 12px 12px; }
+  .boards-admin-list .data-table, .boards-admin-list .data-table tbody { display: block; min-width: 0; width: 100%; }
+  .boards-admin-list .data-table thead { display: none; }
+  .boards-admin-list .data-table tbody { display: grid; gap: 10px; }
+  .boards-admin-list .data-table tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+    padding: 12px; border: 1px solid #dce4ef; border-radius: 10px; background: #fff;
+  }
+  .boards-admin-list .data-table td, .boards-admin-list .data-table td:first-child { display: block; min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .boards-admin-list .data-table td::before { content: attr(data-label); display: block; margin-bottom: 3px; color: #64748b; font-size: 10px; font-weight: 600; }
+}
+
+.ticket-card { margin: 0 auto; }
+.ticket-badge { justify-self: center; padding: 5px 12px; border-radius: 999px; background: #e8f0fb; color: #285a99; font-weight: 700; }
+.ticket-badge-called, .ticket-badge-in_consultation, .ticket-badge-completed { background: #e2f4ea; color: #226344; }
+.ticket-badge-cancelled, .ticket-badge-no_show { background: #fce8e6; color: #953d37; }
+.ticket-stats { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
+@media (max-width: 600px) {
+  .ticket-page { padding: 16px 10px; }
+  .ticket-card { padding: 18px 14px; }
+  .ticket-card dl div { grid-template-columns: minmax(80px, 1fr) minmax(0, 2fr); }
+  .board-screen { padding: 12px; }
+  .board-header, .board-header-right { flex-wrap: wrap; }
+  .board-table th, .board-table td { padding: 8px 4px; overflow-wrap: anywhere; }
+}

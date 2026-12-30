@@ -1,0 +1,11 @@
+flowchart TD
+    WORK[Working revision] -->|Complete and submit| SUB[Submitted and sealed]
+    SUB -->|Independent Lab technologist| VER[Verified exact sealed revision]
+    SUB -->|Independent return with reason| RET[Returned with sealed observations retained]
+    VER -->|Independent Pathologist and state-bound confirmation| AUTH[Authorized synthetic result]
+    VER -->|Pathologist returns with reason| RET
+    RET -->|Next numbered revision with current accepted baseline| WORK
+    SUB -->|Pinned specimen invalidated| HOLD[Historical result ineligible]
+    VER -->|Pinned specimen invalidated| HOLD
+    AUTH -->|Pinned specimen invalidated| HOLD
+    HOLD -->|Recollection and accepted replacement| WORK

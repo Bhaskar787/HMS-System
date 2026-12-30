@@ -63,11 +63,17 @@ def is_module_enabled(facility: Facility | None, module_code: str) -> bool:
     return flag.is_enabled or flag.module.always_on
 
 
+@transaction.atomic
 def set_module_enabled(facility: Facility, module_code: str, is_enabled: bool) -> FacilityModule:
     ensure_facility_modules(facility)
-    flag = FacilityModule.objects.select_related("module").get(facility=facility, module_id=module_code)
+    flag = FacilityModule.objects.select_for_update().select_related("module").get(facility=facility, module_id=module_code)
     if flag.module.always_on and not is_enabled:
         raise ModuleLockedError("The admin module cannot be turned off.")
+    if module_code == "emr" and not is_enabled:
+        from apps.emr.selectors import active_encounter_count
+        count = active_encounter_count(facility)
+        if count:
+            raise ModuleLockedError(f"EMR cannot be disabled while {count} encounters are active.")
     flag.is_enabled = is_enabled
     flag.save(update_fields=["is_enabled", "updated_at"])
     return flag

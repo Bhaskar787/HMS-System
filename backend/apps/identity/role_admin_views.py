@@ -91,10 +91,28 @@ def _security_event_metadata(event):
         "rbac.assignment.created": ("role", "department"),
         "rbac.assignment.revoked": ("role", "department"),
         "authorization.denied": ("method", "requirement"),
+        "queue.authorization.denied": ("method",),
+        "queue.operation.rejected": ("method",),
     }.get(event.action, ())
+    if event.resource_type in {"walk_in_ticket", "display_board"} and event.action in {
+        "walk_in.issued", "walk_in.checked_in", "walk_in.cancelled", "walk_in.called",
+        "walk_in.consultation_started", "walk_in.completed", "walk_in.sent_back", "walk_in.no_show",
+        "queue.board.created", "queue.board.updated", "queue.board.activated",
+        "queue.board.deactivated", "queue.board.link_rotated",
+    }:
+        allowed_keys = ("department_id", "previous_status", "status", "source")
     safe = {}
     for key in allowed_keys:
         value = event.metadata.get(key)
+        if event.resource_type in {"walk_in_ticket", "display_board"}:
+            valid = {
+                "department_id": isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 18,
+                "source": value in ("staff", "system"),
+                "status": value in ("issued", "waiting", "called", "in_consultation", "completed", "cancelled", "no_show", "active", "inactive"),
+                "previous_status": value in ("issued", "waiting", "called", "in_consultation", "completed", "cancelled", "no_show", "active", "inactive"),
+            }
+            if not valid.get(key, False):
+                continue
         if isinstance(value, str) and len(value) <= 120:
             safe[key] = value
     return safe
@@ -115,7 +133,9 @@ def list_staff(request):
     scope = management_scope(request, "admin.read")
     rows = StaffProfile.objects.filter(facility=facility, status=StaffProfile.Status.ACTIVE, user__isnull=False)
     if scope.department:
-        rows = rows.filter(department=scope.department)
+        rows = rows.filter(Q(department=scope.department) | Q(
+            user__role_assignments__facility=facility, user__role_assignments__department=scope.department,
+            user__role_assignments__revoked_at__isnull=True)).distinct()
     return Response(StaffChoiceSerializer(rows.select_related("department", "user"), many=True).data)
 
 
@@ -131,7 +151,7 @@ def list_role_assignments(request):
     )
     scope = management_scope(request, "admin.read")
     if scope.department:
-        rows = rows.filter(department=scope.department, user__staff_profile__department=scope.department)
+        rows = rows.filter(department=scope.department)
     return Response(AssignmentSerializer(rows, many=True).data)
 
 
@@ -157,10 +177,6 @@ def create_role_assignment(request):
         if data["department"]:
             department = get_object_or_404(Department, facility=facility, code=data["department"], is_active=True)
             lock_active_scope(facility, department)
-            if staff.department_id != department.id:
-                raise serializers.ValidationError({
-                    "department": "Staff can only receive a department assignment for their active department."
-                })
         require_staff_management(request, scope, staff)
         require_delegation(request, scope, data["role"], department)
         group = get_object_or_404(Group, name=data["role"])

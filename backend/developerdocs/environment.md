@@ -103,3 +103,7 @@ placeholders such as <SMTP_USER> in templates and never include actual credentia
 HMS_DEMO_PASSWORD is an optional local seed command input. Do not set it in
 production. VITE_API_URL is a public frontend build setting and must never hold
 secrets.
+
+## C4A5A synthetic report storage
+
+Set `LABORATORY_REPORT_STORAGE_ROOT` to a canonical absolute directory outside the source tree and all served media and static directories. Provision it under the backend service account with mode 0700. The unset default makes generation and artifact download unavailable. The existing synthetic LIS gate requires disposable loopback PostgreSQL. See the [storage and audit contract](phase-c4a5a-laboratory-report-foundation.md#private-storage-and-audit).

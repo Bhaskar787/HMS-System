@@ -1,0 +1,12 @@
+flowchart TD
+  S[Current eligible sealed version] --> P[Verified private PDF ready]
+  P -->|Explicit synthetic issue after acknowledgment gate| I[Synthetic issue]
+  I -->|Separate exact-version clearance| D[Clearance recorded]
+  I -->|Confirmed withdrawal| W[Ordinary access revoked]
+  D -->|Confirmed withdrawal| W
+  I -->|Pinned specimen invalidated| X[Version ineligible]
+  D -->|Pinned specimen invalidated| X
+  X -->|Fresh authorized results and sealed replacement| A[Register amendment]
+  A -->|Separate issue of replacement| I
+  W --> H[Retain artifact and immutable decisions]
+  X --> H

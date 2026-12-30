@@ -10,7 +10,7 @@ type PortalAuth = {
 };
 const Context = createContext<PortalAuth | null>(null);
 const unavailable: PortalCapabilities = { portal_available: false, registration_available: false,
-  appointments_available: false, online_confirmation_available: false, booking_available: false };
+  appointments_available: false, online_confirmation_available: false, booking_available: false, lab_reports_available: false };
 
 export function PortalProvider({ children }: { children: ReactNode }) {
   const [capabilities, setCapabilities] = useState<PortalCapabilities | null>(null);

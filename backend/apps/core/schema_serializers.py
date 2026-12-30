@@ -65,3 +65,6 @@ DistrictOption = response_shape("DistrictOption", id=number(), name=string(), na
 LocalOption = response_shape("LocalOption", id=number(), name=string(), name_local=string(), kind=string(), district_id=number())
 RegistrationOptions = response_shape("RegistrationOptions", categories=CategoryOption(many=True),
     provinces=NamedOption(many=True), districts=DistrictOption(many=True), local_levels=LocalOption(many=True))
+TicketHistoryDoctor = response_shape("TicketHistoryDoctor", id=number(), name=string())
+TicketHistoryOptions = response_shape("TicketHistoryOptions", departments=CategoryOption(many=True),
+    practitioners=TicketHistoryDoctor(many=True))

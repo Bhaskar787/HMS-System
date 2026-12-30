@@ -216,7 +216,7 @@ class SchedulingRelationshipTests(TestCase):
         with self.assertRaisesMessage(ValidationError, "staff facility"):
             validate_schedule_scope(invalid)
 
-    def test_schedule_rejects_practitioner_from_another_department(self):
+    def test_schedule_allows_different_home_with_facility_doctor_assignment(self):
         other_department = Department.objects.create(
             facility=self.facility, code="SURG", name="Surgery"
         )
@@ -229,10 +229,8 @@ class SchedulingRelationshipTests(TestCase):
             end_time=dt.time(10),
             valid_from=self.day,
         )
-        with self.assertRaisesMessage(ValidationError, "staff department"):
-            invalid.full_clean()
-        with self.assertRaisesMessage(ValidationError, "staff department"):
-            validate_schedule_scope(invalid)
+        invalid.full_clean()
+        validate_schedule_scope(invalid)
 
     def test_null_staff_department_allows_facility_wide_schedule(self):
         StaffProfile.objects.filter(pk=self.staff.pk).update(department=None)
@@ -245,7 +243,7 @@ class SchedulingRelationshipTests(TestCase):
         schedule = self._schedule(department=second_department)
         validate_schedule_scope(schedule)
 
-    def test_slot_validation_rejects_practitioner_department_mismatch(self):
+    def test_slot_validation_allows_different_staff_home(self):
         other_department = Department.objects.create(
             facility=self.facility, code="SURG", name="Surgery"
         )
@@ -259,10 +257,8 @@ class SchedulingRelationshipTests(TestCase):
             start_at=timezone.now() + dt.timedelta(days=8),
             end_at=timezone.now() + dt.timedelta(days=8, minutes=10),
         )
-        with self.assertRaisesMessage(ValidationError, "staff department"):
-            slot.full_clean()
-        with self.assertRaisesMessage(ValidationError, "staff department"):
-            validate_slot_scope(slot)
+        slot.full_clean()
+        validate_slot_scope(slot)
 
     def test_same_facility_overlapping_schedules_are_rejected(self):
         self._schedule(start_time=dt.time(9, 30), end_time=dt.time(10, 30))

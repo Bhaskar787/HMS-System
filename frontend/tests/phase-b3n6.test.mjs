@@ -48,5 +48,5 @@ test("direct access routes and shared confirmation enforce review and scope cont
   assert.match(guards, /canManagePatientAccess\(user\)/);
   assert.match(dialog, /failure\.status === 409/);
   assert.match(dialog, /reviewExpired/);
-  assert.match(layout, /key=\{authorizationScope\(user\)\}/);
+  assert.match(layout, /key=\{authorizationScope\(user\) \+ ":" \+ \(department \?\? ""\)\}/);
 });

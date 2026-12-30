@@ -7,7 +7,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from .access import (
     department_for_request, department_scope_is_valid, facility_for_request,
-    user_has_permission,
+    user_has_permission, user_has_scoped_permission,
 )
 from .models import RoleAssignment, RolePermission
 from .rbac_catalog import ROLES, permissions_for_role
@@ -35,10 +35,16 @@ def management_scope(request, permission="admin.write"):
     facility = facility_for_request(request)
     if facility is None or not department_scope_is_valid(request):
         raise PermissionDenied("Select an authorized facility and department.")
-    if user_has_permission(request.user, permission, facility=facility, department=None):
+    explicit = bool(request.headers.get("X-Department-Code") or request.GET.get("department"))
+    if explicit:
+        department = department_for_request(request)
+        if department and user_has_scoped_permission(request.user, permission, facility=facility, department=department):
+            return ManagementScope(facility, department)
+        raise PermissionDenied("No administrative grant for this department.")
+    if user_has_scoped_permission(request.user, permission, facility=facility):
         return ManagementScope(facility)
     department = department_for_request(request)
-    if department and user_has_permission(
+    if department and user_has_scoped_permission(
         request.user, permission, facility=facility, department=department
     ):
         return ManagementScope(facility, department)
@@ -51,7 +57,10 @@ def role_is_delegatable(name):
         return False
     grants = set(RolePermission.objects.filter(group__name=name)
                  .values_list("permission__code", flat=True))
-    return not any(code.startswith("admin.") for code in grants) and grants <= permissions_for_role(name)
+    protected_grants = {"laboratory.catalog_configure", "laboratory.catalog_approve"}
+    return (not grants.intersection(protected_grants)
+            and not any(code.startswith("admin.") for code in grants)
+            and grants <= permissions_for_role(name))
 
 
 def require_delegation(request, scope, role, department):
@@ -62,7 +71,15 @@ def require_delegation(request, scope, role, department):
 
 
 def require_staff_management(request, scope, staff):
-    if staff.facility_id != scope.facility.pk or not scope.contains_department(staff.department):
+    if staff.facility_id != scope.facility.pk:
+        raise PermissionDenied("Staff member is outside your authorized scope.")
+    assignments = RoleAssignment.objects.filter(
+        user_id=staff.user_id, facility=scope.facility, revoked_at__isnull=True,
+    ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=timezone.localdate()))
+    if scope.department and not (
+        assignments.filter(department=scope.department).exists()
+        or (not assignments.exists() and staff.department_id == scope.department.pk)
+    ):
         raise PermissionDenied("Staff member is outside your authorized scope.")
     if is_system_admin(request.user):
         return
@@ -72,9 +89,6 @@ def require_staff_management(request, scope, staff):
     )):
         raise PermissionDenied("This account requires system administrator authorization.")
     # Include future assignments so a scheduled privileged grant cannot be bypassed.
-    assignments = RoleAssignment.objects.filter(
-        user_id=staff.user_id, facility=scope.facility, revoked_at__isnull=True,
-    ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=timezone.localdate()))
     if scope.department and assignments.exclude(department=scope.department).exists():
         raise PermissionDenied("Account has authority outside your department.")
     if any(not role_is_delegatable(name) for name in assignments.values_list("group__name", flat=True).distinct()):

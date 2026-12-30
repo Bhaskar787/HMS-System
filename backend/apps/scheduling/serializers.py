@@ -25,6 +25,17 @@ class SchedulingDepartmentSerializer(serializers.ModelSerializer):
         fields = ("id", "code", "name", "practitioner_count")
 
 
+class HistoricalPractitionerSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    department_id = serializers.IntegerField()
+
+
+class AppointmentFilterOptionsSerializer(serializers.Serializer):
+    departments = SchedulingDepartmentSerializer(many=True)
+    practitioners = HistoricalPractitionerSerializer(many=True)
+
+
 class SlotSerializer(serializers.ModelSerializer):
     """One free slot, shown to the receptionist or patient."""
 

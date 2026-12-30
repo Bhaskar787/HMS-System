@@ -7,7 +7,7 @@ import { ArrowLeft, CalendarPlus, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import {
   bookAppointment, cancelAppointment, checkInAppointment, completeAppointment,
-  fetchAppointment, fetchAppointmentPage, fetchFreeSlotRange, fetchSchedulingDepartments, markNoShow,
+  fetchAppointment, fetchAppointmentPage, fetchAppointmentFilterOptions, fetchFreeSlotRange, fetchSchedulingDepartments, markNoShow,
   rescheduleAppointment, searchPractitioners, startConsultation,
   type Appointment, type FreeSlot, type PractitionerChoice, type SchedulingDepartment,
 } from "./api";
@@ -19,6 +19,7 @@ import { searchPatients, type PatientSearchResult } from "../patients/api";
 import { Button, ConfirmDialog, DataTable, EmptyState, PageHeader, TextInput } from "../../shared/components/ui";
 import { formatHospitalDateTime, formatHospitalTime } from "../../shared/formatting";
 import { routes } from "../../app/routePaths";
+import { findEncounter } from "../emr/api";
 
 function nepalDate(value: Date | string = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -58,9 +59,11 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
   const validReschedule = !rescheduleId || /^\d+$/.test(rescheduleId);
   const canBook = hasPermission(user, "appointments.write");
   const canTreat = hasPermission(user, "emr.write");
+  const canOpenVisit = isModuleEnabled(user, "emr") && hasPermission(user, "emr.read");
   const canSearchPatients = hasPermission(user, "registration.read") && isModuleEnabled(user, "registration");
   const [departments, setDepartments] = useState<SchedulingDepartment[]>([]);
   const [doctors, setDoctors] = useState<PractitionerChoice[]>([]);
+  const [historyDoctors, setHistoryDoctors] = useState<{ id: number; name: string; department_id: number }[]>([]);
   const appliedFilters = useRef({ date: "", department: "", doctor: "", status: "", patient: "" });
   const listVersion = useRef(0);
   const [page, setPage] = useState(1);
@@ -97,11 +100,16 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
 
   useEffect(() => {
     let active = true;
-    void Promise.all([fetchSchedulingDepartments(), searchPractitioners()]).then(([deps, docs]) => {
-      if (active) { setDepartments(deps); setDoctors(docs); }
-    }).catch((err: unknown) => { if (active) setError(errorMessage(err)); });
+    const load = mode === "list"
+      ? fetchAppointmentFilterOptions().then(({ departments, practitioners }) => {
+          if (active) { setDepartments(departments); setHistoryDoctors(practitioners); }
+        })
+      : Promise.all([fetchSchedulingDepartments(), searchPractitioners()]).then(([deps, docs]) => {
+          if (active) { setDepartments(deps); setDoctors(docs); }
+        });
+    void load.catch((err: unknown) => { if (active) setError(errorMessage(err)); });
     return () => { active = false; };
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     if (mode !== "list") return;
@@ -155,18 +163,19 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
   const groups = useMemo(() => {
     const grouped = new Map<string, FreeSlot[]>();
     for (const slot of slots) {
+      if (department && slot.department_id !== Number(department)) continue;
       if (target && (slot.practitioner_id !== target.practitioner_id || slot.department_name !== target.department_name)) continue;
       const day = nepalDate(slot.start_at);
       grouped.set(day, [...(grouped.get(day) ?? []), slot]);
     }
     return [...grouped.entries()];
-  }, [slots, target]);
+  }, [slots, target, department]);
   const selectedSlot = slots.find((slot) => String(slot.id) === slotId);
   const matchKey = `${department}|${doctorQuery}`;
   const visibleDoctors = (doctorMatches?.key === matchKey ? doctorMatches.rows : doctors).filter((item) =>
     (!department || item.department_id === Number(department)) &&
     (!doctorQuery || `${item.name} ${item.specialty}`.toLowerCase().includes(doctorQuery.toLowerCase()))
-  );
+  ).filter((item, index, rows) => rows.findIndex(row => row.id === item.id) === index);
 
   function resetSlots() {
     setSlots([]); setSlotId(""); setSlotError(""); setSlotLoading(true);
@@ -184,6 +193,16 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
     } catch (err) { setError(errorMessage(err)); }
     finally { setBusy(false); }
   }
+
+    /** Open the visit record (EMR) that check-in opened for this appointment. */
+  async function openVisit(appointmentId: number) {
+    try {
+      const encounter = await findEncounter({ appointment: appointmentId });
+      if (encounter) navigate(routes.visit.replace(":encounterId", String(encounter.id)));
+      else toast.error("No visit record for this appointment yet.");
+    } catch (err) { toast.error(errorMessage(err)); }
+  }
+
   async function action(fn: (id: number) => Promise<Appointment>, item: Appointment, message: string) {
     if (mutationInFlight.current) return;
     mutationInFlight.current = true;
@@ -320,10 +339,13 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
       <div className="appointment-list-header"><div><p className="page-eyebrow">Facility schedule</p><h2>Appointment list</h2><p>Recently created bookings appear first.</p></div></div>
       <form className="appointment-filters" onSubmit={(event) => { event.preventDefault(); if (page !== 1) { appliedFilters.current = filters; setPage(1); } else void reload(); }}>
         <label>Date<input type="date" value={filters.date} onChange={(event) => setFilters({ ...filters, date: event.target.value })}/></label>
-        <label>Department<select value={filters.department} onChange={(event) => setFilters({ ...filters, department: event.target.value })}>
+        <label>Department<select value={filters.department} onChange={(event) => setFilters({ ...filters, department: event.target.value, doctor: "" })}>
           <option value="">All departments</option>{departments.map((item) => <option key={item.id} value={item.code}>{item.name}</option>)}</select></label>
         <label>Doctor<select value={filters.doctor} onChange={(event) => setFilters({ ...filters, doctor: event.target.value })}>
-          <option value="">All doctors</option>{doctors.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <option value="">All doctors</option>{historyDoctors.filter(item => !filters.department ||
+            departments.find(dep => dep.code === filters.department)?.id === item.department_id)
+            .filter((item, index, rows) => rows.findIndex(row => row.id === item.id) === index)
+            .map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>Status<select value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })}>
           <option value="">All statuses</option>{statuses.map((item) => <option key={item} value={item}>{label(item)}</option>)}</select></label>
         <label>Patient<TextInput value={filters.patient} onChange={(event) => setFilters({ ...filters, patient: event.target.value })} placeholder="Name or UHID"/></label>
@@ -351,6 +373,8 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
                 {actions.checkIn && <DropdownMenu.Item disabled={busy || !actions.noShow} onSelect={() => void action(markNoShow, item, "Appointment marked no-show.")}>Mark no-show</DropdownMenu.Item>}
                 {actions.start && <DropdownMenu.Item disabled={busy} onSelect={() => void action(startConsultation, item, "Consultation started.")}>Start consultation</DropdownMenu.Item>}
                 {actions.complete && <DropdownMenu.Item disabled={busy} onSelect={() => void action(completeAppointment, item, "Consultation completed.")}>Complete consultation</DropdownMenu.Item>}
+                {canOpenVisit && ["checked_in", "in_consultation", "completed"].includes(item.status) &&
+                  <DropdownMenu.Item onSelect={() => void openVisit(item.id)}>Open visit record</DropdownMenu.Item>}
               </DropdownMenu.Content></DropdownMenu.Portal>
             </DropdownMenu.Root></td>
           </tr>; })}</tbody></DataTable>}

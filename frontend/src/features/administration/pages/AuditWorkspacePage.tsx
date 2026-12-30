@@ -62,7 +62,7 @@ function AuditTable({ kind }: { kind: Kind }) {
     setSelected(null);
     setInput(current => ({ ...current, [key]: value }));
   };
-  return <Card>
+  return <Card className="audit-workspace-card">
     <h2>{kind === "history" ? "Permission change history" : "Security events"}</h2>
     <p>{kind === "history" ? "Global role changes apply across all facilities." : "Security activity for the selected facility."} Times are shown in Nepal time.</p>
     {kind === "history" && <p className="hint">Permission, module and change type searches default to the last 366 days. Select dates to search earlier history.</p>}

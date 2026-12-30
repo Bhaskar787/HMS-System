@@ -304,3 +304,7 @@ Provisioning does not change dependency previews, confirmation, reauthentication
 audit history or privacy checks. Department access requires independent approval.
 Manual permanent deletion and merge reversal remain deferred. See
 [security](security.md) and [B3N8 readiness](phase-b3n8-local-readiness.md).
+
+## C1I3C queue lifecycle integration
+
+Unresolved walk-in tickets block schedule, facility and department deactivation, staff departure and patient merge. Security suspension remains available. See [queue lifecycle](phase-c1i3c-queue-lifecycle.md).
