@@ -45,6 +45,8 @@ INSTALLED_APPS = [
     "apps.emr",
     "apps.emergency",
     "apps.ipd",
+    "apps.ot",
+    "apps.icu",
     "apps.stores",
     "apps.charges",
     "apps.pharmacy",

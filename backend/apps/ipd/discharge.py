@@ -135,6 +135,9 @@ def _ready_to_leave(admission, kind):
     """An ordinary discharge waits for the hospital's checklist, and a discharge or referral for
     the signed summary. Nobody is held back when they leave against advice, die or abscond:
     their summary is written afterwards."""
+    from apps.ot.selectors import in_theatre_department
+    if kind not in (Kind.DEATH, Kind.ABSCONDED) and in_theatre_department(admission.patient):
+        raise IpdConflict("The patient is still in the operating theatre or its recovery room.")
     if kind == Kind.DISCHARGE:
         missing = [row["item"].label for row in checklist_state(admission) if row["item"].is_required and not row["done"]]
         if missing:
