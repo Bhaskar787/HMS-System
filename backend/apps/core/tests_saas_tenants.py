@@ -215,3 +215,36 @@ class SaaSTenantAndRLSTests(TestCase):
         self.assertTrue(user_has_permission(nurse_a, "registration.read", facility=fac_a))
         # Tenant B retains baseline Nurse grants!
         self.assertTrue(user_has_permission(nurse_b, "emr.read", facility=fac_b))
+
+
+class EnabledModuleCodesTests(TestCase):
+    """The bulk lookup must always agree with the single-module check."""
+
+    def assert_same(self, facility):
+        from apps.core.catalog import MODULES
+        from apps.core.modules import enabled_module_codes
+
+        facility = Facility.objects.get(pk=facility.pk)
+        expected = {row[0] for row in MODULES if is_module_enabled(facility, row[0])}
+        self.assertEqual(enabled_module_codes(facility), expected)
+        return expected
+
+    def test_matches_single_check_for_plans_flags_and_missing_rows(self):
+        from apps.core.models import FacilityModule, TenantModuleEntitlement
+        from apps.core.modules import enabled_module_codes
+
+        self.assertEqual(enabled_module_codes(None), set())
+        for index, plan in enumerate(("starter", "growth", "enterprise")):
+            tenant, facility = onboard_tenant(
+                slug=f"bulk-{plan}", name=plan, plan_code=plan, facility_code=f"B0{index}", facility_name=plan)
+            self.assert_same(facility)
+            # A flag left on after a downgrade must not re-open an unentitled module.
+            FacilityModule.objects.filter(facility=facility).update(is_enabled=True)
+            self.assertEqual("ipd" in self.assert_same(facility), plan != "starter")
+            FacilityModule.objects.filter(facility=facility).update(is_enabled=False)
+            self.assertEqual(self.assert_same(facility), {"admin"})
+            FacilityModule.objects.filter(facility=facility).update(is_enabled=True)
+            TenantModuleEntitlement.objects.filter(tenant=tenant, module_id__in=["ipd", "emr", "admin"]).delete()
+            self.assert_same(facility)
+            FacilityModule.objects.filter(facility=facility, module_id__in=["emr", "admin"]).delete()
+            self.assertNotIn("emr", self.assert_same(facility))

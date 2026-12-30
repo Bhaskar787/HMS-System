@@ -203,8 +203,14 @@ class PatientModelTests(PatientBase):
             )
             foreign_key_settings = cursor.fetchall()
 
-        # LIS orders and EMR encounters add protected patient references.
-        self.assertEqual(len(foreign_key_settings), 21)
+        # Exactly the foreign keys the models declare: none missing, none unexpected.
+        declared = sorted(
+            relation.related_model._meta.db_table
+            for relation in Patient._meta.get_fields(include_hidden=True)
+            if (relation.one_to_many or relation.one_to_one) and relation.auto_created and not relation.concrete
+        )
+        self.assertEqual(sorted(table for table, _, _ in foreign_key_settings), declared)
+        self.assertGreaterEqual(len(declared), 22)
         self.assertIn(("emr_encounter", True, True), foreign_key_settings)
         self.assertIn(("laboratory_laborder", True, True), foreign_key_settings)
         self.assertTrue(all(deferrable and deferred for _, deferrable, deferred in foreign_key_settings))

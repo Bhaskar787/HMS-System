@@ -1,7 +1,7 @@
 from django.db.models import Q
 
 from apps.core.models import Department, Facility
-from apps.core.modules import is_module_enabled
+from apps.core.modules import enabled_module_codes, is_module_enabled
 from apps.core.tenants import active_tenant_from_context
 
 from .models import (
@@ -144,12 +144,8 @@ def effective_permission_codes(user, *, facility=None, department=None) -> set[s
     granted = granted_permission_codes(user, facility=facility, department=department)
     if not granted:
         return set()
-    enabled = set()
-    for code in granted:
-        module_code = code.split(".", 1)[0]
-        if is_module_enabled(facility, module_code):
-            enabled.add(code)
-    return enabled
+    enabled = enabled_module_codes(facility)
+    return {code for code in granted if code.split(".", 1)[0] in enabled}
 
 
 def user_has_permission(user, permission_code: str, *, facility=None, department=None) -> bool:

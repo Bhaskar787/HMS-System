@@ -153,7 +153,7 @@ class Facility(AuditedModel):
             ),
         ]
 
-    def save(self, *args, **kwargs):
+    def _fill_tenant(self):
         if self.tenant_id is None:
             active_id = get_current_tenant_id()
             if active_id:
@@ -161,6 +161,14 @@ class Facility(AuditedModel):
             else:
                 from .tenants import get_default_tenant
                 self.tenant = get_default_tenant()
+
+    def clean_fields(self, exclude=None):
+        if not exclude or "tenant" not in exclude:
+            self._fill_tenant()
+        super().clean_fields(exclude=exclude)
+
+    def save(self, *args, **kwargs):
+        self._fill_tenant()
         return super().save(*args, **kwargs)
 
     def __str__(self):
