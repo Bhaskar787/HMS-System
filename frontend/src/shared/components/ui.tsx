@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 
 export function Icon({ name, size = 18 }: { name: "home" | "patients" | "search" | "calendar" | "shield" | "settings" | "menu" | "chevron" | "logout" | "user"; size?: number }) {
@@ -52,9 +53,21 @@ export function SearchField({ label, className = "", ...props }: InputHTMLAttrib
   return <label className={`search-field ${className}`}><span className="sr-only">{label}</span><Icon name="search"/><input {...props} aria-label={label}/></label>;
 }
 
-export function ConfirmDialog({ open, title, description, confirmLabel = "Confirm", onConfirm, onCancel, children }: { open: boolean; title: string; description?: string; confirmLabel?: string; onConfirm: () => void; onCancel: () => void; children?: ReactNode }) {
-  if (!open) return null;
-  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><h2 id="dialog-title">{title}</h2>{description && <p>{description}</p>}{children}<div className="dialog-actions"><Button variant="secondary" type="button" onClick={onCancel}>Cancel</Button><Button variant="danger" type="button" onClick={onConfirm}>{confirmLabel}</Button></div></section></div>;
+export function ConfirmDialog({ open, title, description, confirmLabel = "Confirm", confirmDisabled = false, onConfirm, onCancel, children }: { open: boolean; title: string; description?: string; confirmLabel?: string; confirmDisabled?: boolean; onConfirm: () => void; onCancel: () => void; children?: ReactNode }) {
+  return <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="dialog-backdrop" />
+      <Dialog.Content className="dialog" aria-describedby={description ? "dialog-description" : undefined}>
+        <Dialog.Title asChild><h2 id="dialog-title">{title}</h2></Dialog.Title>
+        {description && <Dialog.Description asChild><p id="dialog-description">{description}</p></Dialog.Description>}
+        {children}
+        <div className="dialog-actions">
+          <Button variant="secondary" type="button" onClick={onCancel}>Cancel</Button>
+          <Button variant="danger" type="button" disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</Button>
+        </div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
 }
 
 export function DataTable({ children, className = "" }: { children: ReactNode; className?: string }) {

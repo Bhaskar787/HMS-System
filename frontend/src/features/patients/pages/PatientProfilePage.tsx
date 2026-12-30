@@ -6,8 +6,7 @@ import { fetchPatient, fetchPatientRegistrationOptions, type PatientDetail, type
 import { PatientStatus } from "../PatientStatus";
 import { patientDate, patientSexLabel } from "../patientFormatting";
 import { useAuth } from "../../auth/AuthProvider";
-import { hasPermission } from "../../auth/access";
-import { isModuleEnabled } from "../../auth/access";
+import { canManagePatientAccess, hasPermission, isModuleEnabled } from "../../auth/access";
 import { PatientCorrectionPanel, PatientCorrectionHistory } from "../PatientCorrectionPanel";
 import { PatientLifecyclePanel } from "../PatientLifecyclePanel";
 import { PortalRecovery } from "../PortalRecovery";
@@ -65,7 +64,6 @@ function PatientProfile({ patientId }: { patientId: string }) {
         }
       }).catch((reason: unknown) => {
         if (active && id === sequence) {
-          setPatient(null); setDraft(null);
           setError(reason instanceof Error ? reason.message : "Could not load patient profile.");
         }
       }).finally(() => { if (active && id === sequence) setLoading(false); });
@@ -115,8 +113,8 @@ function PatientProfile({ patientId }: { patientId: string }) {
     <PageHeader eyebrow="Patient record" title={editing ? "Edit patient profile" : "Patient profile"}
       description={editing ? "Update demographic details for this record." : "Review the patient’s registered information."}
       actions={canEdit && !editing ? <Button onClick={() => { setDraft(draftFrom(patient)); setError(""); setEditing(true); }}><Pencil size={16}/> Edit profile</Button> : undefined}/>
-    {!editing && canEdit && <Link className="button button-secondary" to={`/patients/department-access?patient=${encodeURIComponent(patientId)}`}>Request department access</Link>}
-    {!editing && (hasPermission(user, "registration.review_duplicates") || hasPermission(user, "registration.read_merge_history")) &&
+    {!editing && canManagePatientAccess(user) && <Link className="button button-secondary" to={`/patients/department-access?patient=${encodeURIComponent(patientId)}`}>Request department access</Link>}
+    {!editing && (hasPermission(user, "registration.review_duplicates") || hasPermission(user, "registration.merge_patient") || hasPermission(user, "registration.read_merge_history")) &&
       <Link className="button button-secondary" to={`/patients/duplicates?source=${encodeURIComponent(patientId)}`}>Review duplicates and merge history</Link>}
     {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
     <Card className="patient-profile-identity">

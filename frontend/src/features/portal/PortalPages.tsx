@@ -1,4 +1,5 @@
 import { bookingKey, clearBookingKey } from "../../shared/api/bookingIntent";
+import { ConfirmDialog } from "../../shared/components/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { CalendarDays, ChevronRight, CircleUserRound, Clock3, FileText, LogOut, Stethoscope } from "lucide-react";
@@ -32,7 +33,7 @@ function nepalDateKey(value: string) {
 function displayDay(date: string, options: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" }) {
   return new Intl.DateTimeFormat("en", { ...options, timeZone: "Asia/Kathmandu" }).format(new Date(`${date}T12:00:00Z`));
 }
-function HoldCountdown({ expiresAt }: { expiresAt: string }) {
+function HoldCountdown({ expiresAt, onExpire }: { expiresAt: string; onExpire?: () => void }) {
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
     const update = () => setNow(Date.now());
@@ -41,8 +42,11 @@ function HoldCountdown({ expiresAt }: { expiresAt: string }) {
     return () => window.clearInterval(timer);
   }, []);
   const remaining = now === null ? null : Math.max(0, Math.floor((new Date(expiresAt).getTime() - now) / 1000));
+  useEffect(() => {
+    if (remaining === 0) onExpire?.();
+  }, [remaining, onExpire]);
   if (remaining === null) return <p className="portal-callout" role="status">Checking reservation time…</p>;
-  return <p className={remaining ? "portal-callout" : "portal-callout portal-callout-expired"} role="timer">{remaining ? `Please confirm within ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}.` : "This reservation time has expired. Refresh appointments to check its status."}</p>;
+  return <p className={remaining ? "portal-callout" : "portal-callout portal-callout-expired"} role="timer">{remaining ? `Please confirm within ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}.` : "This reservation time has expired. Choose another time or check your appointments."}</p>;
 }
 
 export { PortalAuthPage } from "./PortalAuthForm";
@@ -56,12 +60,12 @@ export function PortalGuard() {
     navigate("/login", { replace: true, state: { audience: "patient" } });
     void result.catch(() => toast.error("Signed out locally. Server revocation could not be confirmed."));
   }
-  if (loading || !capabilities) return <div className="portal-loading" role="status">Checking your patient account…</div>;
-  if (capabilities && !capabilities.portal_available) return <div className="portal-loading" role="alert">Patient portal services are temporarily unavailable. Please contact the hospital. <button onClick={logout}>Sign out</button></div>;
-  if (status === "restricted") return <div className="portal-loading" role="alert">Your patient account could not be verified.
-    <button onClick={() => void reload()}>Retry</button>
-    <button onClick={logout}>Sign out</button></div>;
-  if (!patient) return <div className="portal-loading">Your patient session has ended. <Link to="/login" state={{ audience: "patient", from: location.pathname }}>Sign in again</Link></div>;
+  if (loading || !capabilities) return <main className="portal-loading" role="status">Checking your patient account…</main>;
+  if (capabilities && !capabilities.portal_available) return <main className="portal-loading" role="alert">Patient portal services are temporarily unavailable. Please contact the hospital. <button className="portal-secondary" onClick={logout}>Sign out</button></main>;
+  if (status === "restricted") return <main className="portal-loading" role="alert">Your patient account could not be verified.
+    <div className="portal-actions"><button className="portal-secondary" onClick={() => void reload()}>Retry</button>
+    <button className="portal-secondary" onClick={logout}>Sign out</button></div></main>;
+  if (!patient) return <main className="portal-loading">Your patient session has ended. <Link to="/login" state={{ audience: "patient", from: `${location.pathname}${location.search}` }}>Sign in again</Link></main>;
   return <PortalLayout />;
 }
 
@@ -69,8 +73,9 @@ function PortalLayout() {
   const { patient, signOut, capabilities } = usePortalAuth();
   const navigate = useNavigate();
   return <div className="portal-app">
+    <a className="skip-link" href="#portal-main-content">Skip to main content</a>
     <header className="portal-topbar"><Link className="portal-brand" to="/portal"><span className="portal-brand-mark">+</span><span>Carepoint<small>Patient portal</small></span></Link><nav className="portal-nav"><NavLink end to="/portal">Overview</NavLink>{capabilities?.booking_available && <NavLink to="/portal/book">Book appointment</NavLink>}<NavLink to="/portal/appointments">My appointments</NavLink>{capabilities?.lab_reports_available && <NavLink to="/portal/reports">My Reports</NavLink>}</nav><div className="portal-user"><span className="portal-avatar"><CircleUserRound size={20}/></span><span className="portal-user-name">{patient?.name}<small>{patient?.uhid}</small></span><button className="portal-signout" onClick={() => { const result = signOut(); navigate("/login", { replace: true, state: { audience: "patient" } }); void result.catch(() => toast.error("Signed out locally. Server revocation could not be confirmed.")); }} aria-label="Sign out"><LogOut size={17}/></button></div></header>
-    <main className="portal-main"><Outlet /></main>
+    <main id="portal-main-content" tabIndex={-1} className="portal-main"><Outlet /></main>
     <footer className="portal-footer"><span>Carepoint · Patient portal</span><span>For emergencies, call your local emergency service or hospital.</span></footer>
   </div>;
 }
@@ -109,6 +114,7 @@ function PortalBookingWorkspace() {
   const [slotResult, setSlotResult] = useState<{ key: string; slots: PortalSlot[]; error: string } | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<{ key: string; id: number } | null>(null);
   const [hold, setHold] = useState<PortalAppointment | null>(null);
+  const [holdExpired, setHoldExpired] = useState(false);
   const intent = useRef<{ slot: number; key: string } | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -153,6 +159,7 @@ function PortalBookingWorkspace() {
     try {
       const scope = JSON.stringify(["patient", patient?.uhid]);
       if (intent.current?.slot !== slot) intent.current = { slot, key: await bookingKey(scope, slot) };
+      setHoldExpired(false);
       setHold(await portalBook(slot, intent.current.key)); await clearBookingKey(scope, slot); intent.current = null; setSelectedSlot(null);
     }
     catch (e) {
@@ -166,7 +173,7 @@ function PortalBookingWorkspace() {
     finally { actionInFlight.current = false; setBusy(false); }
   }
   async function pay() {
-    if (!hold || actionInFlight.current) return;
+    if (!hold || holdExpired || actionInFlight.current) return;
     actionInFlight.current = true;
     setBusy(true); setError("");
     try { setHold(await portalPay(hold.id)); }
@@ -177,16 +184,16 @@ function PortalBookingWorkspace() {
   if (!capabilities.booking_available) return <section className="portal-panel"><h2>Online booking unavailable</h2><p>Please contact the hospital to book an appointment.</p><Link to="/portal/appointments">View my appointments</Link></section>;
   return <>
     <header className="portal-page-heading"><p className="portal-eyebrow">APPOINTMENTS</p><h1>Book a doctor</h1><p>Choose a doctor and an available time at the hospital.</p></header>
-      {hold ? <section className="portal-panel portal-hold-panel"><span className="portal-quick-icon"><Clock3/></span><div><h2>{hold.status === "booked" ? "Appointment confirmed" : "Your time is reserved"}</h2><p>{hold.doctor} · {hold.department}</p><p>{dateInNepal(hold.start_at)} at {timeInNepal(hold.start_at)} · NPR {hold.fee_npr}</p>{hold.status === "held" && <><HoldCountdown expiresAt={hold.hold_expires_at ?? new Date().toISOString()} /><p className="portal-muted">{hold.demo_confirmation_enabled ? "Demo confirmation does not process a real payment." : "Payment confirmation is currently unavailable."}</p></>}{hold.status === "expired" && <ErrorNote>This reservation expired. Please choose another available time.</ErrorNote>}{error && <ErrorNote>{error}</ErrorNote>}<div className="portal-actions"><Link className="portal-secondary" to="/portal/appointments">View appointments</Link>{hold.status === "held" && hold.demo_confirmation_enabled && capabilities.online_confirmation_available && <button className="portal-primary portal-inline-button" onClick={pay} disabled={busy}>{busy ? "Confirming…" : "Confirm demo booking"}</button>}</div></div></section> : <section className="portal-panel">
-      <div className="portal-booking-fields"><label>Doctor<select value={doctorId} onChange={e => setDoctorId(e.target.value ? Number(e.target.value) : "")}><option value="">Select a doctor</option>{doctors.map(d => <option value={d.id} key={d.id}>{d.name}{d.specialty ? ` · ${d.specialty}` : ""}{d.department ? ` — ${d.department}` : ""}</option>)}</select></label></div>
+      {hold ? <section className="portal-panel portal-hold-panel"><span className="portal-quick-icon"><Clock3/></span><div><h2>{hold.status === "booked" ? "Appointment confirmed" : "Your time is reserved"}</h2><p>{hold.doctor} · {hold.department}</p><p>{dateInNepal(hold.start_at)} at {timeInNepal(hold.start_at)} · NPR {hold.fee_npr}</p>{hold.status === "held" && <>{hold.hold_expires_at ? <HoldCountdown expiresAt={hold.hold_expires_at} onExpire={() => setHoldExpired(true)} /> : <p className="portal-callout">Please confirm before your reservation expires.</p>}<p className="portal-muted">{hold.demo_confirmation_enabled ? "Demo confirmation does not process a real payment." : "Online payment is turned off right now. Please confirm at the hospital counter before your reservation expires."}</p></>}{hold.status === "expired" && <ErrorNote>This reservation expired. Please choose another available time.</ErrorNote>}{error && <ErrorNote>{error}</ErrorNote>}<div className="portal-actions"><Link className="portal-secondary" to="/portal/appointments">View appointments</Link>{(holdExpired || hold.status === "expired") && <button type="button" className="portal-secondary" onClick={() => { setHold(null); setHoldExpired(false); setError(""); setAvailabilityVersion(v => v + 1); }}>Choose another time</button>}{hold.status === "held" && !holdExpired && hold.demo_confirmation_enabled && capabilities.online_confirmation_available && <button className="portal-primary portal-inline-button" onClick={pay} disabled={busy}>{busy ? "Confirming…" : "Confirm demo booking"}</button>}</div></div></section> : <section className="portal-panel">
+      <div className="portal-booking-fields"><label>Doctor<select value={doctorId} onChange={e => { setDoctorId(e.target.value ? Number(e.target.value) : ""); setError(""); setUncertain(false); intent.current = null; }}><option value="">Select a doctor</option>{doctors.map(d => <option value={d.id} key={d.id}>{d.name}{d.specialty ? ` · ${d.specialty}` : ""}{d.department ? ` — ${d.department}` : ""}</option>)}</select></label></div>
       {error && !hold && <ErrorNote>{error}</ErrorNote>}
         {availabilityError && <ErrorNote>{availabilityError}</ErrorNote>}
       {doctorsLoading && <p className="portal-muted" role="status">Loading doctors…</p>}
       {!doctorsLoading && !doctors.length && !availabilityError && <div className="portal-empty compact"><span>No doctors with upcoming schedules are available at this facility.</span></div>}
       {doctorId && <div className="portal-slot-section">
-        <div className="portal-availability-heading"><div><h2>Available appointment times</h2><p>Choose an available time. Dates and times are shown in Nepal time.</p></div><label className="portal-jump-date">Jump to date<input type="date" min={todayLocal()} value={rangeStart} onChange={e => e.target.value && setRangeStart(e.target.value)} /></label></div>
-        <div className="portal-range-nav"><button type="button" className="portal-range-button" disabled={rangeStart <= todayLocal()} onClick={() => setRangeStart(value => addDays(value, -14) < todayLocal() ? todayLocal() : addDays(value, -14))}>← Previous 14 days</button><span>{displayDay(rangeStart, { day: "numeric", month: "short" })} – {displayDay(rangeEnd, { day: "numeric", month: "short", year: "numeric" })}</span><button type="button" className="portal-range-button" onClick={() => setRangeStart(value => addDays(value, 14))}>Next 14 days →</button></div>
-        {slotsLoading ? <p className="portal-loading-inline" role="status">Checking this doctor’s schedule…</p> : groupedSlots.length ? <div className="portal-date-slots">{groupedSlots.map(([day, daySlots]) => <section className="portal-date-slot-card" key={day}><header><div><strong>{displayDay(day)}</strong><span>{daySlots.length} available {daySlots.length === 1 ? "time" : "times"}</span></div><CalendarDays size={19} aria-hidden="true" /></header><div className="portal-slots">{daySlots.map(slot => <button type="button" key={slot.id} className={`portal-slot ${selected === slot.id ? "is-selected" : ""}`} onClick={() => setSelectedSlot({ key: requestKey, id: slot.id })} aria-pressed={selected === slot.id}>{timeInNepal(slot.start_at)}</button>)}</div></section>)}</div> : !availabilityError && <div className="portal-empty compact"><span>No free times in this 14-day window. Try another date range or check back later.</span></div>}
+        <div className="portal-availability-heading"><div><h2>Available appointment times</h2><p>Choose an available time. Dates and times are shown in Nepal time.</p></div><label className="portal-jump-date">Jump to date<input type="date" min={todayLocal()} value={rangeStart} onChange={e => { if (e.target.value) { setRangeStart(e.target.value < todayLocal() ? todayLocal() : e.target.value); setError(""); setUncertain(false); intent.current = null; } }} /></label></div>
+        <div className="portal-range-nav"><button type="button" className="portal-range-button" disabled={rangeStart <= todayLocal()} onClick={() => { setRangeStart(value => addDays(value, -14) < todayLocal() ? todayLocal() : addDays(value, -14)); setUncertain(false); intent.current = null; }}>← Previous 14 days</button><span>{displayDay(rangeStart, { day: "numeric", month: "short" })} – {displayDay(rangeEnd, { day: "numeric", month: "short", year: "numeric" })}</span><button type="button" className="portal-range-button" onClick={() => { setRangeStart(value => addDays(value, 14)); setUncertain(false); intent.current = null; }}>Next 14 days →</button></div>
+        {slotsLoading ? <p className="portal-loading-inline" role="status">Checking this doctor’s schedule…</p> : groupedSlots.length ? <div className="portal-date-slots">{groupedSlots.map(([day, daySlots]) => <fieldset className="portal-date-slot-card" key={day}><legend className="sr-only">{displayDay(day)}</legend><header><div><strong>{displayDay(day)}</strong><span>{daySlots.length} available {daySlots.length === 1 ? "time" : "times"}</span></div><CalendarDays size={19} aria-hidden="true" /></header><div className="portal-slots">{daySlots.map(slot => <button type="button" key={slot.id} className={`portal-slot ${selected === slot.id ? "is-selected" : ""}`} onClick={() => { setSelectedSlot({ key: requestKey, id: slot.id }); setUncertain(false); intent.current = null; }} aria-pressed={selected === slot.id}>{timeInNepal(slot.start_at)}</button>)}</div></fieldset>)}</div> : !availabilityError && <div className="portal-empty compact"><span>No free times in this 14-day window. Try another date range or check back later.</span></div>}
       </div>}
       {uncertain && <button className="portal-secondary" disabled={busy}
         onClick={() => { if (intent.current) void reserve(intent.current.slot); }}>Check / retry same reservation</button>}
@@ -201,27 +208,37 @@ export function PortalAppointmentsPage() {
   const [items, setItems] = useState<PortalAppointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<PortalAppointment | null>(null);
   const actionInFlight = useRef(false);
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [hasNext, setHasNext] = useState(false);
   const reload = () => portalAppointments(page).then(p => { setItems(p.results); setTotal(p.count); setHasNext(Boolean(p.next)); }).catch(e => setError(e.message)).finally(() => setLoading(false));
-  useEffect(() => { let active = true; portalAppointments(page).then(p => { if (active) { setItems(p.results); setTotal(p.count); setHasNext(Boolean(p.next)); setLoading(false); } }).catch(e => { if (active) { setError(e.message); setLoading(false); } }); return () => { active = false; }; }, [page]);
+  useEffect(() => {
+    let active = true;
+    portalAppointments(page).then(p => { if (active) { setItems(p.results); setTotal(p.count); setHasNext(Boolean(p.next)); setError(""); setLoading(false); } }).catch(e => { if (active) { setError(e.message); setLoading(false); } });
+    return () => { active = false; };
+  }, [page]);
   async function act(id: number, action: "pay" | "cancel") {
     if (actionInFlight.current) return;
     actionInFlight.current = true;
     setBusyId(id); setError("");
-    try { if (action === "pay") await portalPay(id); else await portalCancel(id); await reload(); }
-    catch (e) { setError(e instanceof Error ? e.message : "Action failed."); }
+    try {
+      if (action === "pay") await portalPay(id);
+      else { await portalCancel(id); setCancelTarget(null); }
+      await reload();
+    }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not update appointment."); }
     finally { actionInFlight.current = false; setBusyId(null); }
   }
   return <>
     <header className="portal-page-heading"><p className="portal-eyebrow">YOUR CARE</p><h1>My appointments</h1><p>Review your bookings and manage upcoming visits.</p></header>
-    <section className="portal-panel"><div className="portal-panel-heading"><div><h2>Appointment history</h2><p>{items.length} {items.length === 1 ? "appointment" : "appointments"}</p></div>{capabilities?.booking_available && <Link className="portal-primary portal-inline-button" to="/portal/book">Book appointment</Link>}</div>
+    <section className="portal-panel"><div className="portal-panel-heading"><div><h2>Appointment history</h2><p>{total} {total === 1 ? "appointment" : "appointments"}</p></div>{capabilities?.booking_available && <Link className="portal-primary portal-inline-button" to="/portal/book">Book appointment</Link>}</div>
       {error && <ErrorNote>{error}</ErrorNote>}
-      {loading ? <p className="portal-muted">Loading appointments…</p> : !items.length ? <div className="portal-empty"><CalendarDays size={25}/><strong>No appointments yet</strong><span>Your booked visits will appear here.</span>{capabilities?.booking_available && <Link className="portal-secondary" to="/portal/book">Find a doctor</Link>}</div> : <div className="portal-appointment-list">{items.map(item => <article className="portal-appointment-row" key={item.id}><span className="portal-appointment-icon"><CalendarDays/></span><div className="portal-appointment-copy"><strong>{item.doctor}</strong><span>{item.department}</span><span>{dateInNepal(item.start_at)} · {timeInNepal(item.start_at)}–{timeInNepal(item.end_at)}</span>{item.status === "held" && item.hold_expires_at && <span className="portal-hold-expiry">Reserved until {timeInNepal(item.hold_expires_at)}</span>}</div><span className={`portal-status portal-status-${item.status}`}>{item.status.replaceAll("_", " ")}</span><div className="portal-appointment-actions">{portalAppointmentActions(item, capabilities).confirmDemo && <button className="portal-secondary" disabled={busyId !== null} onClick={() => void act(item.id, "pay")}>Confirm demo booking</button>}{portalAppointmentActions(item, capabilities).cancel && <button className="portal-text-danger" disabled={busyId !== null} onClick={() => void act(item.id, "cancel")}>Cancel</button>}</div></article>)}</div>}
+      {loading ? <p className="portal-muted" role="status">Loading appointments…</p> : !items.length ? <div className="portal-empty"><CalendarDays size={25}/><strong>No appointments yet</strong><span>Your booked visits will appear here.</span>{capabilities?.booking_available && <Link className="portal-secondary" to="/portal/book">Find a doctor</Link>}</div> : <div className="portal-appointment-list">{items.map(item => <article className="portal-appointment-row" key={item.id}><span className="portal-appointment-icon"><CalendarDays/></span><div className="portal-appointment-copy"><strong>{item.doctor}</strong><span>{item.department}</span><span>{dateInNepal(item.start_at)} · {timeInNepal(item.start_at)}–{timeInNepal(item.end_at)}</span>{item.status === "held" && item.hold_expires_at && <span className="portal-hold-expiry">Reserved until {timeInNepal(item.hold_expires_at)}</span>}</div><span className={`portal-status portal-status-${item.status}`}>{item.status.replaceAll("_", " ")}</span><div className="portal-appointment-actions">{portalAppointmentActions(item, capabilities).confirmDemo && <button type="button" className="portal-secondary" disabled={busyId !== null} onClick={() => void act(item.id, "pay")}>{busyId === item.id ? "Confirming…" : "Confirm demo booking"}</button>}{portalAppointmentActions(item, capabilities).cancel && <button type="button" className="portal-text-danger" aria-label={`Cancel appointment with ${item.doctor} on ${dateInNepal(item.start_at)}`} disabled={busyId !== null} onClick={() => setCancelTarget(item)}>Cancel</button>}</div></article>)}</div>}
     </section>
-    <div className="portal-actions"><span>Page {page} · {total} appointments</span><button disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Previous</button><button disabled={!hasNext} onClick={() => setPage(p => p + 1)}>Next</button></div>
+    <div className="portal-actions"><span>Page {page} · {total} appointments</span><button type="button" className="portal-secondary" disabled={loading || busyId !== null || page <= 1} onClick={() => { setLoading(true); setError(""); setPage(p => p - 1); }}>Previous</button><button type="button" className="portal-secondary" disabled={loading || busyId !== null || !hasNext} onClick={() => { setLoading(true); setError(""); setPage(p => p + 1); }}>Next</button></div>
+    <ConfirmDialog open={Boolean(cancelTarget)} title="Cancel this appointment?" description={cancelTarget ? `Your ${dateInNepal(cancelTarget.start_at)} at ${timeInNepal(cancelTarget.start_at)} booking with ${cancelTarget.doctor} will be released.` : undefined} confirmLabel={busyId !== null ? "Cancelling…" : "Yes, cancel appointment"} confirmDisabled={busyId !== null} onCancel={() => { if (busyId === null) setCancelTarget(null); }} onConfirm={() => { if (cancelTarget) void act(cancelTarget.id, "cancel"); }} />
   </>;
 }

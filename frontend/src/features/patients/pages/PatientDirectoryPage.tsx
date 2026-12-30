@@ -62,7 +62,6 @@ export default function PatientDirectoryPage() {
     const load = async () => {
       setBusy(true);
       setError(null);
-      setResult(null);
       try {
         const data = await fetchPatientDirectory(filters);
         if (active) setResult(data);
@@ -77,7 +76,7 @@ export default function PatientDirectoryPage() {
   }, [filters, retry]);
 
   const hasFilters = Boolean(settledSearch || gender || dateFrom || dateTo);
-  const isLoading = busy || search.trim() !== settledSearch;
+  const isLoading = !result && (busy || search.trim() !== settledSearch);
   const totalPages = result ? Math.max(1, Math.ceil(result.count / result.page_size)) : 1;
 
   function clearFilters() {
@@ -112,10 +111,10 @@ export default function PatientDirectoryPage() {
         {result && <span className="patient-directory-total">{result.count.toLocaleString()} records</span>}
       </div>
       <div className="patient-directory-filters">
-        <label className="patient-directory-search-field"><span>Search patients</span><SearchField label="Search by patient name, UHID, or phone" maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Name, UHID, or phone number" /></label>
+        <div className="patient-directory-search-field"><span>Search patients</span><SearchField label="Search by patient name, UHID, or phone" maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Name, UHID, or phone number" /></div>
         <label><span>Gender</span><SelectInput value={gender} onChange={(event) => updateFilter(() => setGender(event.target.value))}><option value="">All</option><option value="M">Male</option><option value="F">Female</option><option value="O">Other</option><option value="U">Unknown</option></SelectInput></label>
-        <label><span>Registered from</span><input type="date" value={dateFrom} onChange={(event) => updateFilter(() => setDateFrom(event.target.value))} /></label>
-        <label><span>Registered to</span><input type="date" value={dateTo} onChange={(event) => updateFilter(() => setDateTo(event.target.value))} /></label>
+        <label><span>Registered from</span><input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => updateFilter(() => setDateFrom(event.target.value))} /></label>
+        <label><span>Registered to</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => updateFilter(() => setDateTo(event.target.value))} /></label>
         <label><span>Sort by</span><SelectInput value={ordering} onChange={(event) => updateFilter(() => setOrdering(event.target.value as NonNullable<PatientDirectoryFilters["ordering"]>))}><option value="-registration_date">Newest registered</option><option value="registration_date">Oldest registered</option><option value="name">Name A to Z</option><option value="-name">Name Z to A</option><option value="uhid">UHID ascending</option><option value="-uhid">UHID descending</option><option value="date_of_birth">Date of birth ascending</option><option value="-date_of_birth">Date of birth descending</option></SelectInput></label>
         <label><span>Rows per page</span><SelectInput value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}>{PAGE_SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}</SelectInput></label>
         {hasFilters && <Button className="patient-directory-clear" variant="secondary" type="button" onClick={clearFilters}>Clear filters</Button>}

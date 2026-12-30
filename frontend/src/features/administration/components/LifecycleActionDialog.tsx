@@ -1,6 +1,8 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { LifecycleConfirmationDialog } from "../../../shared/components/LifecycleConfirmationDialog";
+import { Button } from "../../../shared/components/ui";
 import { applyLifecycle, previewLifecycle, type LifecyclePreview, type LifecycleTarget } from "../api";
 
 const reasons = [
@@ -26,17 +28,27 @@ export function LifecycleActionDialog({ target, onClose, onComplete, facilityWid
   function refresh() {
     setPreview(null); setError(""); setRevision(n => n + 1);
   }
+  const validReasons = target.kind === "schedule" || target.kind === "slot"
+    ? reasons.filter(reason => reason.value !== "employment_change")
+    : reasons.filter(reason => reason.value !== "availability_change");
   return <>
-    {!preview && <div className="dialog-backdrop"><section className="dialog" role="dialog" aria-modal="true" aria-label="Review lifecycle action">
-      <p role={error ? "alert" : "status"}>{error || "Reviewing dependencies…"}</p>
-      <button type="button" onClick={onClose}>Cancel</button>
-      {error && <button type="button" onClick={refresh}>Retry</button>}
-    </section></div>}
+    {!preview && <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="dialog-backdrop" />
+        <Dialog.Content className="dialog" aria-label="Review lifecycle action">
+          <Dialog.Title asChild><h2>Review action</h2></Dialog.Title>
+          <p role={error ? "alert" : "status"}>{error || "Reviewing dependencies…"}</p>
+          <div className="dialog-actions">
+            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+            {error && <Button type="button" onClick={refresh}>Retry</Button>}
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>}
     {preview && <LifecycleConfirmationDialog key={revision} open onOpenChange={open => { if (!open) onClose(); }}
       title={`${target.action[0].toUpperCase()}${target.action.slice(1)} ${target.label}?`}
       resource={target.label} dependencies={[...(preview.practitioner ? [`${preview.practitioner} · ${preview.department} · ${preview.current_state} → ${preview.proposed_state}`] : []), ...preview.dependencies, ...preview.blockers]}
-      reasonOptions={target.kind === "schedule" || target.kind === "slot" ?
-        reasons.filter(reason => reason.value !== "employment_change") : reasons}
+      reasonOptions={validReasons}
       blocked={!preview.confirmation || preview.blockers.length > 0}
       onRefresh={refresh}
       requiresPassword={target.kind === "facility" || target.action === "depart"}

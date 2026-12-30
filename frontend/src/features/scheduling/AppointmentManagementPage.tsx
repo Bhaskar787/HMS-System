@@ -2,6 +2,7 @@ import { bookingKey, clearBookingKey } from "../../shared/api/bookingIntent";
 import { ApiError } from "../../shared/api/session";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowLeft, CalendarPlus, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
@@ -79,6 +80,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
   const [detail, setDetail] = useState<Appointment | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
   const [reason, setReason] = useState("");
+  const [cancelError, setCancelError] = useState("");
   const [doctor, setDoctor] = useState("");
   const [department, setDepartment] = useState("");
   const [doctorQuery, setDoctorQuery] = useState("");
@@ -118,9 +120,9 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
     const f = appliedFilters.current;
     void fetchAppointmentPage({ page, date: f.date, department_code: f.department,
       practitioner_id: f.doctor, status: f.status, patient_q: f.patient }).then((result) => {
-      if (active && version === listVersion.current) { setAppointments(result.results); setTotal(result.count); setHasNext(Boolean(result.next)); }
-    }).catch((err: unknown) => { if (active) setError(errorMessage(err)); })
-      .finally(() => { if (active) setLoading(false); });
+      if (active && version === listVersion.current) { setAppointments(result.results); setTotal(result.count); setHasNext(Boolean(result.next)); setError(""); }
+    }).catch((err: unknown) => { if (active && version === listVersion.current) setError(errorMessage(err)); })
+      .finally(() => { if (active && version === listVersion.current) { setLoading(false); setBusy(false); } });
     return () => { active = false; };
   }, [mode, page]);
 
@@ -180,18 +182,21 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
   function resetSlots() {
     setSlots([]); setSlotId(""); setSlotError(""); setSlotLoading(true);
   }
-  async function reload(next = filters) {
+  function clearUncertainIntent() {
+    setUncertain(false); intent.current = null;
+  }
+  async function reload(next = filters, targetPage = page) {
     appliedFilters.current = next;
     const version = ++listVersion.current;
     setBusy(true); setError("");
     try {
-      const result = await fetchAppointmentPage({ page,
+      const result = await fetchAppointmentPage({ page: targetPage,
         date: next.date, department_code: next.department, practitioner_id: next.doctor,
         status: next.status, patient_q: next.patient,
       });
       if (version === listVersion.current) { setAppointments(result.results); setTotal(result.count); setHasNext(Boolean(result.next)); }
-    } catch (err) { setError(errorMessage(err)); }
-    finally { setBusy(false); }
+    } catch (err) { if (version === listVersion.current) setError(errorMessage(err)); }
+    finally { if (version === listVersion.current) setBusy(false); }
   }
 
     /** Open the visit record (EMR) that check-in opened for this appointment. */
@@ -212,7 +217,12 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
     finally { mutationInFlight.current = false; setBusy(false); }
   }
   async function cancel() {
-    if (!cancelTarget || !reason.trim() || mutationInFlight.current) return;
+    if (!cancelTarget || mutationInFlight.current) return;
+    if (!reason.trim()) {
+      setCancelError("Please enter a brief reason for cancelling.");
+      return;
+    }
+    setCancelError("");
     mutationInFlight.current = true;
     setBusy(true);
     try {
@@ -257,17 +267,20 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
     <Link className="appointment-back" to={routes.appointments}><ArrowLeft size={16}/> Back to appointments</Link>
     <PageHeader eyebrow="Patient care · Scheduling" title={rescheduleId ? "Reschedule appointment" : "Book an appointment"} description="Choose a doctor to see available times in Nepal time." />
     {!validReschedule && <FeedbackMessage kind="error">Invalid appointment reference.</FeedbackMessage>}
-    {uncertain && <Button variant="secondary" disabled={busy} onClick={() => void retryBooking()}>Check / retry same booking</Button>}
+    {uncertain && <div className="card" role="status">
+      <p>We couldn’t confirm whether your booking went through. Check or retry the same request without creating a duplicate.</p>
+      <Button variant="secondary" disabled={busy} onClick={() => void retryBooking()}>Check / retry same booking</Button>
+    </div>}
     {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
     {(!rescheduleId || target) && <>
       <section className="card appointment-doctor-picker">
         <h2>1. Choose a doctor</h2>
         <div className="appointment-picker-fields">
           <label>Department<select disabled={Boolean(rescheduleId) || busy} value={department} onChange={(event) => {
-            setDepartment(event.target.value); setDoctor(""); setDoctorQuery(""); setSlots([]); setSlotId(""); setSlotLoading(false);
+            clearUncertainIntent(); setDepartment(event.target.value); setDoctor(""); setDoctorQuery(""); setSlots([]); setSlotId(""); setSlotLoading(false);
           }}><option value="">All departments</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label>Search doctors<TextInput disabled={Boolean(rescheduleId) || busy} type="search" placeholder="Name or specialty" value={doctorQuery} onChange={(event) => setDoctorQuery(event.target.value)} /></label>
-          <label>Doctor<select disabled={Boolean(rescheduleId) || busy} value={doctor} onChange={(event) => { resetSlots(); setDoctor(event.target.value); setSlotLoading(Boolean(event.target.value)); }}>
+          <label>Doctor<select disabled={Boolean(rescheduleId) || busy} value={doctor} onChange={(event) => { clearUncertainIntent(); resetSlots(); setDoctor(event.target.value); setSlotLoading(Boolean(event.target.value)); }}>
             <option value="">Select a doctor</option>
             {doctor && !visibleDoctors.some((item) => String(item.id) === doctor) && <option value={doctor}>{target?.practitioner_name ?? doctors.find((item) => String(item.id) === doctor)?.name ?? "Selected doctor"}</option>}
             {visibleDoctors.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.specialty || item.department_name || "Doctor"}</option>)}
@@ -279,15 +292,15 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
         <div className="availability-controls">
           <label>Start date<input type="date" min={nepalDate()} value={date} onChange={(event) => {
             if (!event.target.value) return;
-            resetSlots(); setDate(event.target.value);
+            clearUncertainIntent(); resetSlots(); setDate(event.target.value < nepalDate() ? nepalDate() : event.target.value);
           }}/></label>
-          <Button type="button" variant="secondary" disabled={date <= nepalDate()} onClick={() => { resetSlots(); setDate(addDays(date, -14) < nepalDate() ? nepalDate() : addDays(date, -14)); }}>Previous</Button>
-          <Button type="button" variant="secondary" onClick={() => { resetSlots(); setDate(addDays(date, 14)); }}>Next 14 days</Button>
+          <Button type="button" variant="secondary" disabled={date <= nepalDate()} onClick={() => { clearUncertainIntent(); resetSlots(); setDate(addDays(date, -14) < nepalDate() ? nepalDate() : addDays(date, -14)); }}>Previous</Button>
+          <Button type="button" variant="secondary" onClick={() => { clearUncertainIntent(); resetSlots(); setDate(addDays(date, 14)); }}>Next 14 days</Button>
         </div>
         {slotLoading ? <p role="status">Loading available times…</p> : slotError ? <FeedbackMessage kind="error">{slotError}</FeedbackMessage> : !groups.length
           ? <EmptyState title="No open times in this period" description="Try the next 14 days or choose another doctor." />
           : groups.map(([day, rows]) => <fieldset className="slot-period" key={day}><legend>{dayLabel(day)}</legend>
-            <div className="slot-options">{rows.map((slot) => <button key={slot.id} type="button" className={`slot-option ${slotId === String(slot.id) ? "selected" : ""}`} aria-pressed={slotId === String(slot.id)} onClick={() => setSlotId(String(slot.id))}>
+            <div className="slot-options">{rows.map((slot) => <button key={slot.id} type="button" className={`slot-option ${slotId === String(slot.id) ? "selected" : ""}`} aria-pressed={slotId === String(slot.id)} onClick={() => { clearUncertainIntent(); setSlotId(String(slot.id)); }}>
               <strong>{formatHospitalTime(slot.start_at)}</strong><span>Until {formatHospitalTime(slot.end_at)}</span>
             </button>)}</div></fieldset>)}
       </section>}
@@ -295,10 +308,12 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
         <div><p className="page-eyebrow">Review booking</p><h2>{target ? "Confirm new time" : "3. Find the patient"}</h2>
           <p>{selectedSlot.practitioner_name} · {formatHospitalDateTime(selectedSlot.start_at)} · {facility}</p></div>
         {!target && (!canSearchPatients ? <FeedbackMessage kind="error">Patient search permission is required to book.</FeedbackMessage> : <>
-          <label>Patient name, UHID or phone<TextInput value={patientQuery} onChange={(event) => {
+          <label>Patient name, UHID or phone<TextInput value={patientQuery} onKeyDown={(event) => {
+            if (event.key === "Enter") { event.preventDefault(); if (!busy && patientQuery.trim().length >= 2) void findPatients(); }
+          }} onChange={(event) => {
             setPatientQuery(event.target.value); setPatient(null); setPatients([]); setSearched(false);
           }} placeholder="Search patient"/></label>
-          <Button type="button" variant="secondary" disabled={busy || patientQuery.trim().length < 2} onClick={() => void findPatients()}>Search patients</Button>
+          <Button type="button" variant="secondary" disabled={busy || patientQuery.trim().length < 2} onClick={() => void findPatients()}>{busy ? "Searching…" : "Search patients"}</Button>
           <div className="patient-choice-list">{patients.map((item) => <button key={item.id} type="button" className={`patient-choice ${patient?.id === item.id ? "selected" : ""}`} aria-pressed={patient?.id === item.id} onClick={() => setPatient(item)}>
             <strong>{item.name}</strong><span>{item.uhid} · {item.sex}</span></button>)}</div>
           {searched && patientCount > 20 && <div className="pagination-controls">
@@ -351,12 +366,13 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
         <label>Patient<TextInput value={filters.patient} onChange={(event) => setFilters({ ...filters, patient: event.target.value })} placeholder="Name or UHID"/></label>
         <Button variant="secondary" disabled={busy}>Apply filters</Button>
         <Button type="button" variant="quiet" disabled={busy} onClick={() => {
-          const clear = { date: "", department: "", doctor: "", status: "", patient: "" }; setFilters(clear); void reload(clear);
+          const clear = { date: "", department: "", doctor: "", status: "", patient: "" }; setFilters(clear); appliedFilters.current = clear;
+          if (page !== 1) setPage(1); else void reload(clear, 1);
         }}>Clear</Button>
       </form>
       {loading ? <p className="appointment-list-note" role="status">Loading appointments…</p> : !appointments.length
         ? <EmptyState title="No appointments found" description="Change the filters or book an appointment." />
-        : <DataTable><thead><tr><th>Date / time</th><th>Patient</th><th>Doctor</th><th>Department</th><th>Status</th><th>Channel</th><th><span className="sr-only">Actions</span></th></tr></thead>
+        : <DataTable><thead><tr><th scope="col">Date / time</th><th scope="col">Patient</th><th scope="col">Doctor</th><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Channel</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{appointments.map((item) => {
             const actions = appointmentActions(item, canBook, canTreat);
             return <tr key={item.id}>
@@ -368,7 +384,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
               <DropdownMenu.Portal><DropdownMenu.Content className="appointment-menu" align="end" sideOffset={5}>
                 <DropdownMenu.Item onSelect={() => setDetail(item)}>View details</DropdownMenu.Item>
                 {actions.reschedule && <DropdownMenu.Item disabled={busy} onSelect={() => navigate(`${routes.appointmentBook}?reschedule=${item.id}`)}>Reschedule</DropdownMenu.Item>}
-                {actions.cancel && <DropdownMenu.Item disabled={busy} className="danger" onSelect={() => { setCancelTarget(item); setReason(""); }}>Cancel appointment</DropdownMenu.Item>}
+                {actions.cancel && <DropdownMenu.Item disabled={busy} className="danger" onSelect={() => { setCancelTarget(item); setReason(""); setCancelError(""); }}>Cancel appointment</DropdownMenu.Item>}
                 {actions.checkIn && <DropdownMenu.Item disabled={busy} onSelect={() => void action(checkInAppointment, item, "Patient checked in.")}>Check in</DropdownMenu.Item>}
                 {actions.checkIn && <DropdownMenu.Item disabled={busy || !actions.noShow} onSelect={() => void action(markNoShow, item, "Appointment marked no-show.")}>Mark no-show</DropdownMenu.Item>}
                 {actions.start && <DropdownMenu.Item disabled={busy} onSelect={() => void action(startConsultation, item, "Consultation started.")}>Start consultation</DropdownMenu.Item>}
@@ -379,19 +395,26 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
             </DropdownMenu.Root></td>
           </tr>; })}</tbody></DataTable>}
     </section>
-    {mode === "list" && <div className="appointment-page-tools"><span>Page {page} · {total} appointments</span><Button variant="secondary" disabled={page <= 1 || busy} onClick={() => setPage(p => p - 1)}>Previous</Button><Button variant="secondary" disabled={!hasNext || busy} onClick={() => setPage(p => p + 1)}>Next</Button></div>}
-    {detail && <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null); }}>
-      <section className="dialog appointment-detail" role="dialog" aria-modal="true" aria-labelledby="appointment-detail-title">
-        <h2 id="appointment-detail-title">Appointment details</h2><p>Reference {detail.id}</p>
-        <dl>{[["Patient", `${detail.patient_name} · ${detail.patient_uhid}`], ["Doctor", detail.practitioner_name], ["Department", detail.department_name],
-          ["Date and time", `${formatHospitalDateTime(detail.start_at)} – ${formatHospitalTime(detail.end_at)}`], ["Facility", facility],
-          ["Status", label(detail.status)], ["Channel", label(detail.channel)], ...(detail.cancel_reason ? [["Cancellation reason", detail.cancel_reason]] : [])]
-          .map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-        <Button variant="secondary" type="button" onClick={() => setDetail(null)}>Close</Button>
-      </section>
-    </div>}
-    <ConfirmDialog open={Boolean(cancelTarget)} title="Cancel appointment" description="This releases the appointment slot." confirmLabel={busy ? "Cancelling…" : "Cancel appointment"} onCancel={() => setCancelTarget(null)} onConfirm={() => void cancel()}>
-      <label className="dialog-field">Reason for cancellation<TextInput maxLength={200} required value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Enter a brief reason"/></label>
+    {mode === "list" && <div className="appointment-page-tools"><span>Page {page} · {total} appointments</span><Button variant="secondary" disabled={page <= 1 || busy} onClick={() => { setBusy(true); setError(""); setPage(p => p - 1); }}>Previous</Button><Button variant="secondary" disabled={!hasNext || busy} onClick={() => { setBusy(true); setError(""); setPage(p => p + 1); }}>Next</Button></div>}
+    <Dialog.Root open={Boolean(detail)} onOpenChange={(next) => { if (!next) setDetail(null); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="dialog-backdrop" />
+        <Dialog.Content className="dialog appointment-detail">
+          <Dialog.Title asChild><h2 id="appointment-detail-title">Appointment details</h2></Dialog.Title>
+          {detail && <>
+            <Dialog.Description asChild><p>Reference #{detail.id}</p></Dialog.Description>
+            <dl>{[["Patient", `${detail.patient_name} · ${detail.patient_uhid}`], ["Doctor", detail.practitioner_name], ["Department", detail.department_name],
+              ["Date and time", `${formatHospitalDateTime(detail.start_at)} – ${formatHospitalTime(detail.end_at)}`], ["Facility", facility],
+              ["Status", label(detail.status)], ["Channel", label(detail.channel)], ...(detail.cancel_reason ? [["Cancellation reason", detail.cancel_reason]] : [])]
+              .map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+          </>}
+          <div className="dialog-actions"><Button variant="secondary" type="button" onClick={() => setDetail(null)}>Close</Button></div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+    <ConfirmDialog open={Boolean(cancelTarget)} title="Cancel appointment" description="This frees up the appointment time so another patient can book it." confirmLabel={busy ? "Cancelling…" : "Cancel appointment"} confirmDisabled={busy} onCancel={() => { if (!busy) { setCancelTarget(null); setCancelError(""); } }} onConfirm={() => void cancel()}>
+      <label className="dialog-field">Reason for cancellation *<TextInput maxLength={200} required value={reason} onChange={(event) => { setReason(event.target.value); if (cancelError) setCancelError(""); }} placeholder="Enter a brief reason"/></label>
+      {cancelError && <FeedbackMessage kind="error">{cancelError}</FeedbackMessage>}
     </ConfirmDialog>
   </div>;
 }

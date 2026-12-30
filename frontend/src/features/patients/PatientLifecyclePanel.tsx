@@ -1,6 +1,9 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
 import { api, facilityApi } from "../../shared/api/client";
 import { LifecycleConfirmationDialog } from "../../shared/components/LifecycleConfirmationDialog";
+import { Button } from "../../shared/components/ui";
+import { patientDate } from "./patientFormatting";
 import { hasPermission, isModuleEnabled } from "../auth/access";
 import { useAuth } from "../auth/AuthProvider";
 import { portalActions, canRecordConsent, canWithdrawConsent } from "./patientLifecyclePresentation";
@@ -35,10 +38,19 @@ function LifecycleReview({ action, onClose, onDone }: {
       .catch(() => { if (current) setError("Could not review this action."); });
     return () => { current = false; };
   }, [action, revision]);
-  if (!preview) return <div className="dialog-backdrop"><section className="dialog" role="dialog" aria-modal="true" aria-label="Review action">
-    <p role={error ? "alert" : "status"}>{error || "Reviewing dependencies…"}</p>
-    <button type="button" onClick={onClose}>Cancel</button>
-  </section></div>;
+  if (!preview) return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="dialog-backdrop" />
+      <Dialog.Content className="dialog" aria-label="Review action">
+        <Dialog.Title asChild><h2>Review action</h2></Dialog.Title>
+        <p role={error ? "alert" : "status"}>{error || "Reviewing dependencies…"}</p>
+        <div className="dialog-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          {error && <Button type="button" onClick={() => { setError(""); setRevision(n => n + 1); }}>Retry</Button>}
+        </div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
   return <LifecycleConfirmationDialog key={revision} open onOpenChange={open => { if (!open) onClose(); }}
     title={action.label} resource={action.resource} dependencies={[...preview.dependencies, ...preview.blockers]}
     reasonOptions={reasons} requiresPassword blocked={!preview.confirmation || !!preview.blockers.length}
@@ -70,13 +82,19 @@ export function PatientLifecyclePanel({ patientId }: { patientId: string }) {
   useEffect(() => {
     let current = true;
     const load = async () => {
-      const [accountData, consentData] = await Promise.all([
-        portal ? facilityApi<Account>(`/api/v1/portal/patients/${encodeURIComponent(patientId)}/account-status/`) : null,
-        consent ? api<Consent[]>(`/api/v1/portal/patients/${encodeURIComponent(patientId)}/consents/`) : [],
+      const [accountRes, consentRes] = await Promise.allSettled([
+        portal ? facilityApi<Account>(`/api/v1/portal/patients/${encodeURIComponent(patientId)}/account-status/`) : Promise.resolve(null),
+        consent ? api<Consent[]>(`/api/v1/portal/patients/${encodeURIComponent(patientId)}/consents/`) : Promise.resolve([] as Consent[]),
       ]);
-      if (current) { setAccount(accountData); setHistory(consentData); setError(""); }
+      if (!current) return;
+      const errors: string[] = [];
+      if (accountRes.status === "fulfilled") setAccount(accountRes.value);
+      else if (portal) { setAccount(null); errors.push("Portal status is unavailable for this scope."); }
+      if (consentRes.status === "fulfilled") setHistory(consentRes.value);
+      else if (consent) { setHistory([]); errors.push("Consent history is unavailable for this scope."); }
+      setError(errors.join(" "));
     };
-    void load().catch(() => { if (current) setError("Lifecycle information is unavailable for this scope."); });
+    void load();
     return () => { current = false; };
   }, [patientId, portal, consent, revision]);
   async function record() {
@@ -109,9 +127,9 @@ export function PatientLifecyclePanel({ patientId }: { patientId: string }) {
       {!history.length && <p>No consent records available.</p>}
       {history.map(item => <div key={item.id} className="patient-record-entry">
         <strong>{labels[item.kind] || item.kind}</strong>
-        <p>{item.withdrawn_at ? "Withdrawn" : "Active"} · Version {item.text_version} · {new Date(item.granted_at).toLocaleDateString()}</p>
-        {canWithdrawConsent(item.withdrawn_at) && <button type="button" className="button button-secondary"
-          onClick={() => setAction({ path: `/api/v1/portal/consents/${item.id}/withdraw/`, label: "Withdraw consent", resource: `Consent #${item.id}` })}>Withdraw</button>}
+        <p>{item.withdrawn_at ? "Withdrawn" : "Active"} · Version {item.text_version} · {patientDate(item.granted_at)}</p>
+        {canWithdrawConsent(item.withdrawn_at) && <Button type="button" variant="secondary"
+          onClick={() => setAction({ path: `/api/v1/portal/consents/${item.id}/withdraw/`, label: "Withdraw consent", resource: `Consent #${item.id}` })}>Withdraw</Button>}
       </div>)}
       <form onSubmit={event => { event.preventDefault(); void record(); }}>
         <label>Consent type <select value={recordKind} onChange={event => setRecordKind(event.target.value)} disabled={busy}>

@@ -56,9 +56,9 @@ export default function MyClinicSessionsPage() {
         <option value="all">All</option><option value="active">Active</option><option value="inactive">Inactive</option>
       </select></label>
       {loading ? <p role="status">Loading your sessions…</p> : error ? <div role="alert"><p>{error}</p><Button variant="secondary" onClick={retry}>Try again</Button></div>
-        : sessions.length === 0 ? <p className="hint">No clinic sessions have been configured for your account at this facility. Contact your hospital administrator if you need a schedule.</p>
+        : visible.length === 0 ? <p className="hint">{sessions.length ? "No clinic sessions match this status filter." : "No clinic sessions have been configured for your account at this facility. Contact your hospital administrator if you need a schedule."}</p>
         : <div className="table-wrap"><table className="data-table clinical-schedule-table">
-          <thead><tr><th>Department</th><th>Weekly clinic hours</th><th>Effective dates</th><th>Next bookable slot</th><th>Free slots ahead</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th scope="col">Department</th><th scope="col">Weekly clinic hours</th><th scope="col">Effective dates</th><th scope="col">Next bookable slot</th><th scope="col">Free slots ahead</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{visible.map((session) => <tr key={session.id}>
             <td>{session.department_name}<small>{session.is_active ? "Active" : "Inactive"}</small></td>
             <td><strong>{session.weekday_name}</strong><small>{session.start_time}–{session.end_time} · {session.slot_minutes} minutes</small></td>
