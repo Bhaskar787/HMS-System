@@ -103,7 +103,7 @@ function DoseForm({ row, target, onClose, onSaved, onStale }: { row: ChartRow; t
       <label>Time, if not {corrects ? "the same" : "now"}<TextInput type="datetime-local" value={form.at} onChange={(event) => set({ at: event.target.value })} /></label>
       {outcome && doseNeedsReason(outcome, corrects) && <label>Reason<TextInput required maxLength={300} value={form.reason} onChange={(event) => set({ reason: event.target.value })} /></label>}
     </div>
-    {second && <fieldset className="er-inline-form ipd-second"><legend>Second nurse checks the medicine, dose and patient, then signs in here themselves</legend>
+    {second && <fieldset className="er-inline-form ipd-second"><legend>A second nurse, from any department of this hospital, checks the medicine, dose and patient, then signs in here themselves</legend>
       <label>Second nurse's username<TextInput required autoComplete="off" maxLength={150} value={form.username} onChange={(event) => set({ username: event.target.value })} /></label>
       <label>Second nurse's password<TextInput required type="password" autoComplete="new-password" maxLength={128} value={form.password} onChange={(event) => set({ password: event.target.value })} /></label></fieldset>}
     {error}

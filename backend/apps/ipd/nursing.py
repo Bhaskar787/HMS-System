@@ -8,6 +8,7 @@ from django.utils import timezone
 from apps.core.audit import record_security_event
 from apps.emr import services as emr
 from apps.identity.access import user_has_permission
+from apps.identity.selectors import active_role_assignments
 from apps.stores.models import InventoryItem
 
 from .models import (
@@ -170,13 +171,20 @@ def stop_order(*, facility, order_id, reason, user, request=None, now=None):
 
 # ---------------------------------------------------------------- doses
 
-def verify_second_nurse(*, facility, department, username, password, user, request=None):
-    """The second nurse signs in with their own password. A failure is recorded and never says
+def _nurses_at(user, facility) -> bool:
+    """Nurses hold their role in a ward, so any of their own current assignments at this
+    hospital counts: the only other nurse on a night shift may be on another ward."""
+    departments = {row.department for row in active_role_assignments(user).filter(facility=facility)}
+    return any(user_has_permission(user, "nursing.write", facility=facility, department=row) for row in departments)
+
+
+def verify_second_nurse(*, facility, username, password, user, request=None):
+    """A nurse of any department of this hospital signs in with their own password. A failure is recorded and never says
     which part was wrong. Runs outside the dose's transaction so the record survives."""
     nurse = get_user_model().objects.filter(username=username.strip()).first()
     if (nurse is None or not nurse.check_password(password) or nurse.pk == user.pk or not nurse.is_active
             or nurse.must_change_password
-            or not user_has_permission(nurse, "nursing.write", facility=facility, department=department)):
+            or not _nurses_at(nurse, facility)):
         record_security_event(
             request=request, actor=user, facility=facility, action="nursing.dose.second_nurse_refused", result="failure",
             resource_type="user", resource_id=nurse.pk if nurse else "")
@@ -196,12 +204,9 @@ def record_dose(*, facility, order_id, outcome, user, seen_records, scheduled_fo
     """Record what happened to a dose. `second_nurse` is {"username", "password"}."""
     verified_by = None
     if second_nurse:
-        order = MedicationOrder.objects.select_related("admission__encounter__department").filter(
-            pk=order_id, facility=facility).first()
-        if order is None:
+        if not MedicationOrder.objects.filter(pk=order_id, facility=facility).exists():
             raise IpdError("Medicine order not found.")
-        verified_by = verify_second_nurse(
-            facility=facility, department=order.admission.encounter.department, user=user, request=request, **second_nurse)
+        verified_by = verify_second_nurse(facility=facility, user=user, request=request, **second_nurse)
     return _record_dose(
         facility=facility, order_id=order_id, outcome=outcome, user=user, seen_records=seen_records, scheduled_for=scheduled_for,
         acted_at=acted_at, dose_given=dose_given.strip(), reason=reason.strip(), corrects_id=corrects_id,

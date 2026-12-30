@@ -8,8 +8,9 @@ from django.utils import timezone
 from apps.core.errors import AppendOnlyError
 from apps.core.models import SecurityAuditEvent
 from apps.core.modules import set_module_enabled
+from apps.core.tenants import onboard_tenant
 from apps.emergency.tests_base import PASSWORD
-from apps.identity.models import PractitionerProfile, User
+from apps.identity.models import PractitionerProfile, RoleAssignment, User
 from apps.ipd import nursing, services
 from apps.ipd.models import DoseRecord, FluidEntry, MedicationOrder
 from apps.ipd.tests_base import IpdBase
@@ -214,6 +215,22 @@ class DoseTests(WardBase, TestCase):
         data = self.post(order, second_nurse=SECOND)
         self.assertEqual((data["recorded_by_name"], data["verified_by_name"]), ("Synthetic nurse", "Synthetic nurse2"))
         self.assertNotIn(PASSWORD, str(data) + str(list(SecurityAuditEvent.objects.values_list("metadata", flat=True))))
+
+    def test_the_second_nurse_may_come_from_any_department_of_this_hospital_only(self):
+        order = self.order(self.admission, is_high_alert=True)
+        other_ward = self.staff("er-nurse", "Nurse", department=self.er)
+        self.staff("er-desk", "Front office", department=self.er)
+        _, elsewhere = onboard_tenant(
+            slug="er-b", name="ER B", plan_code="growth", facility_code="E02", facility_name="ER B")
+        self.staff("nurse", "Nurse", facility=elsewhere)
+        for username in ("E01-er-desk", "E02-nurse"):
+            self.post(order, expect=400, second_nurse={"username": username, "password": PASSWORD})
+        second = {"username": other_ward.username, "password": PASSWORD}
+        self.assertEqual(self.post(order, second_nurse=second)["verified_by_name"], "Synthetic er-nurse")
+        role = RoleAssignment.objects.get(user=other_ward)
+        role.revoked_at, role.revoked_by = timezone.now(), self.admin
+        role.save()
+        self.post(self.order(self.admission, is_high_alert=True), expect=400, second_nurse=second)
 
     def test_guessing_a_colleagues_password_is_limited(self):
         order = self.order(self.admission, is_high_alert=True)
