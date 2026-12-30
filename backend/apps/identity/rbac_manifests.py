@@ -228,10 +228,25 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
     ModuleRBACManifest(
         module="ot",
         role_levels={"Doctor": "write", "Nurse": "read"},
+        extra_actions=("book", "record", "recall", "configure"),
+        extra_grants={
+            "Doctor": ("book", "record", "recall"),
+            "Nurse": ("book", "record", "recall"),
+            "Hospital administrator": ("recall", "configure"),
+        },
+        permission_names={
+            "ot.book": "Book, postpone and cancel operations",
+            "ot.record": "Record consent, safety checklists, implants and recovery",
+            "ot.recall": "Find patients by implant batch or serial number",
+            "ot.configure": "Configure theatres, procedures, checklists and theatre time",
+        },
     ),
     ModuleRBACManifest(
         module="icu",
         role_levels={"Doctor": "write", "Nurse": "write"},
+        extra_actions=("configure",),
+        extra_grants={"Hospital administrator": ("configure",)},
+        permission_names={"icu.configure": "Mark wards as ICU or HDU"},
     ),
     ModuleRBACManifest(
         module="laboratory",

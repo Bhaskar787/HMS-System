@@ -360,11 +360,13 @@ def save_particulars(*, facility, admission_id, fields, user, request=None):
 def cancel_admission(*, facility, admission_id, reason, user, request=None, now=None):
     """Undo an admission registered by mistake, before any care is recorded. No bed charge is
     made, the bed is cleaned as usual, and an emergency request waits again."""
+    from apps.icu.selectors import care_recorded
     admission = lock_admission(facility, admission_id)
     reason = required(reason, "Give a reason for cancelling.")[:200]
     if (admission.notes.exists() or admission.fluids.exists() or admission.medication_orders.exists()
             or admission.bed_stays.count() > 1 or admission.doctor_history.count() > 1
-            or admission.checklist_ticks.exists() or hasattr(admission, "summary")):
+            or admission.checklist_ticks.exists() or hasattr(admission, "summary")
+            or admission.operations.exists() or care_recorded(admission)):
         raise IpdConflict(emr.RECORDED)
     now = now or timezone.now()
     try:
