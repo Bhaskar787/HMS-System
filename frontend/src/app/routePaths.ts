@@ -6,6 +6,8 @@ export const routes = {
   walkIn: "/walk-in",
   myQueue: "/my-queue",
   visit: "/visits/:encounterId",
+  emergency: "/emergency",
+  emergencyVisit: "/emergency/visits/:visitId",
   boardScreen: "/board/:code",
   ticketStatus: "/t/:code",
   boards: "/administration/boards",

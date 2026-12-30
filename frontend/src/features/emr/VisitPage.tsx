@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { hasPermission, isModuleEnabled } from "../auth/access";
+import { canOpenEmergency, hasPermission, isModuleEnabled } from "../auth/access";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
 import { Badge, LoadingState, PageHeader } from "../../shared/components/ui";
 import { formatHospitalDateTime } from "../../shared/formatting";
@@ -47,13 +47,14 @@ export default function VisitPage() {
   return <div className="page-stack emr-page">
     <PageHeader eyebrow="Patient care · Visit record" title={encounter.patient_name}
       description={`${encounter.patient_uhid} · ${encounter.number} · ${encounter.doctor_name} · ${encounter.department_name}`}
-      actions={encounter.walk_in_ticket_id && doctor ? <Link className="button button-secondary" to={routes.myQueue}>Back to my queue</Link> : undefined} />
+      actions={encounter.walk_in_ticket_id && doctor ? <Link className="button button-secondary" to={routes.myQueue}>Back to my queue</Link>
+        : encounter.source === "emergency" && canOpenEmergency(user) ? <Link className="button button-secondary" to={routes.emergency}>Back to emergency</Link> : undefined} />
 
     <div className="emr-banner">
       <Badge tone={encounterTone(encounter.status)}>{ENCOUNTER_STATUS_LABELS[encounter.status]}</Badge>
       <span>Arrived {formatHospitalDateTime(encounter.opened_at)}</span>
       {encounter.closed_at && <span>Completed {formatHospitalDateTime(encounter.closed_at)}</span>}
-      <span>{encounter.source === "walk_in" ? "Walk-in" : encounter.source === "appointment" ? "Appointment" : ""}</span>
+      <span>{encounter.source === "walk_in" ? "Walk-in" : encounter.source === "appointment" ? "Appointment" : encounter.source === "emergency" ? "Emergency" : ""}</span>
       {!encounter.is_my_visit && <span className="field-help">You are viewing another doctor's visit (read only).</span>}
     </div>
 
