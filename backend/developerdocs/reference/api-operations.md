@@ -24,6 +24,38 @@ module switches and scope. See [security](../security.md) and [portal authorizat
 | POST | `/api/v1/departments/create/` | admin.write and applicable delegation or facility-wide checks | 201 |
 | GET | `/api/v1/departments/{department_id}/lifecycle/{action}/` | admin.read; additional scope and superuser checks where applicable | 200 |
 | POST | `/api/v1/departments/{department_id}/lifecycle/{action}/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/diagnosis-codes/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/diagnosis-codes{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/encounters/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/encounters/history/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/encounters/history{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/encounters/{id}/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/encounters/{id}/diagnoses/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/emr/encounters/{id}/diagnoses/` | admin.read; additional scope and superuser checks where applicable | 201 |
+| POST | `/api/v1/emr/encounters/{id}/diagnoses/{diagnosis_id}/remove/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/emr/encounters/{id}/diagnoses/{diagnosis_id}/remove{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/encounters/{id}/diagnoses{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/emr/encounters/{id}/diagnoses{format}` | admin.read; additional scope and superuser checks where applicable | 201 |
+| GET | `/api/v1/emr/encounters/{id}/note/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| PUT | `/api/v1/emr/encounters/{id}/note/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/emr/encounters/{id}/note/addenda/` | admin.read; additional scope and superuser checks where applicable | 201 |
+| POST | `/api/v1/emr/encounters/{id}/note/addenda{format}` | admin.read; additional scope and superuser checks where applicable | 201 |
+| POST | `/api/v1/emr/encounters/{id}/note/sign/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/emr/encounters/{id}/note/sign{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/encounters/{id}/note{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| PUT | `/api/v1/emr/encounters/{id}/note{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/encounters/{id}/prescriptions/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/emr/encounters/{id}/prescriptions/` | admin.read; additional scope and superuser checks where applicable | 201 |
+| POST | `/api/v1/emr/encounters/{id}/prescriptions/{prescription_id}/cancel/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/emr/encounters/{id}/prescriptions/{prescription_id}/cancel{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/encounters/{id}/prescriptions{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/emr/encounters/{id}/prescriptions{format}` | admin.read; additional scope and superuser checks where applicable | 201 |
+| GET | `/api/v1/emr/encounters/{id}/vitals/` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/emr/encounters/{id}/vitals/` | admin.read; additional scope and superuser checks where applicable | 201 |
+| GET | `/api/v1/emr/encounters/{id}/vitals{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| POST | `/api/v1/emr/encounters/{id}/vitals{format}` | admin.read; additional scope and superuser checks where applicable | 201 |
+| GET | `/api/v1/emr/encounters/{id}{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
+| GET | `/api/v1/emr/encounters{format}` | admin.read; additional scope and superuser checks where applicable | 200 |
 | GET | `/api/v1/facilities/` | System superuser | 200 |
 | POST | `/api/v1/facilities/` | System superuser | 201 |
 | GET | `/api/v1/facilities/{facility_id}/lifecycle/{action}/` | System superuser | 200 |
@@ -72,6 +104,9 @@ module switches and scope. See [security](../security.md) and [portal authorizat
 | POST | `/api/v1/laboratory/items/{item_id}/results/` | Synthetic staff JWT and Lab technologist with scoped laboratory.worklist_read and laboratory.result_enter | 201, 401, 403, 404, 400, 409 |
 | GET | `/api/v1/laboratory/orders/` | Synthetic staff JWT and scoped laboratory.clinical_read or laboratory.worklist_read | 200, 401, 403, 404, 400 |
 | POST | `/api/v1/laboratory/orders/` | Synthetic staff JWT, ordering Doctor, laboratory.order_place and clinical_read | 201, 401, 403, 404, 400, 409, 200 |
+| GET | `/api/v1/laboratory/orders/encounters/{encounter_id}/catalogue/` | Synthetic staff JWT and scoped laboratory.clinical_read or laboratory.worklist_read | 200 |
+| GET | `/api/v1/laboratory/orders/encounters/{encounter_id}/reports/` | Scoped synthetic Pathologist with laboratory.report_prepare | 200 |
+| GET | `/api/v1/laboratory/orders/encounters/{encounter_id}/reports/{version_id}/pdf/` | Synthetic staff JWT and scoped laboratory.clinical_read or laboratory.worklist_read | 200 |
 | GET | `/api/v1/laboratory/orders/{order_id}/` | Synthetic staff JWT and scoped laboratory.clinical_read or laboratory.worklist_read | 200, 401, 403, 404, 400 |
 | POST | `/api/v1/laboratory/orders/{order_id}/cancel/` | Synthetic staff JWT, performing lab, laboratory.order_disposition and worklist_read | 200, 401, 403, 404, 400, 409 |
 | POST | `/api/v1/laboratory/orders/{order_id}/collect/` | Synthetic staff JWT and scoped laboratory.collect with current collection credentials | 201, 401, 403, 404, 400, 409, 200 |
@@ -321,6 +356,230 @@ Request schema: `LifecycleInput`.
 Parameters: `action` (path, required), `department_id` (path, required).
 
 - 200: `LifecycleResult`
+
+### GET `/api/v1/emr/diagnosis-codes/`
+
+Parameters: `q` (query, required), `system` (query).
+
+- 200: `inline / empty`
+
+### GET `/api/v1/emr/diagnosis-codes{format}`
+
+Parameters: `format` (path, required), `q` (query, required), `system` (query).
+
+- 200: `inline / empty`
+
+### GET `/api/v1/emr/encounters/`
+
+Parameters: `appointment` (query), `patient` (query), `status` (query), `walk_in_ticket` (query).
+
+- 200: `inline / empty`
+
+### GET `/api/v1/emr/encounters/history/`
+
+Parameters: `before` (query), `limit` (query), `patient` (query, required).
+
+- 200: `inline / empty`
+
+### GET `/api/v1/emr/encounters/history{format}`
+
+Parameters: `before` (query), `format` (path, required), `limit` (query), `patient` (query, required).
+
+- 200: `inline / empty`
+
+### GET `/api/v1/emr/encounters/{id}/`
+
+Parameters: `id` (path, required).
+
+- 200: `Encounter`
+
+### GET `/api/v1/emr/encounters/{id}/diagnoses/`
+
+Parameters: `id` (path, required).
+
+- 200: `inline / empty`
+
+### POST `/api/v1/emr/encounters/{id}/diagnoses/`
+
+Request schema: `DiagnosisInput`.
+
+Parameters: `id` (path, required).
+
+- 201: `Diagnosis`
+
+### POST `/api/v1/emr/encounters/{id}/diagnoses/{diagnosis_id}/remove/`
+
+Request schema: `DiagnosisRemoveInput`.
+
+Parameters: `diagnosis_id` (path, required), `id` (path, required).
+
+- 200: `Diagnosis`
+
+### POST `/api/v1/emr/encounters/{id}/diagnoses/{diagnosis_id}/remove{format}`
+
+Request schema: `DiagnosisRemoveInput`.
+
+Parameters: `diagnosis_id` (path, required), `format` (path, required), `id` (path, required).
+
+- 200: `Diagnosis`
+
+### GET `/api/v1/emr/encounters/{id}/diagnoses{format}`
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 200: `inline / empty`
+
+### POST `/api/v1/emr/encounters/{id}/diagnoses{format}`
+
+Request schema: `DiagnosisInput`.
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 201: `Diagnosis`
+
+### GET `/api/v1/emr/encounters/{id}/note/`
+
+Parameters: `id` (path, required).
+
+- 200: `ClinicalNote`
+
+### PUT `/api/v1/emr/encounters/{id}/note/`
+
+Request schema: `NoteDraftInput`.
+
+Parameters: `id` (path, required).
+
+- 200: `ClinicalNote`
+
+### POST `/api/v1/emr/encounters/{id}/note/addenda/`
+
+Request schema: `NoteAddendumInput`.
+
+Parameters: `id` (path, required).
+
+- 201: `NoteAddendum`
+
+### POST `/api/v1/emr/encounters/{id}/note/addenda{format}`
+
+Request schema: `NoteAddendumInput`.
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 201: `NoteAddendum`
+
+### POST `/api/v1/emr/encounters/{id}/note/sign/`
+
+Request schema: `NoteSignInput`.
+
+Parameters: `id` (path, required).
+
+- 200: `ClinicalNote`
+
+### POST `/api/v1/emr/encounters/{id}/note/sign{format}`
+
+Request schema: `NoteSignInput`.
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 200: `ClinicalNote`
+
+### GET `/api/v1/emr/encounters/{id}/note{format}`
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 200: `ClinicalNote`
+
+### PUT `/api/v1/emr/encounters/{id}/note{format}`
+
+Request schema: `NoteDraftInput`.
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 200: `ClinicalNote`
+
+### GET `/api/v1/emr/encounters/{id}/prescriptions/`
+
+Parameters: `id` (path, required).
+
+- 200: `inline / empty`
+
+### POST `/api/v1/emr/encounters/{id}/prescriptions/`
+
+Request schema: `PrescriptionInput`.
+
+Parameters: `id` (path, required).
+
+- 201: `Prescription`
+
+### POST `/api/v1/emr/encounters/{id}/prescriptions/{prescription_id}/cancel/`
+
+Request schema: `PrescriptionCancelInput`.
+
+Parameters: `id` (path, required), `prescription_id` (path, required).
+
+- 200: `Prescription`
+
+### POST `/api/v1/emr/encounters/{id}/prescriptions/{prescription_id}/cancel{format}`
+
+Request schema: `PrescriptionCancelInput`.
+
+Parameters: `format` (path, required), `id` (path, required), `prescription_id` (path, required).
+
+- 200: `Prescription`
+
+### GET `/api/v1/emr/encounters/{id}/prescriptions{format}`
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 200: `inline / empty`
+
+### POST `/api/v1/emr/encounters/{id}/prescriptions{format}`
+
+Request schema: `PrescriptionInput`.
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 201: `Prescription`
+
+### GET `/api/v1/emr/encounters/{id}/vitals/`
+
+Parameters: `id` (path, required).
+
+- 200: `inline / empty`
+
+### POST `/api/v1/emr/encounters/{id}/vitals/`
+
+Request schema: `VitalsInput`.
+
+Parameters: `id` (path, required).
+
+- 201: `Vitals`
+
+### GET `/api/v1/emr/encounters/{id}/vitals{format}`
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 200: `inline / empty`
+
+### POST `/api/v1/emr/encounters/{id}/vitals{format}`
+
+Request schema: `VitalsInput`.
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 201: `Vitals`
+
+### GET `/api/v1/emr/encounters/{id}{format}`
+
+Parameters: `format` (path, required), `id` (path, required).
+
+- 200: `Encounter`
+
+### GET `/api/v1/emr/encounters{format}`
+
+Parameters: `appointment` (query), `format` (path, required), `patient` (query), `status` (query), `walk_in_ticket` (query).
+
+- 200: `inline / empty`
 
 ### GET `/api/v1/facilities/`
 
@@ -665,7 +924,7 @@ Request schema: `SyntheticWireInput`.
 
 ### GET `/api/v1/laboratory/instruments/`
 
-Parameters: `X-Department-Code` (header, required), `X-Facility-Code` (header), `page` (query), `page_size` (query).
+Parameters: `X-Department-Code` (header, required), `X-Facility-Code` (header), `page` (query), `page_size` (query), `q` (query), `status` (query).
 
 - 200: `PaginatedInstrumentDataList`
 - 401: `CatalogueErrorData`
@@ -826,7 +1085,7 @@ Parameters: `X-Department-Code` (header, required), `X-Facility-Code` (header), 
 
 ### GET `/api/v1/laboratory/orders/`
 
-Parameters: `X-Department-Code` (header, required), `X-Facility-Code` (header), `accession` (query), `page` (query), `page_size` (query), `priority` (query), `scope` (query, required), `status` (query).
+Parameters: `X-Department-Code` (header, required), `X-Facility-Code` (header), `accession` (query), `encounter_id` (query), `page` (query), `page_size` (query), `priority` (query), `scope` (query, required), `status` (query).
 
 - 200: `PaginatedOrderSummaryList`
 - 401: `CatalogueErrorData`
@@ -847,6 +1106,24 @@ Parameters: `Idempotency-Key` (header, required), `X-Department-Code` (header, r
 - 400: `inline / empty`
 - 409: `CatalogueErrorData`
 - 200: `OrderData`
+
+### GET `/api/v1/laboratory/orders/encounters/{encounter_id}/catalogue/`
+
+Parameters: `X-Department-Code` (header, required), `X-Facility-Code` (header), `encounter_id` (path, required).
+
+- 200: `inline / empty`
+
+### GET `/api/v1/laboratory/orders/encounters/{encounter_id}/reports/`
+
+Parameters: `X-Department-Code` (header, required), `X-Facility-Code` (header), `encounter_id` (path, required).
+
+- 200: `inline / empty`
+
+### GET `/api/v1/laboratory/orders/encounters/{encounter_id}/reports/{version_id}/pdf/`
+
+Parameters: `X-Department-Code` (header, required), `X-Facility-Code` (header), `encounter_id` (path, required), `version_id` (path, required).
+
+- 200: `inline / empty`
 
 ### GET `/api/v1/laboratory/orders/{order_id}/`
 

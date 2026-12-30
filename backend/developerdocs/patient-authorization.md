@@ -93,3 +93,8 @@ Operational department scope comes from active role assignments, independently o
 ## Queue patient access
 
 Queue issuance does not create patient department grants. Existing patient privacy and explicit grant checks remain authoritative. See [C1I6 queue handover](phase-c1i6-queue-handover.md).
+
+
+## C4A7D clinical report access
+
+A current treatment relationship and existing patient access checks remain necessary for doctor report access. Portal access independently requires ownership, consent and explicit report clearance. See [C4A7C](phase-c4a7c-emr-lis-integration.md).

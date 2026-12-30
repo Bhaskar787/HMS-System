@@ -19,6 +19,7 @@ import { searchPatients, type PatientSearchResult } from "../patients/api";
 import { Button, ConfirmDialog, DataTable, EmptyState, PageHeader, TextInput } from "../../shared/components/ui";
 import { formatHospitalDateTime, formatHospitalTime } from "../../shared/formatting";
 import { routes } from "../../app/routePaths";
+import { findEncounter } from "../emr/api";
 
 function nepalDate(value: Date | string = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -58,6 +59,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
   const validReschedule = !rescheduleId || /^\d+$/.test(rescheduleId);
   const canBook = hasPermission(user, "appointments.write");
   const canTreat = hasPermission(user, "emr.write");
+  const canOpenVisit = isModuleEnabled(user, "emr") && hasPermission(user, "emr.read");
   const canSearchPatients = hasPermission(user, "registration.read") && isModuleEnabled(user, "registration");
   const [departments, setDepartments] = useState<SchedulingDepartment[]>([]);
   const [doctors, setDoctors] = useState<PractitionerChoice[]>([]);
@@ -191,6 +193,16 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
     } catch (err) { setError(errorMessage(err)); }
     finally { setBusy(false); }
   }
+
+    /** Open the visit record (EMR) that check-in opened for this appointment. */
+  async function openVisit(appointmentId: number) {
+    try {
+      const encounter = await findEncounter({ appointment: appointmentId });
+      if (encounter) navigate(routes.visit.replace(":encounterId", String(encounter.id)));
+      else toast.error("No visit record for this appointment yet.");
+    } catch (err) { toast.error(errorMessage(err)); }
+  }
+
   async function action(fn: (id: number) => Promise<Appointment>, item: Appointment, message: string) {
     if (mutationInFlight.current) return;
     mutationInFlight.current = true;
@@ -361,6 +373,8 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
                 {actions.checkIn && <DropdownMenu.Item disabled={busy || !actions.noShow} onSelect={() => void action(markNoShow, item, "Appointment marked no-show.")}>Mark no-show</DropdownMenu.Item>}
                 {actions.start && <DropdownMenu.Item disabled={busy} onSelect={() => void action(startConsultation, item, "Consultation started.")}>Start consultation</DropdownMenu.Item>}
                 {actions.complete && <DropdownMenu.Item disabled={busy} onSelect={() => void action(completeAppointment, item, "Consultation completed.")}>Complete consultation</DropdownMenu.Item>}
+                {canOpenVisit && ["checked_in", "in_consultation", "completed"].includes(item.status) &&
+                  <DropdownMenu.Item onSelect={() => void openVisit(item.id)}>Open visit record</DropdownMenu.Item>}
               </DropdownMenu.Content></DropdownMenu.Portal>
             </DropdownMenu.Root></td>
           </tr>; })}</tbody></DataTable>}

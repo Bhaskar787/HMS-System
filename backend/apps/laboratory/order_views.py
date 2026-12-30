@@ -66,6 +66,8 @@ class OrderView(LaboratoryAPIView):
         query.is_valid(raise_exception=True)
         filters = dict(query.validated_data)
         permission = CLINICAL_READ if filters.pop("scope") == "clinical" else WORKLIST_READ
+        if "encounter_id" in filters:
+            filters["encounter_id"] = filters.pop("encounter_id")
         return authorize_order(request, permission).orders().filter(**filters)
 
 

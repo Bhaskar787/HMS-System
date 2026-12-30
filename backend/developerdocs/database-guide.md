@@ -214,3 +214,8 @@ Laboratory migrations 0019 and 0020 add scoped instruments, immutable profile re
 ## Analyzer mapping, validation and provenance
 
 Migrations 0021 through 0024 add mappings, review attempts, candidates, unique message imports and links from observations to the exact validated candidates. Existing receipts and clinical result history are preserved.
+
+
+## C4A7D local migration state
+
+The read-only local inspection found EMR 0001-0006 and laboratory 0001-0025 pending. Laboratory 0001 requests btree_gist; laboratory 0025 depends on EMR 0006. Review the [acceptance report](phase-c4a7d-final-integration-acceptance.md) before deployment.

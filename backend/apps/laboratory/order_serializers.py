@@ -17,6 +17,7 @@ class RequestedTest(StrictSerializer):
 
 class SubmitOrder(StrictSerializer):
     patient_id = serializers.UUIDField()
+    encounter_id = serializers.IntegerField(min_value=1, required=False)
     priority = serializers.ChoiceField(choices=LabOrder.Priority.choices, default=LabOrder.Priority.ROUTINE)
     clinical_context = serializers.CharField(max_length=280, allow_blank=True, default="")
     tests = RequestedTest(many=True, min_length=1, max_length=30)
@@ -27,6 +28,7 @@ class RequestOrderCancellation(RevisionInput):
 
 
 class OrderQuery(StrictSerializer):
+    encounter_id = serializers.IntegerField(min_value=1, required=False)
     scope = serializers.ChoiceField(choices=("clinical", "worklist"))
     status = serializers.ChoiceField(choices=LabOrder.Status.choices, required=False)
     priority = serializers.ChoiceField(choices=LabOrder.Priority.choices, required=False)
@@ -64,6 +66,11 @@ class OrderedTestData(serializers.ModelSerializer):
 class OrderData(OrderSummary):
     items = OrderedTestData(many=True, read_only=True)
     specimen_ready = serializers.SerializerMethodField()
+    specimen_statuses = serializers.SerializerMethodField()
+
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
+    def get_specimen_statuses(self, order):
+        return list(order.specimens.order_by("collected_at").values_list("status", flat=True))
 
     @extend_schema_field(serializers.BooleanField)
     def get_specimen_ready(self, order):
@@ -74,7 +81,7 @@ class OrderData(OrderSummary):
 
     class Meta(OrderSummary.Meta):
         fields = OrderSummary.Meta.fields + (
-            "clinical_context", "placed_by", "source", "source_request_id", "cancellation_reason",
-            "cancellation_requested_at", "cancellation_requested_by", "cancelled_at", "cancelled_by", "items", "specimen_ready",
+            "clinical_context", "encounter", "placed_by", "source", "source_request_id", "cancellation_reason",
+            "cancellation_requested_at", "cancellation_requested_by", "cancelled_at", "cancelled_by", "items", "specimen_ready", "specimen_statuses",
         )
         read_only_fields = fields

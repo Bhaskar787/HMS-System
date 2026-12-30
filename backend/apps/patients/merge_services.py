@@ -121,8 +121,11 @@ def inspect_pair(source, canonical, facility):
         rows = list(manager.select_for_update(nowait=True).filter(patient_id__in=ids).order_by("pk").values())
         state["dependencies"][name] = rows
     deps = state["dependencies"]
-    from apps.laboratory.models import LabSpecimen
+    from apps.laboratory.models import LabSpecimen, LabOrder
+    from apps.laboratory.selectors import unresolved_orders
     from apps.queue.models import WalkInTicket
+    deps["laboratory_orders"] = list(LabOrder.objects.filter(pk__in=unresolved_orders(patient_ids=ids))
+        .order_by("pk").values("id", "revision", "status"))
     deps["laboratory_specimens"] = list(LabSpecimen.objects.filter(order__patient_id__in=ids)
                                        .order_by("pk").values("id", "order_id", "revision"))
     deps["walk_in_tickets"] = list(WalkInTicket.objects.select_for_update(nowait=True)
@@ -147,6 +150,8 @@ def inspect_pair(source, canonical, facility):
         blockers.append("Unresolved appointments or booking holds exist.")
     if any(r["status"] in WalkInTicket.ACTIVE for r in deps["walk_in_tickets"]):
         blockers.append("Unresolved walk-in tickets exist.")
+    if deps["laboratory_orders"]:
+        blockers.append("Unresolved laboratory orders require separate resolution.")
     if deps["laboratory_specimens"]:
         blockers.append("Collected laboratory specimens require separate resolution.")
     active_ids = [r for r in deps["identifiers"] if r["is_active"]]

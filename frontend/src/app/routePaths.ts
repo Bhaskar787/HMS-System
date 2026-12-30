@@ -5,6 +5,7 @@ export const routes = {
   portalAppointments: "/portal/appointments",
   walkIn: "/walk-in",
   myQueue: "/my-queue",
+  visit: "/visits/:encounterId",
   boardScreen: "/board/:code",
   ticketStatus: "/t/:code",
   boards: "/administration/boards",

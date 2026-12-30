@@ -23,6 +23,7 @@ const AppointmentManagementPage = lazy(() => import("../features/scheduling/Appo
 const WalkInDeskPage = lazy(() => import("../features/queue/WalkInDeskPage"));
 const DoctorQueuePage = lazy(() => import("../features/queue/DoctorQueuePage"));
 const PublicBoardPage = lazy(() => import("../features/queue/PublicBoardPage"));
+const VisitPage = lazy(() => import("../features/emr/VisitPage"));
 const PublicTicketPage = lazy(() => import("../features/queue/PublicTicketPage"));
 const BoardsAdminPage = lazy(() => import("../features/queue/BoardsAdminPage"));
 const FacilityManagementPage = lazy(() => import("../features/administration/pages/FacilityManagementPage"));
@@ -119,6 +120,9 @@ export const router = createBrowserRouter([
       { element: <QueuePermissionRoute permission="queue.read" />, children: [{ path: routes.walkIn, element: <WalkInDeskPage /> }] },
       { element: <QueuePermissionRoute permission="emr.write" />, children: [{ path: routes.myQueue, element: <DoctorQueuePage /> }] },
       { element: <QueuePermissionRoute permission="admin.write" />, children: [{ path: routes.boards, element: <BoardsAdminPage /> }] },
+    ] },
+    { element: <ModuleRoute module="emr" />, children: [
+      { element: <PermissionRoute permission="emr.read" />, children: [{ path: routes.visit, element: <VisitPage /> }] },
     ] },
     { element: <OwnPractitionerSetupRoute />, children: [
       { path: routes.myClinicalSetup, element: <DoctorSetupPage scope="self" /> },

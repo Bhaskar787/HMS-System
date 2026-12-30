@@ -101,3 +101,8 @@ Start with the consolidated handover for architecture, permissions, endpoints an
 - [C4A6A synthetic analyzer foundation](phase-c4a6a-analyzer-foundation.md)
 - [C4A6B analyzer review and result import](phase-c4a6b-analyzer-result-import.md)
 - [C4A6C synthetic analyzer simulator, frontend completion and acceptance](phase-c4a6c-analyzer-integration-acceptance.md)
+
+## Latest integration acceptance
+
+See [C4A7D final acceptance](phase-c4a7d-final-integration-acceptance.md)
+for local migration status, isolated synthetic setup and the manual checklist.

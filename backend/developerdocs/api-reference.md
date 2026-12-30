@@ -312,3 +312,14 @@ The staff device and profile endpoints are under `/api/v1/laboratory/instruments
 ## Scoped analyzer review and import
 
 Staff review uses /api/v1/laboratory/analyzers/inbox/. Validation records a separate immutable attempt. Import requires the latest attempt and exact working result revisions. See the [C4A6B API contracts](phase-c4a6b-analyzer-result-import.md).
+
+## Encounter laboratory integration
+
+The optional `encounter_id` on laboratory order submission links a synthetic
+order to an authorized active encounter. The clinical report list and private PDF
+routes are documented in [C4A7C](phase-c4a7c-emr-lis-integration.md).
+
+
+## C4A7D encounter laboratory endpoints
+
+The order API accepts an optional encounter_id. The authorized encounter catalogue, report list and private PDF endpoints are documented in [C4A7C](phase-c4a7c-emr-lis-integration.md). A selected clinical department is required.

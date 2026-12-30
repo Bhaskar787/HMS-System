@@ -175,3 +175,14 @@ C4A6A adds a dedicated machine input that resolves its scope from the registered
 ## Analyzer mapping and controlled import
 
 An immutable profile owns exact published parameter mappings. Staff validation matches current accepted specimens and separates transport receipt from clinical readiness. Controlled import retains existing result verification and authorization.
+
+## C4A7C clinical laboratory boundary
+
+The existing EMR encounter links to synthetic LIS orders through a nullable
+protected foreign key. See [C4A7C integration](phase-c4a7c-emr-lis-integration.md)
+for treatment authorization, report release and lifecycle boundaries.
+
+
+## C4A7D integration acceptance
+
+The authoritative EMR encounter links to synthetic LIS orders through a nullable protected foreign key. The requesting clinic and performing laboratory may differ. See [final acceptance](phase-c4a7d-final-integration-acceptance.md) and [integration contract](phase-c4a7c-emr-lis-integration.md).

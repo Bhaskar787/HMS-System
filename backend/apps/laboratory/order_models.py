@@ -38,6 +38,7 @@ class LabOrder(CatalogueRecord):
     clinical_context = models.CharField(max_length=280, blank=True)
     source = models.CharField(max_length=12, choices=Source, default=Source.SYNTHETIC, editable=False)
     source_request_id = models.UUIDField(default=uuid.uuid4, editable=False)
+    encounter = models.ForeignKey("emr.Encounter", on_delete=models.PROTECT, null=True, blank=True, related_name="laboratory_orders")
     encounter_reference = models.CharField(max_length=120, blank=True, editable=False)
     emr_request_reference = models.CharField(max_length=120, blank=True, editable=False)
     accession = models.CharField(max_length=40, unique=True, editable=False)

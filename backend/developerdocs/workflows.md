@@ -225,3 +225,16 @@ Carepoint staff open Laboratory from the sidebar and select an authorized operat
 ## Synthetic analyzer review
 
 A scoped reviewer validates the message against its exact active profile and accepted specimen. The assigned eligible technologist imports all validated observations into the specified working results. Normal submission, independent verification and authorization follow.
+
+## Synthetic encounter laboratory workflow
+
+The treating doctor selects published tests in the visit workspace. Laboratory
+staff independently collect and process specimens, verify results and authorize
+reports. The doctor can view eligible issued reports while the treatment
+relationship remains active. Portal disclosure remains an independent decision.
+See [C4A7C](phase-c4a7c-emr-lis-integration.md).
+
+
+## C4A7D synthetic clinical acceptance
+
+The doctor orders from the encounter, laboratory staff process specimens and independently review results, and the pathologist issues and separately clears the report for the patient. The [acceptance checklist](phase-c4a7d-final-integration-acceptance.md) separates EMR completion from LIS work.

@@ -11,6 +11,8 @@ from django.db.models import Case, IntegerField, Max, Value, When
 from django.utils import timezone
 
 from apps.core.audit import record_security_event
+from apps.emr import services as emr
+
 from apps.patients.models import Patient
 from apps.patients.selectors import visible_patient_queryset
 from apps.identity.models import PractitionerProfile, StaffProfile
@@ -53,6 +55,17 @@ class SessionOpening:
         if now > estimate:
             estimate = now.replace(second=0, microsecond=0) + dt.timedelta(minutes=1)
         return estimate
+
+def _emr(action, ticket):
+    """Tell EMR about this visit in the same transaction (plain values only, ADR-001)."""
+    visit = emr.Visit(
+        facility_id=ticket.facility_id, department_id=ticket.department_id, patient_id=ticket.patient_id,
+        practitioner_id=ticket.practitioner_id, walk_in_ticket_id=ticket.pk,
+    )
+    try:
+        return action(visit)
+    except emr.EncounterError as problem:
+        raise QueueError(str(problem)) from problem
 
 
 def _bounds(schedule, day):
@@ -219,8 +232,10 @@ def issue_ticket(patient_id, practitioner_id, facility, *, scope, department_id=
                 public_code=_new_public_code(), created_by=actor,
             )
             audit_queue("walk_in.issued", ticket, request=request, actor_id=scope.actor_id, current=ticket.status)
+            if same_day:
+                _emr(lambda visit: emr.open_encounter(visit, now=now), ticket)
             return ticket
-    except IntegrityError as error:
+    except IntegrityError as error:                     # the database rules are the final guard
         raise QueueError("Could not issue the ticket just now. Please try again.") from error
 
 
@@ -252,6 +267,7 @@ def check_in(ticket_id, now=None, *, request=None):
     previous = ticket._audit_previous_status
     ticket.save(update_fields=["status", "arrived_at"])
     audit_queue("walk_in.checked_in", ticket, request=request, previous=previous, current=ticket.status)
+    _emr(lambda visit: emr.open_encounter(visit, now=now), ticket)
     return ticket
 
 
@@ -269,6 +285,10 @@ def cancel(ticket_id, reason, now=None, *, request=None):
     previous = ticket._audit_previous_status
     ticket.save(update_fields=["status", "cancelled_at", "cancel_reason"])
     audit_queue("walk_in.cancelled", ticket, request=request, previous=previous, current=ticket.status)
+    try:
+        emr.cancel(walk_in_ticket_id=ticket.pk, reason=f"Walk-in ticket cancelled: {reason}", now=now)
+    except emr.EncounterError as problem:
+        raise QueueError(str(problem)) from problem
     return ticket
 
 
@@ -416,6 +436,7 @@ def start_consultation(ticket_id, practitioner_id, now=None, *, scope, request=N
     previous = ticket._audit_previous_status
     ticket.save(update_fields=["status", "consultation_started_at"])
     audit_queue("walk_in.consultation_started", ticket, request=request, actor_id=scope.actor_id, previous=previous, current=ticket.status)
+    _emr(lambda visit: emr.start_consultation(visit, now=ticket.consultation_started_at), ticket)
     return ticket
 
 
@@ -430,6 +451,7 @@ def complete(ticket_id, practitioner_id, now=None, *, scope, request=None):
     previous = ticket._audit_previous_status
     ticket.save(update_fields=["status", "completed_at"])
     audit_queue("walk_in.completed", ticket, request=request, actor_id=scope.actor_id, previous=previous, current=ticket.status)
+    _emr(lambda visit: emr.complete(visit, now=ticket.completed_at), ticket)
     return ticket
 
 
@@ -575,5 +597,6 @@ def mark_walk_in_no_shows(now=None):
             previous = ticket.status
             ticket.status = WalkInTicket.Status.NO_SHOW
             ticket.save(update_fields=["status"])
+            emr.cancel(walk_in_ticket_id=ticket.pk, reason="Walk-in no-show", now=now)
             audit_queue("walk_in.no_show", ticket, previous=previous, current=ticket.status)
         return len(tickets)

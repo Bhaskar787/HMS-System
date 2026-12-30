@@ -792,6 +792,1832 @@
                 }
             }
         },
+        "/api/v1/emr/diagnosis-codes/": {
+            "get": {
+                "operationId": "v1_emr_diagnosis_codes_list",
+                "description": "Search the diagnosis code list for the doctor's search box (no patient data, not audited).",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 50,
+                            "minLength": 2
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "system",
+                        "schema": {
+                            "enum": [
+                                "ICD10",
+                                "ICD11"
+                            ],
+                            "type": "string",
+                            "default": "ICD10",
+                            "minLength": 1
+                        },
+                        "description": "* `ICD10` - ICD-10\n* `ICD11` - ICD-11"
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/DiagnosisCode"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/diagnosis-codes{format}": {
+            "get": {
+                "operationId": "v1_emr_diagnosis_codes_formatted_list",
+                "description": "Search the diagnosis code list for the doctor's search box (no patient data, not audited).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 50,
+                            "minLength": 2
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "system",
+                        "schema": {
+                            "enum": [
+                                "ICD10",
+                                "ICD11"
+                            ],
+                            "type": "string",
+                            "default": "ICD10",
+                            "minLength": 1
+                        },
+                        "description": "* `ICD10` - ICD-10\n* `ICD11` - ICD-11"
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/DiagnosisCode"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/": {
+            "get": {
+                "operationId": "v1_emr_encounters_list",
+                "description": "Encounters for one appointment, one walk-in ticket, or one patient (newest first).",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "appointment",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "patient",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "status",
+                        "schema": {
+                            "enum": [
+                                "open",
+                                "in_consultation",
+                                "completed",
+                                "cancelled"
+                            ],
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "description": "* `open` - Open (patient arrived)\n* `in_consultation` - In consultation\n* `completed` - Completed\n* `cancelled` - Cancelled"
+                    },
+                    {
+                        "in": "query",
+                        "name": "walk_in_ticket",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Encounter"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters{format}": {
+            "get": {
+                "operationId": "v1_emr_encounters_formatted_list",
+                "description": "Encounters for one appointment, one walk-in ticket, or one patient (newest first).",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "appointment",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "patient",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "status",
+                        "schema": {
+                            "enum": [
+                                "open",
+                                "in_consultation",
+                                "completed",
+                                "cancelled"
+                            ],
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "description": "* `open` - Open (patient arrived)\n* `in_consultation` - In consultation\n* `completed` - Completed\n* `cancelled` - Cancelled"
+                    },
+                    {
+                        "in": "query",
+                        "name": "walk_in_ticket",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Encounter"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/": {
+            "get": {
+                "operationId": "v1_emr_encounters_retrieve",
+                "description": "One encounter (every view of clinical data is audited, report section 7).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Encounter"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}{format}": {
+            "get": {
+                "operationId": "v1_emr_encounters_formatted_retrieve",
+                "description": "One encounter (every view of clinical data is audited, report section 7).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Encounter"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/diagnoses/": {
+            "get": {
+                "operationId": "v1_emr_encounters_diagnoses_list",
+                "description": "GET: the visit's diagnoses, primary first (removed ones included). POST: add one,\nby code_id from the code search, by free text, or both.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Diagnosis"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_emr_encounters_diagnoses_create",
+                "description": "GET: the visit's diagnoses, primary first (removed ones included). POST: add one,\nby code_id from the code search, by free text, or both.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisInput"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Diagnosis"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/diagnoses{format}": {
+            "get": {
+                "operationId": "v1_emr_encounters_diagnoses_formatted_list",
+                "description": "GET: the visit's diagnoses, primary first (removed ones included). POST: add one,\nby code_id from the code search, by free text, or both.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Diagnosis"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_emr_encounters_diagnoses_formatted_create",
+                "description": "GET: the visit's diagnoses, primary first (removed ones included). POST: add one,\nby code_id from the code search, by free text, or both.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisInput"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Diagnosis"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/diagnoses/{diagnosis_id}/remove/": {
+            "post": {
+                "operationId": "v1_emr_encounters_diagnoses_remove_create",
+                "description": "Remove a wrong diagnosis with a reason (it stays in the history).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "diagnosis_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisRemoveInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisRemoveInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisRemoveInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Diagnosis"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/diagnoses/{diagnosis_id}/remove{format}": {
+            "post": {
+                "operationId": "v1_emr_encounters_diagnoses_remove_formatted_create",
+                "description": "Remove a wrong diagnosis with a reason (it stays in the history).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "diagnosis_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisRemoveInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisRemoveInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DiagnosisRemoveInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Diagnosis"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/note/": {
+            "get": {
+                "operationId": "v1_emr_encounters_note_retrieve",
+                "description": "GET: the visit's note with addenda (404 when none yet). PUT: create or update the\ndraft; send `version` from your last load once the note exists (409 if it changed).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClinicalNote"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "put": {
+                "operationId": "v1_emr_encounters_note_update",
+                "description": "GET: the visit's note with addenda (404 when none yet). PUT: create or update the\ndraft; send `version` from your last load once the note exists (409 if it changed).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteDraftInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteDraftInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteDraftInput"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClinicalNote"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/note{format}": {
+            "get": {
+                "operationId": "v1_emr_encounters_note_formatted_retrieve",
+                "description": "GET: the visit's note with addenda (404 when none yet). PUT: create or update the\ndraft; send `version` from your last load once the note exists (409 if it changed).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClinicalNote"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "put": {
+                "operationId": "v1_emr_encounters_note_formatted_update",
+                "description": "GET: the visit's note with addenda (404 when none yet). PUT: create or update the\ndraft; send `version` from your last load once the note exists (409 if it changed).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteDraftInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteDraftInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteDraftInput"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClinicalNote"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/note/addenda/": {
+            "post": {
+                "operationId": "v1_emr_encounters_note_addenda_create",
+                "description": "Add an append-only addendum to the treating doctor’s signed note.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteAddendumInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteAddendumInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteAddendumInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NoteAddendum"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/note/addenda{format}": {
+            "post": {
+                "operationId": "v1_emr_encounters_note_addenda_formatted_create",
+                "description": "Add an append-only addendum to the treating doctor’s signed note.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteAddendumInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteAddendumInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteAddendumInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NoteAddendum"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/note/sign/": {
+            "post": {
+                "operationId": "v1_emr_encounters_note_sign_create",
+                "description": "Sign the draft. After this it never changes; later additions are addenda.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteSignInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteSignInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteSignInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClinicalNote"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/note/sign{format}": {
+            "post": {
+                "operationId": "v1_emr_encounters_note_sign_formatted_create",
+                "description": "Sign the draft. After this it never changes; later additions are addenda.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteSignInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteSignInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoteSignInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClinicalNote"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/prescriptions/": {
+            "get": {
+                "operationId": "v1_emr_encounters_prescriptions_list",
+                "description": "GET: the visit's prescriptions, newest first. POST: issue a prescription with all\nits medicines at once (the visit's doctor, while the visit is open).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Prescription"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_emr_encounters_prescriptions_create",
+                "description": "GET: the visit's prescriptions, newest first. POST: issue a prescription with all\nits medicines at once (the visit's doctor, while the visit is open).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Prescription"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/prescriptions{format}": {
+            "get": {
+                "operationId": "v1_emr_encounters_prescriptions_formatted_list",
+                "description": "GET: the visit's prescriptions, newest first. POST: issue a prescription with all\nits medicines at once (the visit's doctor, while the visit is open).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Prescription"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_emr_encounters_prescriptions_formatted_create",
+                "description": "GET: the visit's prescriptions, newest first. POST: issue a prescription with all\nits medicines at once (the visit's doctor, while the visit is open).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Prescription"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/prescriptions/{prescription_id}/cancel/": {
+            "post": {
+                "operationId": "v1_emr_encounters_prescriptions_cancel_create",
+                "description": "Cancel an issued prescription with a reason (only the doctor who issued it).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "prescription_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionCancelInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionCancelInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionCancelInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Prescription"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/prescriptions/{prescription_id}/cancel{format}": {
+            "post": {
+                "operationId": "v1_emr_encounters_prescriptions_cancel_formatted_create",
+                "description": "Cancel an issued prescription with a reason (only the doctor who issued it).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "prescription_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionCancelInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionCancelInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionCancelInput"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Prescription"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/vitals/": {
+            "get": {
+                "operationId": "v1_emr_encounters_vitals_list",
+                "description": "GET: every vitals set of this visit, newest first. POST: record a new set\n(a correction is a new set with \"corrects\": <id of the wrong set>).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Vitals"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_emr_encounters_vitals_create",
+                "description": "GET: every vitals set of this visit, newest first. POST: record a new set\n(a correction is a new set with \"corrects\": <id of the wrong set>).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/VitalsInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/VitalsInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/VitalsInput"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Vitals"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/{id}/vitals{format}": {
+            "get": {
+                "operationId": "v1_emr_encounters_vitals_formatted_list",
+                "description": "GET: every vitals set of this visit, newest first. POST: record a new set\n(a correction is a new set with \"corrects\": <id of the wrong set>).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Vitals"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1_emr_encounters_vitals_formatted_create",
+                "description": "GET: every vitals set of this visit, newest first. POST: record a new set\n(a correction is a new set with \"corrects\": <id of the wrong set>).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/VitalsInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/VitalsInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/VitalsInput"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Vitals"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/history/": {
+            "get": {
+                "operationId": "v1_emr_encounters_history_list",
+                "description": "A patient's past visits here, newest first, summarised (complaint, diagnoses,\nlatest vitals, medicines). Next page: ?before=<id of the last row>.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "before",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 50,
+                            "minimum": 1,
+                            "default": 20
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "patient",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/HistoryVisit"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/emr/encounters/history{format}": {
+            "get": {
+                "operationId": "v1_emr_encounters_history_formatted_list",
+                "description": "A patient's past visits here, newest first, summarised (complaint, diagnoses,\nlatest vitals, medicines). Next page: ?before=<id of the last row>.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "before",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "format",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                ".json"
+                            ]
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 50,
+                            "minimum": 1,
+                            "default": 20
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "patient",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/HistoryVisit"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1/facilities/": {
             "get": {
                 "operationId": "v1_facilities_list",
@@ -3936,6 +5762,29 @@
                         "schema": {
                             "type": "integer"
                         }
+                    },
+                    {
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 64,
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "status",
+                        "schema": {
+                            "enum": [
+                                "disabled",
+                                "active",
+                                "suspended"
+                            ],
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "description": "* `disabled` - Disabled\n* `active` - Active\n* `suspended` - Suspended"
                     }
                 ],
                 "tags": [
@@ -5364,6 +7213,14 @@
                         }
                     },
                     {
+                        "in": "query",
+                        "name": "encounter_id",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
                         "name": "page",
                         "required": false,
                         "in": "query",
@@ -6294,6 +8151,172 @@
                             }
                         },
                         "description": "Revision, idempotency key or order state conflict."
+                    }
+                }
+            }
+        },
+        "/api/v1/laboratory/orders/encounters/{encounter_id}/catalogue/": {
+            "get": {
+                "operationId": "v1_laboratory_orders_encounters_catalogue_list",
+                "parameters": [
+                    {
+                        "in": "header",
+                        "name": "X-Department-Code",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "header",
+                        "name": "X-Facility-Code",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "encounter_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/VersionSummary"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/laboratory/orders/encounters/{encounter_id}/reports/": {
+            "get": {
+                "operationId": "v1_laboratory_orders_encounters_reports_list",
+                "parameters": [
+                    {
+                        "in": "header",
+                        "name": "X-Department-Code",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "header",
+                        "name": "X-Facility-Code",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "encounter_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/ClinicalReportData"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/laboratory/orders/encounters/{encounter_id}/reports/{version_id}/pdf/": {
+            "get": {
+                "operationId": "v1_laboratory_orders_encounters_reports_pdf_retrieve",
+                "parameters": [
+                    {
+                        "in": "header",
+                        "name": "X-Department-Code",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "header",
+                        "name": "X-Facility-Code",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "encounter_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "version_id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "v1"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/pdf": {
+                                "schema": {
+                                    "type": "string",
+                                    "format": "binary"
+                                }
+                            }
+                        },
+                        "description": ""
                     }
                 }
             }
@@ -16432,6 +18455,143 @@
                     "resend_after"
                 ]
             },
+            "ClinicalNote": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "encounter_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "author_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "author_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "chief_complaint": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "history": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "examination": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "assessment": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "Clinical impression in words; coded diagnoses are separate."
+                    },
+                    "plan": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "status": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ClinicalNoteStatusEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "version": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "signed_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "signed_by_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "addenda": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/NoteAddendum"
+                        },
+                        "readOnly": true
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "addenda",
+                    "assessment",
+                    "author_id",
+                    "author_name",
+                    "chief_complaint",
+                    "created_at",
+                    "encounter_id",
+                    "examination",
+                    "history",
+                    "id",
+                    "plan",
+                    "signed_at",
+                    "signed_by_name",
+                    "status",
+                    "updated_at",
+                    "version"
+                ]
+            },
+            "ClinicalNoteStatusEnum": {
+                "enum": [
+                    "draft",
+                    "signed"
+                ],
+                "type": "string",
+                "description": "* `draft` - Draft\n* `signed` - Signed"
+            },
+            "ClinicalReportData": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "number": {
+                        "type": "integer"
+                    },
+                    "report_number": {
+                        "type": "string"
+                    },
+                    "accession": {
+                        "type": "string"
+                    },
+                    "issued_snapshot": {},
+                    "pdf_available": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "accession",
+                    "id",
+                    "issued_snapshot",
+                    "number",
+                    "pdf_available",
+                    "report_number"
+                ]
+            },
             "ClinicalSchedule": {
                 "type": "object",
                 "properties": {
@@ -17385,6 +19545,180 @@
                     "name"
                 ]
             },
+            "Diagnosis": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "encounter_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "code_id": {
+                        "type": "integer",
+                        "nullable": true,
+                        "readOnly": true
+                    },
+                    "code_system": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "code_value": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "code_title": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "text": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "Doctor's own words, e.g. 'viral fever'."
+                    },
+                    "is_primary": {
+                        "type": "boolean",
+                        "readOnly": true
+                    },
+                    "status": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/DiagnosisStatusEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "author_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "author_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "removed_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "removed_reason": {
+                        "type": "string",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "author_id",
+                    "author_name",
+                    "code_id",
+                    "code_system",
+                    "code_title",
+                    "code_value",
+                    "created_at",
+                    "encounter_id",
+                    "id",
+                    "is_primary",
+                    "removed_at",
+                    "removed_reason",
+                    "status",
+                    "text"
+                ]
+            },
+            "DiagnosisCode": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "system": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/SystemEnum"
+                            }
+                        ],
+                        "readOnly": true,
+                        "default": "ICD10"
+                    },
+                    "code": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "title": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "source": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/DiagnosisCodeSourceEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "code",
+                    "id",
+                    "source",
+                    "system",
+                    "title"
+                ]
+            },
+            "DiagnosisCodeSourceEnum": {
+                "enum": [
+                    "demo",
+                    "import"
+                ],
+                "type": "string",
+                "description": "* `demo` - Demo list (development only)\n* `import` - Imported licensed list"
+            },
+            "DiagnosisInput": {
+                "type": "object",
+                "properties": {
+                    "code_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "nullable": true
+                    },
+                    "text": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 500
+                    },
+                    "is_primary": {
+                        "type": "boolean",
+                        "default": false
+                    }
+                }
+            },
+            "DiagnosisRemoveInput": {
+                "type": "object",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "maxLength": 200
+                    }
+                },
+                "required": [
+                    "reason"
+                ]
+            },
+            "DiagnosisStatusEnum": {
+                "enum": [
+                    "active",
+                    "removed"
+                ],
+                "type": "string",
+                "description": "* `active` - Active\n* `removed` - Removed"
+            },
             "DisplayBoard": {
                 "type": "object",
                 "description": "Managing boards (hospital or IT administrator).",
@@ -17585,6 +19919,156 @@
                     "email_confirmed"
                 ]
             },
+            "Encounter": {
+                "type": "object",
+                "description": "The visit folder's header. Clinical content (vitals, notes, orders) comes in later steps.",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "number": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "e.g. OP-2083-0001234"
+                    },
+                    "encounter_type": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/EncounterTypeEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "status": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/EncounterStatus"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "patient_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "readOnly": true
+                    },
+                    "patient_uhid": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "patient_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "practitioner_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "doctor_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "department_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "department_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "department_code": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "appointment_id": {
+                        "type": "integer",
+                        "nullable": true,
+                        "readOnly": true
+                    },
+                    "walk_in_ticket_id": {
+                        "type": "integer",
+                        "nullable": true,
+                        "readOnly": true
+                    },
+                    "source": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "is_my_visit": {
+                        "type": "boolean",
+                        "description": "True when the signed-in user is this visit's doctor: the screen then shows the\nnote, diagnosis and prescription tools (the backend checks again on every save).",
+                        "readOnly": true
+                    },
+                    "opened_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "consultation_started_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "closed_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "cancelled_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "cancel_reason": {
+                        "type": "string",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "appointment_id",
+                    "cancel_reason",
+                    "cancelled_at",
+                    "closed_at",
+                    "consultation_started_at",
+                    "department_code",
+                    "department_id",
+                    "department_name",
+                    "doctor_name",
+                    "encounter_type",
+                    "id",
+                    "is_my_visit",
+                    "number",
+                    "opened_at",
+                    "patient_id",
+                    "patient_name",
+                    "patient_uhid",
+                    "practitioner_id",
+                    "source",
+                    "status",
+                    "walk_in_ticket_id"
+                ]
+            },
+            "EncounterStatus": {
+                "enum": [
+                    "open",
+                    "in_consultation",
+                    "completed",
+                    "cancelled"
+                ],
+                "type": "string",
+                "description": "* `open` - Open (patient arrived)\n* `in_consultation` - In consultation\n* `completed` - Completed\n* `cancelled` - Cancelled"
+            },
+            "EncounterTypeEnum": {
+                "enum": [
+                    "OP"
+                ],
+                "type": "string",
+                "description": "* `OP` - Outpatient (OPD)"
+            },
             "EventPage": {
                 "type": "object",
                 "properties": {
@@ -17715,6 +20199,33 @@
                     "name",
                     "phase"
                 ]
+            },
+            "FormEnum": {
+                "enum": [
+                    "tablet",
+                    "capsule",
+                    "syrup",
+                    "injection",
+                    "drops",
+                    "ointment",
+                    "inhaler",
+                    "other"
+                ],
+                "type": "string",
+                "description": "* `tablet` - Tablet\n* `capsule` - Capsule\n* `syrup` - Syrup / suspension\n* `injection` - Injection\n* `drops` - Drops\n* `ointment` - Ointment / cream\n* `inhaler` - Inhaler\n* `other` - Other"
+            },
+            "FrequencyEnum": {
+                "enum": [
+                    "OD",
+                    "BD",
+                    "TDS",
+                    "QID",
+                    "HS",
+                    "SOS",
+                    "STAT"
+                ],
+                "type": "string",
+                "description": "* `OD` - Once a day\n* `BD` - Twice a day\n* `TDS` - Three times a day\n* `QID` - Four times a day\n* `HS` - At bedtime\n* `SOS` - When needed\n* `STAT` - Once, now"
             },
             "HealthResponse": {
                 "type": "object",
@@ -17903,6 +20414,134 @@
                     "removed",
                     "role",
                     "scope"
+                ]
+            },
+            "HistoryVisit": {
+                "type": "object",
+                "description": "One past visit, summarised for the history list. Open a visit for the full detail.",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "number": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "e.g. OP-2083-0001234"
+                    },
+                    "status": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/EncounterStatus"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "opened_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "closed_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "doctor_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "department_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "chief_complaint": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "note_status": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "diagnoses": {
+                        "type": "array",
+                        "items": {},
+                        "readOnly": true
+                    },
+                    "latest_vitals": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/HistoryVitals"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "medicines": {
+                        "type": "array",
+                        "items": {},
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "chief_complaint",
+                    "closed_at",
+                    "department_name",
+                    "diagnoses",
+                    "doctor_name",
+                    "id",
+                    "latest_vitals",
+                    "medicines",
+                    "note_status",
+                    "number",
+                    "opened_at",
+                    "status"
+                ]
+            },
+            "HistoryVitals": {
+                "type": "object",
+                "properties": {
+                    "taken_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "bp_systolic": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "bp_diastolic": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "pulse": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "temperature_c": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,3}(?:\\.\\d{0,1})?$",
+                        "nullable": true
+                    },
+                    "spo2": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "weight_kg": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,4}(?:\\.\\d{0,1})?$",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "bp_diastolic",
+                    "bp_systolic",
+                    "pulse",
+                    "spo2",
+                    "taken_at",
+                    "temperature_c",
+                    "weight_kg"
                 ]
             },
             "IdentifierCorrection": {
@@ -19056,6 +21695,93 @@
                     "tickets_left"
                 ]
             },
+            "NoteAddendum": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "text": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "author_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "author_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "author_id",
+                    "author_name",
+                    "created_at",
+                    "id",
+                    "text"
+                ]
+            },
+            "NoteAddendumInput": {
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "maxLength": 5000
+                    }
+                },
+                "required": [
+                    "text"
+                ]
+            },
+            "NoteDraftInput": {
+                "type": "object",
+                "description": "Send only the sections you changed. `version` is required once the note exists.",
+                "properties": {
+                    "chief_complaint": {
+                        "type": "string",
+                        "maxLength": 2000
+                    },
+                    "history": {
+                        "type": "string",
+                        "maxLength": 10000
+                    },
+                    "examination": {
+                        "type": "string",
+                        "maxLength": 10000
+                    },
+                    "assessment": {
+                        "type": "string",
+                        "maxLength": 5000
+                    },
+                    "plan": {
+                        "type": "string",
+                        "maxLength": 5000
+                    },
+                    "version": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                }
+            },
+            "NoteSignInput": {
+                "type": "object",
+                "properties": {
+                    "version": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                },
+                "required": [
+                    "version"
+                ]
+            },
             "NullEnum": {
                 "enum": [
                     null
@@ -19241,6 +21967,11 @@
                         "type": "string",
                         "readOnly": true
                     },
+                    "encounter": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "nullable": true
+                    },
                     "placed_by": {
                         "type": "integer",
                         "readOnly": true
@@ -19298,6 +22029,13 @@
                     "specimen_ready": {
                         "type": "boolean",
                         "readOnly": true
+                    },
+                    "specimen_statuses": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "readOnly": true
                     }
                 },
                 "required": [
@@ -19308,6 +22046,7 @@
                     "cancelled_at",
                     "cancelled_by",
                     "clinical_context",
+                    "encounter",
                     "id",
                     "items",
                     "ordering_practitioner",
@@ -19321,6 +22060,7 @@
                     "source",
                     "source_request_id",
                     "specimen_ready",
+                    "specimen_statuses",
                     "status"
                 ]
             },
@@ -22258,6 +24998,266 @@
                     "registration_no"
                 ]
             },
+            "Prescription": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "encounter_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "status": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/PrescriptionStatusEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "issued_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "prescriber_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "prescriber_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "prescriber_council": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "prescriber_registration_no": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "advice": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "General advice, e.g. 'Plenty of fluids'."
+                    },
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PrescriptionItem"
+                        },
+                        "readOnly": true
+                    },
+                    "cancelled_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "cancel_reason": {
+                        "type": "string",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "advice",
+                    "cancel_reason",
+                    "cancelled_at",
+                    "encounter_id",
+                    "id",
+                    "issued_at",
+                    "items",
+                    "prescriber_council",
+                    "prescriber_id",
+                    "prescriber_name",
+                    "prescriber_registration_no",
+                    "status"
+                ]
+            },
+            "PrescriptionCancelInput": {
+                "type": "object",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "maxLength": 200
+                    }
+                },
+                "required": [
+                    "reason"
+                ]
+            },
+            "PrescriptionInput": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PrescriptionItemInput"
+                        }
+                    },
+                    "advice": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 500
+                    }
+                },
+                "required": [
+                    "items"
+                ]
+            },
+            "PrescriptionItem": {
+                "type": "object",
+                "properties": {
+                    "line_no": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "drug_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "strength": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "e.g. 500 mg, 125 mg/5 ml"
+                    },
+                    "form": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/FormEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "dose": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "e.g. 1 tablet, 5 ml"
+                    },
+                    "route": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/RouteEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "frequency": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/FrequencyEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "frequency_label": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "duration_days": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "quantity": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "description": "Total to dispense, in tablets, ml, vials..."
+                    },
+                    "instructions": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "e.g. after food"
+                    },
+                    "controlled": {
+                        "type": "boolean",
+                        "readOnly": true,
+                        "description": "Narcotic or psychotropic (DDA controlled list)."
+                    }
+                },
+                "required": [
+                    "controlled",
+                    "dose",
+                    "drug_name",
+                    "duration_days",
+                    "form",
+                    "frequency",
+                    "frequency_label",
+                    "instructions",
+                    "line_no",
+                    "quantity",
+                    "route",
+                    "strength"
+                ]
+            },
+            "PrescriptionItemInput": {
+                "type": "object",
+                "properties": {
+                    "drug_name": {
+                        "type": "string",
+                        "maxLength": 200
+                    },
+                    "strength": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 50
+                    },
+                    "form": {
+                        "$ref": "#/components/schemas/FormEnum"
+                    },
+                    "dose": {
+                        "type": "string",
+                        "maxLength": 50
+                    },
+                    "route": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/RouteEnum"
+                            }
+                        ],
+                        "default": "oral"
+                    },
+                    "frequency": {
+                        "$ref": "#/components/schemas/FrequencyEnum"
+                    },
+                    "duration_days": {
+                        "type": "integer",
+                        "maximum": 365,
+                        "minimum": 1
+                    },
+                    "quantity": {
+                        "type": "integer",
+                        "maximum": 10000,
+                        "minimum": 1
+                    },
+                    "instructions": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 200
+                    },
+                    "controlled": {
+                        "type": "boolean",
+                        "default": false
+                    }
+                },
+                "required": [
+                    "dose",
+                    "drug_name",
+                    "duration_days",
+                    "form",
+                    "frequency",
+                    "quantity"
+                ]
+            },
+            "PrescriptionStatusEnum": {
+                "enum": [
+                    "issued",
+                    "cancelled"
+                ],
+                "type": "string",
+                "description": "* `issued` - Issued\n* `cancelled` - Cancelled"
+            },
             "Preview": {
                 "type": "object",
                 "properties": {
@@ -22473,6 +25473,62 @@
                 "required": [
                     "effective_from",
                     "expected_revision"
+                ]
+            },
+            "PublishedParameterData": {
+                "type": "object",
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "maxLength": 32
+                    },
+                    "name": {
+                        "type": "string",
+                        "maxLength": 120
+                    },
+                    "position": {
+                        "type": "integer",
+                        "maximum": 10000,
+                        "minimum": 0
+                    },
+                    "required": {
+                        "type": "boolean",
+                        "default": true
+                    },
+                    "value_type": {
+                        "$ref": "#/components/schemas/ValueTypeEnum"
+                    },
+                    "unit_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "nullable": true
+                    },
+                    "precision": {
+                        "type": "integer",
+                        "maximum": 8,
+                        "minimum": 0,
+                        "nullable": true
+                    },
+                    "allowed_values": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "maxLength": 32
+                        },
+                        "maxItems": 100
+                    },
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "code",
+                    "id",
+                    "name",
+                    "position",
+                    "value_type"
                 ]
             },
             "QueueCounts": {
@@ -24655,6 +27711,23 @@
                     "expected_latest_credential"
                 ]
             },
+            "RouteEnum": {
+                "enum": [
+                    "oral",
+                    "iv",
+                    "im",
+                    "sc",
+                    "topical",
+                    "inhaled",
+                    "eye",
+                    "ear",
+                    "nasal",
+                    "rectal",
+                    "other"
+                ],
+                "type": "string",
+                "description": "* `oral` - By mouth\n* `iv` - Intravenous\n* `im` - Intramuscular\n* `sc` - Subcutaneous\n* `topical` - On the skin\n* `inhaled` - Inhaled\n* `eye` - Eye\n* `ear` - Ear\n* `nasal` - Nose\n* `rectal` - Rectal\n* `other` - Other"
+            },
             "ScenarioEnum": {
                 "enum": [
                     "delivered",
@@ -25595,6 +28668,10 @@
                         "type": "string",
                         "format": "uuid"
                     },
+                    "encounter_id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
                     "priority": {
                         "allOf": [
                             {
@@ -25649,6 +28726,14 @@
                     "schema_version",
                     "specimen_reference"
                 ]
+            },
+            "SystemEnum": {
+                "enum": [
+                    "ICD10",
+                    "ICD11"
+                ],
+                "type": "string",
+                "description": "* `ICD10` - ICD-10\n* `ICD11` - ICD-11"
             },
             "TargetInput": {
                 "type": "object",
@@ -26083,7 +29168,7 @@
                     "parameters": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/components/schemas/ParameterData"
+                            "$ref": "#/components/schemas/PublishedParameterData"
                         }
                     },
                     "specimen_requirements": {
@@ -26207,6 +29292,188 @@
                     "revision",
                     "test_id"
                 ]
+            },
+            "Vitals": {
+                "type": "object",
+                "description": "One recorded set, as shown on the visit screen.",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "encounter_id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "taken_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "bp_systolic": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "bp_diastolic": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "pulse": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "respiratory_rate": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "temperature_c": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,3}(?:\\.\\d{0,1})?$",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "spo2": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "weight_kg": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,3}(?:\\.\\d{0,2})?$",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "height_cm": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,3}(?:\\.\\d{0,1})?$",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "bmi": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,4}(?:\\.\\d{0,1})?$",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "note": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "corrects_id": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "The earlier set this one replaces because it was entered wrongly.",
+                        "readOnly": true
+                    },
+                    "corrected": {
+                        "type": "boolean",
+                        "description": "True when a later set replaced this one.",
+                        "readOnly": true
+                    },
+                    "recorded_by_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "bmi",
+                    "bp_diastolic",
+                    "bp_systolic",
+                    "corrected",
+                    "corrects_id",
+                    "created_at",
+                    "encounter_id",
+                    "height_cm",
+                    "id",
+                    "note",
+                    "pulse",
+                    "recorded_by_name",
+                    "respiratory_rate",
+                    "spo2",
+                    "taken_at",
+                    "temperature_c",
+                    "weight_kg"
+                ]
+            },
+            "VitalsInput": {
+                "type": "object",
+                "description": "What the nurse or doctor types. Every measurement is optional, but at least one is needed.",
+                "properties": {
+                    "bp_systolic": {
+                        "type": "integer",
+                        "maximum": 300,
+                        "minimum": 50,
+                        "nullable": true
+                    },
+                    "bp_diastolic": {
+                        "type": "integer",
+                        "maximum": 200,
+                        "minimum": 20,
+                        "nullable": true
+                    },
+                    "pulse": {
+                        "type": "integer",
+                        "maximum": 300,
+                        "minimum": 20,
+                        "nullable": true
+                    },
+                    "respiratory_rate": {
+                        "type": "integer",
+                        "maximum": 80,
+                        "minimum": 4,
+                        "nullable": true
+                    },
+                    "temperature_c": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,3}(?:\\.\\d{0,1})?$",
+                        "nullable": true
+                    },
+                    "spo2": {
+                        "type": "integer",
+                        "maximum": 100,
+                        "minimum": 30,
+                        "nullable": true
+                    },
+                    "weight_kg": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,3}(?:\\.\\d{0,2})?$",
+                        "nullable": true
+                    },
+                    "height_cm": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,3}(?:\\.\\d{0,1})?$",
+                        "nullable": true
+                    },
+                    "taken_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "note": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 200
+                    },
+                    "corrects": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                }
             },
             "WalkInDepartment": {
                 "type": "object",

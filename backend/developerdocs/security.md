@@ -303,3 +303,14 @@ The synthetic analyzer gate is off by default and reuses the isolated loopback c
 ## Analyzer review and import scope
 
 Analyzer review requires an explicit active grant, professional eligibility and applicable department and patient access. Import also requires result-entry authority and current assignment. The working revision and specimen are rechecked under the existing transaction locks. Raw payloads stay private.
+
+## Clinical laboratory access
+
+C4A7C uses existing clinical and laboratory permissions, active treatment
+relationships and independently checked patient access. Issued-report access
+and private downloads are audited. See [the integration policy](phase-c4a7c-emr-lis-integration.md).
+
+
+## C4A7D clinical integration
+
+Encounter-linked ordering requires the treating doctor and current operation permissions. Issued-report access rechecks the treatment relationship and patient privacy. Laboratory activity remains restricted to isolated synthetic databases. See [C4A7C](phase-c4a7c-emr-lis-integration.md).

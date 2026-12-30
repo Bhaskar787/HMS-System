@@ -137,3 +137,11 @@ The integrated Carepoint staff workspace reads and writes through the existing s
 ## C4A6A–C4A6C synthetic analyzer integration
 
 Device registration, immutable versioned profiles with exact catalogue mappings, independent Pathologist approval, dedicated one-time machine credentials and durable encrypted intake (`POST /api/v1/laboratory/device/inbox/`) are separated from staff review and working-result import (`/api/v1/laboratory/analyzers/inbox/`). The loopback-only `simulate_analyzer` command tests valid, duplicate, conflict, unknown-barcode, invalid-unit, unmapped-code, stale-profile, suspended and revoked scenarios without bypassing intake. Clinical activation remains disabled. See [C4A6A](phase-c4a6a-analyzer-foundation.md), [C4A6B](phase-c4a6b-analyzer-result-import.md) and [C4A6C](phase-c4a6c-analyzer-integration-acceptance.md).
+
+## C4A7D acceptance checkpoint
+
+The synthetic encounter-to-laboratory contract and its local deployment
+boundaries are documented in [C4A7C](phase-c4a7c-emr-lis-integration.md).
+Read the [final acceptance report](phase-c4a7d-final-integration-acceptance.md)
+for verification, pending local migrations, RBAC synchronization and the
+manual acceptance checklist. Real clinical operation and billing remain deferred.

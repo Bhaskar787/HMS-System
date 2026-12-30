@@ -156,11 +156,29 @@ def _create_items(order, plans):
 @transaction.atomic
 def submit(request, payload):
     scope = authorize_order(request, PLACE, lock=True)
+    if payload.get("encounter_id"):
+        from apps.emr.authorization import lock_mutation_scope
+        lock_mutation_scope(request)
     receipt, receipt_fields = _command(request, scope, LabCommandReceipt.Command.SUBMIT, payload)
     if receipt:
         return _existing(scope, receipt.order_id), False
     patient = _patient(scope, payload["patient_id"])
     proof = _provenance(patient)
+    encounter = None
+    if payload.get("encounter_id"):
+        from apps.core.modules import is_module_enabled
+        from apps.emr.authorization import clinical_encounters
+        from apps.emr.models import Encounter
+        from apps.identity.lifecycle_services import lock_active_scope
+        if not is_module_enabled(scope.facility, "emr"):
+            raise PermissionDenied("The clinical module is disabled.")
+        lock_active_scope(scope.facility, scope.department)
+        encounter = clinical_encounters(request, "emr.write")[1].select_for_update(of=("self",)).filter(
+            pk=payload["encounter_id"], patient=patient, facility=scope.facility,
+            department=scope.department, practitioner=scope.practitioner, status__in=Encounter.ACTIVE,
+        ).first()
+        if not encounter:
+            raise PermissionDenied("An active authorized treating encounter is required.")
     now = timezone.now()
     department_id, plans = _requested_definitions(scope.facility, payload["tests"], timezone.localdate(now))
     _share_lock(Department, department_id)
@@ -174,7 +192,7 @@ def submit(request, payload):
     sequence = next_number(scope=facility_code, series_type=ACCESSION_SERIES)
     order = LabOrder.objects.create(
         facility=scope.facility, requesting_department=scope.department, performing_department_id=department_id,
-        patient=patient, synthetic_provenance=proof, ordering_practitioner=scope.practitioner, placed_by=request.user,
+        patient=patient, encounter=encounter, synthetic_provenance=proof, ordering_practitioner=scope.practitioner, placed_by=request.user,
         requested_at=now, priority=payload["priority"], clinical_context=payload["clinical_context"],
         accession=f"LIS-{facility_code}-{sequence:08d}", accession_sequence=sequence,
         created_by=request.user, updated_by=request.user,

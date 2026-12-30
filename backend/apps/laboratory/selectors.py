@@ -41,14 +41,23 @@ def readiness(facility, department=None):
     }
 
 
-def unresolved_orders(*, facility=None, department=None, practitioner=None):
+def unresolved_orders(*, facility=None, department=None, practitioner=None, patient_ids=None):
     from .models import LabOrder
 
     rows = LabOrder.objects.exclude(status=LabOrder.Status.CANCELLED)
+    if patient_ids is not None:
+        rows = rows.filter(patient_id__in=patient_ids)
     if facility is not None:
         rows = rows.filter(facility=facility)
     if department is not None:
         rows = rows.filter(Q(requesting_department=department) | Q(performing_department=department))
     if practitioner is not None:
         rows = rows.filter(ordering_practitioner=practitioner)
+    from django.db.models import Exists, F, OuterRef
+    from .models import LabReportVersion
+    from .publication_selectors import facts
+    from .report_services import eligibility
+    issued = facts(eligibility(LabReportVersion.objects.filter(report__order_id=OuterRef("pk")))).filter(
+        ordinary_eligible=True, was_issued=True, last_issue_id=F("pk"))
+    rows = rows.filter(~Exists(issued))
     return [str(key) for key in rows.order_by("pk").values_list("pk", flat=True)]

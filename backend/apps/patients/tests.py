@@ -203,8 +203,9 @@ class PatientModelTests(PatientBase):
             )
             foreign_key_settings = cursor.fetchall()
 
-        # The laboratory order adds one protected patient FK to the existing 19.
-        self.assertEqual(len(foreign_key_settings), 20)
+        # LIS orders and EMR encounters add protected patient references.
+        self.assertEqual(len(foreign_key_settings), 21)
+        self.assertIn(("emr_encounter", True, True), foreign_key_settings)
         self.assertIn(("laboratory_laborder", True, True), foreign_key_settings)
         self.assertTrue(all(deferrable and deferred for _, deferrable, deferred in foreign_key_settings))
 

@@ -217,3 +217,8 @@ Exact profile mappings, the scoped Carepoint inbox, immutable review history and
 ## C4A6C synthetic analyzer simulator and acceptance
 
 The loopback-only `simulate_analyzer` command, completed Carepoint analyzer device/inbox workspace and consolidated developer docs/PDFs are documented. See [C4A6C acceptance](phase-c4a6c-analyzer-integration-acceptance.md) for executed checks and pending host verification.
+
+
+## C4A7D final acceptance
+
+The final regression and local read-only migration findings are recorded in [C4A7D](phase-c4a7d-final-integration-acceptance.md). Real clinical operations and billing remain deferred.

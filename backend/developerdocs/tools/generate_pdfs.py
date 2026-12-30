@@ -19,7 +19,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 from reportlab.graphics.shapes import Drawing, Rect, String, Line
 
 DOCS = Path(__file__).resolve().parents[1]
-VERSION = "C4A6C | 1.0"
+VERSION = "C4A7D | 1.0"
 DATE = "29 December 2026"
 BLUE = colors.HexColor("#173b62")
 TEAL = colors.HexColor("#087e86")
@@ -270,8 +270,8 @@ if __name__ == "__main__":
         "api-reference.md", "workflows.md", "scheduling-security.md",
         "patient-portal-otp.md", "portal-authorization.md", "local-otp-development.md",
         "staff-onboarding-email.md", "frontend-integration.md", "testing.md",
-        "operations-b3g.md", "development-progress.md", "phase-b3n8-local-readiness.md", "phase-c1i3d-scope-alignment.md", "phase-c1i3e-queue-dashboard-alignment.md", "phase-c1i4a-public-queue-integration.md", "phase-c1i4b-transactional-audit.md", "phase-c1i5-integration-acceptance.md", "phase-c1i6-queue-handover.md", "phase-c4a2-laboratory-catalogue.md", "phase-c4a3a-laboratory-orders.md", "phase-c4a3b-specimen-collection.md", "phase-c4a3c-specimen-disposition.md", "phase-c4a4a-laboratory-result-entry.md", "phase-c4a4b-laboratory-result-authorization.md", "phase-c4a4c-critical-result-communication.md", "phase-c4a5a-laboratory-report-foundation.md", "phase-c4a5b-report-lifecycle.md", "phase-c4a5c-patient-portal-reports.md", "phase-c4a5d-laboratory-workspace-acceptance.md", "phase-c4a6a-analyzer-foundation.md", "phase-c4a6b-analyzer-result-import.md", "phase-c4a6c-analyzer-integration-acceptance.md", "known-limitations.md"])
+        "operations-b3g.md", "development-progress.md", "phase-b3n8-local-readiness.md", "phase-c1i3d-scope-alignment.md", "phase-c1i3e-queue-dashboard-alignment.md", "phase-c1i4a-public-queue-integration.md", "phase-c1i4b-transactional-audit.md", "phase-c1i5-integration-acceptance.md", "phase-c1i6-queue-handover.md", "phase-c4a2-laboratory-catalogue.md", "phase-c4a3a-laboratory-orders.md", "phase-c4a3b-specimen-collection.md", "phase-c4a3c-specimen-disposition.md", "phase-c4a4a-laboratory-result-entry.md", "phase-c4a4b-laboratory-result-authorization.md", "phase-c4a4c-critical-result-communication.md", "phase-c4a5a-laboratory-report-foundation.md", "phase-c4a5b-report-lifecycle.md", "phase-c4a5c-patient-portal-reports.md", "phase-c4a5d-laboratory-workspace-acceptance.md", "phase-c4a6a-analyzer-foundation.md", "phase-c4a6b-analyzer-result-import.md", "phase-c4a6c-analyzer-integration-acceptance.md", "phase-c4a7c-emr-lis-integration.md", "phase-c4a7d-final-integration-acceptance.md", "known-limitations.md"])
     generate("HMS Backend Architecture and API", "HMS_Backend_Architecture_and_API.pdf", [
         "HMS_Backend_Architecture_and_API.md", "architecture.md", "database-guide.md",
         "security.md", "reference/default-role-permissions.md", "scheduling-security.md", "portal-authorization.md",
-        "api-reference.md", "phase-c4a4a-laboratory-result-entry.md", "phase-c4a4b-laboratory-result-authorization.md", "phase-c4a4c-critical-result-communication.md", "phase-c4a5a-laboratory-report-foundation.md", "phase-c4a5b-report-lifecycle.md", "phase-c4a5c-patient-portal-reports.md", "phase-c4a5d-laboratory-workspace-acceptance.md", "phase-c4a6a-analyzer-foundation.md", "phase-c4a6b-analyzer-result-import.md", "phase-c4a6c-analyzer-integration-acceptance.md", "reference/api-operations.md"])
+        "api-reference.md", "phase-c4a4a-laboratory-result-entry.md", "phase-c4a4b-laboratory-result-authorization.md", "phase-c4a4c-critical-result-communication.md", "phase-c4a5a-laboratory-report-foundation.md", "phase-c4a5b-report-lifecycle.md", "phase-c4a5c-patient-portal-reports.md", "phase-c4a5d-laboratory-workspace-acceptance.md", "phase-c4a6a-analyzer-foundation.md", "phase-c4a6b-analyzer-result-import.md", "phase-c4a6c-analyzer-integration-acceptance.md", "phase-c4a7c-emr-lis-integration.md", "phase-c4a7d-final-integration-acceptance.md", "reference/api-operations.md"])

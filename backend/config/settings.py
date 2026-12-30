@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "apps.portal",
     "apps.queue",
     "apps.laboratory",
+    "apps.emr",
 ]
 
 MIDDLEWARE = [
