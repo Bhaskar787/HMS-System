@@ -10,7 +10,7 @@ export type PortalCapabilities = {
 };
 export type PatientAccount = { uhid: string; name: string; sex: string; dob: string; phone: string | null; email: string | null; is_verified: boolean };
 export type PortalTokens = { access: string; refresh: string; account: PatientAccount };
-export type PortalDoctor = { id: number; name: string; specialty: string; department: string };
+export type PortalDoctor = { id: number; name: string; specialty: string; department: string; fee_npr: string };
 export type PortalSlot = { id: number; practitioner_id: number; department_id: number; practitioner_name: string; department_name: string; start_at: string; end_at: string };
 export type PortalAppointment = { id: number; status: string; appointment_date: string; start_at: string; end_at: string; doctor: string; department: string; channel: string; hold_expires_at: string | null; fee_npr: string; demo_confirmation_enabled: boolean; cancel_reason: string; created_at: string; payment?: { mode: string; amount_npr: string } };
 

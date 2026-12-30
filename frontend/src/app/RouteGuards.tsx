@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../features/auth/AuthProvider";
 import { canAccessOwnPractitionerSetup, canUseQueue, canManagePatientAccess, canViewOwnClinicSessions, canOpenEmergency, canOpenInpatients, canOpenNursing, hasPermission, isModuleEnabled } from "../features/auth/access";
-import { routes } from "./routePaths";
+import { routes, staffReturnPath } from "./routePaths";
 import { canAccessAdminFeatures } from "./workspaceAccess";
 
 function Loading() { return <main className="shell"><p role="status">Checking your session…</p></main>; }
@@ -99,6 +99,6 @@ export function PublicOnlyRoute() {
   if (patientLogin) return <Outlet />;
   if (status === "loading") return <Loading />;
   if (status === "unavailable") return <SessionUnavailable />;
-  if (user) return <Navigate to={user.must_change_password ? routes.changePassword : routes.home} replace />;
+  if (user) return <Navigate to={user.must_change_password ? routes.changePassword : staffReturnPath(location.state)} replace />;
   return <Outlet />;
 }

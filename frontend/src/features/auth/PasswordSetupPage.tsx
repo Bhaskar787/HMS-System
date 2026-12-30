@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, KeyRound, LockKeyhole, ShieldCheck } from "lucide-react";
+import { ArrowLeft, LockKeyhole } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { routes } from "../../app/routePaths";
 import { AuthLayout } from "./AuthLayout";
@@ -66,11 +66,9 @@ export function PasswordSetupPage() {
     }
   }
 
-  return <AuthLayout panelClass="auth-panel-setup" footerLabel="Secure staff access">
-    <div className="setup-context"><span><KeyRound size={17} aria-hidden="true" /></span> Staff account security</div>
+  return <AuthLayout>
     <div className="auth-heading">
-      <span className="auth-welcome">PASSWORD SETUP</span>
-      <h2>Create your password</h2>
+      <h1>Create your password</h1>
       <p>Choose a secure password to finish setting up your hospital account.</p>
     </div>
     {token ? <form className="auth-form" onSubmit={event => void submit(event)}>
@@ -78,14 +76,11 @@ export function PasswordSetupPage() {
         <SetupField label="Confirm password" value={confirm} onChange={setConfirm} />
         {error && <p className="auth-error" role="alert">{error}</p>}
         <button className="auth-submit" type="submit" disabled={busy}>
-          {busy ? "Setting password…" : <>Set password <span aria-hidden="true">→</span></>}
+          {busy ? "Setting password…" : "Set password"}
         </button>
       </form> : <p className="auth-error" role="alert">
         This setup link is missing or no longer available. Sign in with your invitation or contact your administrator for a new link.
       </p>}
-    {token && <div className="auth-security-note"><ShieldCheck aria-hidden="true" />
-      <span><strong>Secure password setup</strong><small>Use a strong password unique to your HMS account.</small></span>
-    </div>}
     <button className="setup-back" type="button" onClick={() => navigate(routes.login, { replace: true })}>
       <ArrowLeft size={16} aria-hidden="true" /> Back to sign in
     </button>

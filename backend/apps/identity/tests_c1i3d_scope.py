@@ -51,6 +51,7 @@ class OperationalScopeTests(TestCase):
         self.client.credentials(HTTP_X_FACILITY_CODE="S01", HTTP_X_DEPARTMENT_CODE="A")
         different = self.client.get("/api/v1/auth/me/")
         self.assertEqual(different.status_code, 200)
+        self.assertEqual((different.data["facility"], different.data["facility_name"]), ("S01", "Synthetic"))
         self.assertIn("laboratory.catalog_configure", different.data["facility_permissions"])
         self.assertNotIn("laboratory.result_enter", different.data["permissions"])
         self.assertNotIn("laboratory.report_issue", different.data["permissions"])

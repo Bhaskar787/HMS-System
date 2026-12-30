@@ -145,6 +145,7 @@ class MeSerializer(serializers.Serializer):
     staff = StaffSummarySerializer(allow_null=True)
     roles = RoleSummarySerializer(many=True)
     facility = serializers.CharField(allow_null=True)
+    facility_name = serializers.CharField(allow_null=True, required=False)
     tenant = serializers.JSONField(allow_null=True, required=False)
     administration = serializers.JSONField(allow_null=True)
     permissions = serializers.ListField(child=serializers.CharField())

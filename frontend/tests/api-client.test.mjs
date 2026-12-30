@@ -104,20 +104,21 @@ test("the shared login client loads server-provided superuser and staff context"
     throw new Error(`Unexpected request: ${url}`);
   };
   const client = await loadClient();
-  await client.login("root", "existing-password", "A01");
+  await client.login("root", "existing-password");
   const superuserContext = await client.api("/api/v1/auth/me/");
   assert.equal(superuserContext.is_superuser, true);
   assert.equal(superuserContext.staff, null);
   assert.deepEqual(superuserContext.permissions, ["admin.write"]);
   identity = "doctor1";
-  await client.login("doctor1", "staff-password", "B02");
+  await client.login("doctor1", "staff-password");
   const staffContext = await client.api("/api/v1/auth/me/");
   assert.equal(staffContext.is_superuser, false);
   assert.equal(staffContext.facility, "B02");
   assert.deepEqual(staffContext.roles.map((row) => row.role), ["Doctor"]);
   assert.deepEqual(staffContext.permissions, ["emr.read"]);
   const profileRequests = requests.filter((request) => request.url.endsWith("/auth/me/"));
-  assert.deepEqual(profileRequests.map((request) => new Headers(request.init.headers).get("X-Facility-Code")), ["A01", "B02"]);
+  assert.deepEqual(profileRequests.map((request) => new Headers(request.init.headers).get("X-Facility-Code")), [null, "A01", null, "B02"],
+    "sign-in asks for the account's own branch, then every request names it");
 });
 
 test("facility-wide portal management omits department without changing ordinary requests", async () => {

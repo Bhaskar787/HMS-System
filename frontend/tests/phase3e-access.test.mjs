@@ -86,6 +86,19 @@ test("admin links distinguish read from write and do not imply permission inheri
   assert.ok(!sidebarGroups(readOnly).flatMap((group) => group.items).some(({ to }) => to === "/administration/assignments"));
 });
 
+test("home offers each role a few tasks it may really do", async () => {
+  const { homeActions } = await loadWorkspaceAccess();
+  const labels = (account) => homeActions(account).map(({ label }) => label);
+  assert.deepEqual(labels(null), []);
+  assert.deepEqual(labels(user({ permissions: ["registration.read", "registration.write", "appointments.read", "appointments.write"],
+    modules: ["registration", "appointments"] })), ["Register patient", "Book appointment", "Find patient"]);
+  assert.deepEqual(labels(user({ permissions: ["registration.read", "registration.write"], modules: ["appointments"] })), [], "module off");
+  assert.deepEqual(labels(user({ permissions: ["appointments.read"], modules: ["appointments"] })), [], "looking is not a task");
+  const busy = user({ permissions: ["registration.read", "registration.write", "appointments.read", "appointments.write",
+    "admin.write", "stores.read"], modules: ["registration", "appointments", "admin", "stores"] });
+  assert.equal(homeActions(busy).length, 4);
+});
+
 test("clinical setup and system facility links use the available server context", async () => {
   const { dashboardShortcuts, sidebarGroups } = await loadWorkspaceAccess();
   const doctor = user({
