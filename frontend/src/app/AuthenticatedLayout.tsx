@@ -61,12 +61,13 @@ export default function AuthenticatedLayout() {
     [routes.myClinicSessions]: "My clinic sessions",
     [routes.appointments]: "Appointments", [routes.appointmentBook]: "Book appointment",
     [routes.emergency]: "Emergency",
+    [routes.inpatients]: "Inpatients", [routes.nursing]: "Nursing",
     [routes.stores]: "Stores & procurement",
     [routes.unauthorized]: "Access restricted",
     [routes.changePassword]: "Password update required",
     [routes.facilities]: "Hospital facilities",
   };
-  const currentPage = pageNames[location.pathname] ?? (location.pathname.startsWith("/laboratory") ? "Laboratory" : location.pathname.startsWith("/emergency/") ? "Emergency visit" : location.pathname.startsWith(`${routes.doctors}/`) || location.pathname.startsWith(`${routes.myClinicalSetup}/`) ? "Doctor setup" : location.pathname.startsWith("/patients/") ? "Patient profile" : location.pathname === routes.staffCreate ? "Add staff member" : location.pathname.startsWith(`${routes.staff}/`) ? "Staff profile" : "Workspace");
+  const currentPage = pageNames[location.pathname] ?? (location.pathname.startsWith("/laboratory") ? "Laboratory" : location.pathname.startsWith("/emergency/") ? "Emergency visit" : location.pathname.startsWith("/inpatients/") ? "Admission" : location.pathname.startsWith(`${routes.doctors}/`) || location.pathname.startsWith(`${routes.myClinicalSetup}/`) ? "Doctor setup" : location.pathname.startsWith("/patients/") ? "Patient profile" : location.pathname === routes.staffCreate ? "Add staff member" : location.pathname.startsWith(`${routes.staff}/`) ? "Staff profile" : "Workspace");
   const department = selectedDepartment;
   const displayStyle = {
     "--hms-text-scale": Number(textScale) / 100,

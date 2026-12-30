@@ -14,6 +14,16 @@ export function canOpenEmergency(user: Me | null): boolean {
     && ["read", "register", "configure"].some((action) => hasPermission(user, `emergency.${action}`));
 }
 
+/** Ward staff read, the front desk admits, the cashier clears bills, administrators configure. */
+export function canOpenInpatients(user: Me | null): boolean {
+  return isModuleEnabled(user, "ipd")
+    && ["read", "admit", "gate_pass", "clear_settlement", "configure"].some((action) => hasPermission(user, `ipd.${action}`));
+}
+
+export function canOpenNursing(user: Me | null): boolean {
+  return isModuleEnabled(user, "ipd") && isModuleEnabled(user, "nursing") && hasPermission(user, "nursing.read");
+}
+
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
     user
