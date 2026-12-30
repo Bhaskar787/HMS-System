@@ -23,6 +23,7 @@ from apps.ipd.services import (
     own_practitioner, required,
 )
 from apps.patients.models import Patient
+from apps.patients.services import is_deceased
 from apps.stores.models import StockBatch
 
 from .models import (
@@ -318,6 +319,8 @@ def _answers(operation, stage, answers, user):
 
 
 def _may_sign_in(operation, now):
+    if is_deceased(operation.patient):  # died after the operation was booked
+        raise OtConflict("This patient is recorded as deceased. Cancel the operation.")
     if pre_op_record(operation) is None:
         raise OtConflict("Complete the pre-op checklist for this booking first.")
     if abs(now - operation.starts_at) > SIGN_IN_WINDOW:

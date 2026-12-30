@@ -292,6 +292,13 @@ class ChecklistTests(OtBase, TestCase):
         services.cancel(**self.one(operation), reason="Consent withdrawn")
         self.assertFalse(PendingCharge.objects.exists())
 
+    def test_a_patient_who_died_after_booking_is_not_signed_in(self):
+        operation = self.bring_to(self.book(), "pre_op")
+        Patient.objects.filter(pk=operation.patient_id).update(status="deceased")
+        with self.assertRaisesRegex(OtConflict, "deceased"):
+            self.confirm(operation, "sign_in")
+        services.cancel(facility=self.facility, operation_id=operation.pk, reason="The patient died", user=self.nurse)
+
     def test_sign_in_needs_a_free_theatre_and_the_booked_time(self):
         first, second = self.book(), self.book(self.patient("Second Example"), start=2, end=3)
         self.bring_to(first, "time_out")
