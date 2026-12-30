@@ -12,6 +12,7 @@ from rest_framework.throttling import SimpleRateThrottle
 from apps.core.audit import record_security_event
 from apps.core.modules import is_module_enabled
 from apps.identity.access import user_has_scoped_permission
+from apps.identity.selectors import active_role_assignments
 from apps.identity.sessions import account_eligible
 from apps.stores.models import InventoryItem, StockLedger
 from apps.stores.services import adjust_stock
@@ -31,7 +32,14 @@ class _WitnessThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": "narcotics_witness", "ident": f"{self.get_ident(request)}:{username}"}
 
 
-def verify_witness(request, facility, department, credentials):
+def _may_witness(user, facility) -> bool:
+    """Ward nurses and doctors hold their role in a department, not at the pharmacy desk, so any
+    of their own current assignments at this facility counts."""
+    departments = {row.department for row in active_role_assignments(user).filter(facility=facility).select_related("department")}
+    return any(user_has_scoped_permission(user, WITNESS, facility=facility, department=department) for department in departments)
+
+
+def verify_witness(request, facility, credentials):
     """The second person signs with their own username and password. Call before opening a
     transaction, so that a refused attempt stays in the security log."""
     if not credentials:
@@ -47,7 +55,7 @@ def verify_witness(request, facility, department, credentials):
         problem = "The witness username or password is not correct."
     elif witness.pk == request.user.pk:
         problem = "The witness must be a different person."
-    elif not user_has_scoped_permission(witness, WITNESS, facility=facility, department=department):
+    elif not _may_witness(witness, facility):
         problem = "This person is not authorised to witness controlled drugs here."
     record_security_event(
         request=request, actor=request.user, facility=facility, action="narcotics.witness.verified",

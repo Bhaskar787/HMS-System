@@ -1,13 +1,13 @@
 """Read-only pharmacy questions, for the pharmacy screens and for other modules."""
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
-from django.db.models import Q, Sum
+from django.db.models import Exists, OuterRef, Q, Sum
 from django.utils import timezone
 
 from apps.core.models import FacilityModule
-from apps.emr.models import Prescription
+from apps.emr.models import Prescription, PrescriptionItem
 from apps.patients.selectors import authorized_patients
 from apps.stores.models import InventoryItem, StockLedger, Store
 from apps.stores.selectors import near_expiry_batches, stock_on_hand
@@ -15,6 +15,9 @@ from apps.stores.selectors import near_expiry_batches, stock_on_hand
 from .models import ControlledDrugCount, DispenseLine, PrescriptionFulfilment
 
 ZERO = Decimal("0.00")
+# Hospital decision, 30 December 2026. The last day itself still counts.
+VALID_DAYS = 30
+CONTROLLED_VALID_DAYS = 7
 FINISHED = [PrescriptionFulfilment.Status.COMPLETED, PrescriptionFulfilment.Status.CLOSED]
 
 
@@ -31,18 +34,39 @@ def visible_prescriptions(request, facility):
     ).select_related("encounter__patient", "prescriber__staff", "fulfilment").prefetch_related("items")
 
 
-def outstanding(prescriptions):
+def valid_until(prescription, controlled: bool) -> date:
+    days = CONTROLLED_VALID_DAYS if controlled else VALID_DAYS
+    return timezone.localdate(prescription.issued_at) + timedelta(days=days)
+
+
+def is_expired(prescription) -> bool:
+    """No line can be dispensed any more. An ordinary medicine keeps a mixed prescription open."""
+    only_controlled = all(row.controlled for row in prescription.items.all())
+    return valid_until(prescription, only_controlled) < timezone.localdate()
+
+
+def unfinished(prescriptions):
     return prescriptions.filter(status=Prescription.Status.ISSUED).exclude(fulfilment__status__in=FINISHED)
+
+
+def outstanding(prescriptions):
+    """Unfinished and not expired: the database form of is_expired()."""
+    today = timezone.localdate()
+    ordinary = PrescriptionItem.objects.filter(prescription=OuterRef("pk"), controlled=False)
+    return unfinished(prescriptions).filter(
+        Q(issued_at__date__gte=today - timedelta(days=CONTROLLED_VALID_DAYS))
+        | Q(Exists(ordinary), issued_at__date__gte=today - timedelta(days=VALID_DAYS)))
 
 
 def worklist(request, facility, *, uhid="", state="outstanding", days=7, limit=100):
     rows = visible_prescriptions(request, facility)
     if uhid:
+        # The patient is at the desk: show an expired prescription as expired, not as missing.
         rows = rows.filter(Q(encounter__patient__uhid=uhid) | Q(encounter__patient__merged_into__uhid=uhid))
     else:
         rows = rows.filter(issued_at__gte=timezone.now() - timedelta(days=days))
     if state == "outstanding":
-        rows = outstanding(rows)
+        rows = unfinished(rows) if uhid else outstanding(rows)
     return list(rows.order_by("-issued_at", "-pk")[:limit])
 
 
@@ -50,6 +74,8 @@ def prescription_state(prescription) -> str:
     if prescription.status == Prescription.Status.CANCELLED:
         return "cancelled"
     fulfilment = getattr(prescription, "fulfilment", None)
+    if (fulfilment is None or fulfilment.status not in FINISHED) and is_expired(prescription):
+        return "expired"
     return fulfilment.status if fulfilment else "waiting"
 
 
@@ -64,8 +90,9 @@ def line_totals(prescription_ids) -> dict:
 
 
 def remaining_quantity(rx_item, totals) -> Decimal:
+    """Never below zero: a sealed pack may have given the patient more than was prescribed."""
     row = totals[rx_item.pk]
-    return Decimal(rx_item.quantity) - row["dispensed"] + row["restored"]
+    return max(ZERO, Decimal(rx_item.quantity) - row["dispensed"] + row["restored"])
 
 
 def returned_quantity(line) -> Decimal:

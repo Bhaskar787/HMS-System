@@ -18,7 +18,7 @@ from apps.core.modules import ensure_facility_modules, set_module_enabled
 from apps.core.tenant_context import tenant_context
 from apps.core.tenants import onboard_tenant
 from apps.emr import services as emr
-from apps.emr.models import Encounter, Vitals
+from apps.emr.models import Encounter, Prescription, Vitals
 from apps.emr.selectors import encounter_for_walk_in_ticket
 from apps.emr.tests import WalkInEncounterBase
 from apps.identity.models import ModulePermission, RoleAssignment, RolePermission, StaffProfile, User
@@ -55,13 +55,13 @@ class PharmacyFixture:
         self.early = self.stock(self.item, "EARLY", "10", days=60, mrp="2.50")
         self.client = self.api(self.pharmacist)
 
-    def staff(self, username, role, facility=None):
+    def staff(self, username, role, facility=None, **assignment):
         """role: the name of a default role, or a Group."""
         facility = facility or self.facility
         user = User.objects.create_user(username=username, password=PASSWORD)
         StaffProfile.objects.create(staff_code=username.upper(), full_name=username, user=user, facility=facility)
         RoleAssignment.objects.create(user=user, group=role if isinstance(role, Group) else Group.objects.get(name=role), facility=facility,
-                                      valid_from=timezone.localdate())
+                                      **{"valid_from": timezone.localdate(), **assignment})
         return user
 
     def api(self, user, facility=None):
@@ -171,6 +171,25 @@ class DispenseTests(PharmacyBase):
         self.assertEqual(done.data["state"], "completed")
         self.assertEqual(self.dispense(rx, self.line(rx, item=bottle, prescribed_units_each="0")).status_code, 400)
 
+    def test_one_sealed_pack_may_go_over_and_the_extra_is_recorded(self):
+        bottle = self.make_item("SYR", "Syrupol")
+        self.stock(bottle, "S1", "1", days=30)
+        self.stock(bottle, "S2", "50")
+        rx = self.prescribe(rx_line("Syrupol", form="syrup", quantity=150, strength=""))
+        give = lambda quantity, each="100": self.line(rx, item=bottle, quantity=quantity, prescribed_units_each=each)  # noqa: E731
+        self.assertRefused(self.dispense(rx, give("3")), "300 is more than the 150 left")      # a whole extra bottle
+        self.assertRefused(self.dispense(rx, give("1.6")), "more than the 150 left")           # not a sealed pack
+        self.assertTrue(any("50 more than prescribed" in note for note in self.check(rx, give("2")).data["lines"][0]["notices"]))
+        done = self.dispense(rx, give("2"))
+        self.assertEqual((done.status_code, done.data["state"], done.data["lines"][0]["remaining"]), (201, "completed", "0"))
+        lines = {row.batch.batch_no: row.pack_excess for row in DispenseLine.objects.select_related("batch")}
+        self.assertEqual(lines, {"S1": 0, "S2": 50})                                            # counted once
+        self.assertEqual(SecurityAuditEvent.objects.get(action="pharmacy.dispensed").metadata["sealed_pack_excess"], 1)
+        self.assertRefused(self.dispense(rx, give("1")), "more than the 0 left")
+        last = DispenseLine.objects.get(batch__batch_no="S2")
+        self.assertEqual(self.give_back(last, "1", dispense_again=True).data["lines"][0]["remaining"], "50")
+        self.assertEqual(self.dispense(rx, give("1")).data["state"], "completed")
+
     def test_choosing_another_batch_needs_a_logged_reason(self):
         rx = self.prescribe()
         chosen = self.line(rx, batch_id=str(self.late.pk))
@@ -250,6 +269,57 @@ class DispenseTests(PharmacyBase):
                         {"prescription_item_id": 999999}, {"batch_id": str(uuid.uuid4())}):
             self.assertEqual(self.dispense(rx, {**self.line(rx), **changes}).status_code, 400, changes)
         self.assertEqual(self.dispense(rx, lines=[]).status_code, 400)
+
+
+class ExpiryTests(PharmacyBase):
+    def issued(self, rx, days_ago):
+        Prescription.objects.filter(pk=rx.pk).update(issued_at=timezone.now() - dt.timedelta(days=days_ago))
+
+    def listed(self, **query):
+        return {row["id"]: row["state"] for row in self.client.get(f"{BASE}prescriptions/", {"days": 365, **query}).data}
+
+    def test_ordinary_prescription_lasts_thirty_days(self):
+        rx = self.prescribe()
+        self.issued(rx, 30)
+        self.assertEqual(self.listed(), {rx.pk: "waiting"})
+        self.assertEqual(self.dispense(rx).status_code, 201)
+        line = DispenseLine.objects.get()
+        self.issued(rx, 31)
+        self.assertRefused(self.dispense(rx), "expired after")
+        self.assertRefused(self.check(rx), "expired after")
+        self.assertEqual(self.listed(), {})
+        self.assertEqual(self.listed(uhid=self.sita.uhid), {rx.pk: "expired"})      # at the desk it is explained, not missing
+        self.assertEqual(self.listed(state="all"), {rx.pk: "expired"})
+        self.assertEqual(self.give_back(line, "1").status_code, 201)                # returns still work
+
+    def test_controlled_lines_last_seven_days_and_the_rest_thirty(self):
+        rx = self.prescribe(rx_line(), rx_line("Controlex", controlled=True))
+        only = self.prescribe(rx_line("Controlex", controlled=True), patient=self.ram)
+        for row in (rx, only):
+            self.issued(row, 7)
+        self.assertEqual(self.listed(), {rx.pk: "waiting", only.pk: "waiting"})
+        for row in (rx, only):
+            self.issued(row, 8)
+        self.assertEqual(self.listed(), {rx.pk: "waiting"})
+        self.assertEqual(self.listed(state="all")[only.pk], "expired")
+        detail = self.client.get(f"{BASE}prescriptions/{rx.pk}/").data["lines"]
+        self.assertEqual([row["expired"] for row in detail], [False, True])
+        why = {"controlled_mismatch_reason": "Phone"}
+        self.assertRefused(self.dispense(rx, self.line(rx, index=1, **why), witness=self.signed()), "expired after")
+        self.assertEqual(self.dispense(rx, self.line(rx)).status_code, 201)
+
+    def test_stock_that_is_controlled_shortens_an_unflagged_prescription(self):
+        drug = self.make_item("CTL-9", "Controlex 10mg", is_narcotic=True)
+        self.stock(drug, "C9", "20")
+        rx = self.prescribe(rx_line("Controlex", strength=""))
+        self.issued(rx, 8)
+        self.assertRefused(self.dispense(rx, self.line(rx, item=drug, controlled_mismatch_reason="Phone"), witness=self.signed()), "expired after")
+
+    def test_finished_prescriptions_stay_finished(self):
+        rx = self.prescribe()
+        self.dispense(rx, self.line(rx, quantity="15"))
+        self.issued(rx, 60)
+        self.assertEqual(self.listed(state="all"), {rx.pk: "completed"})
 
 
 class LookupTests(PharmacyBase):
@@ -587,4 +657,9 @@ class MergeBlockTests(PharmacyBase):
         self.dispense(rx)
         self.assertEqual(len(self.blockers()), 1)
         self.client.post(f"{BASE}prescriptions/{rx.pk}/close/", {"reason": "Rest bought outside"}, format="json")
+        self.assertEqual(self.blockers(), [])
+
+    def test_an_expired_prescription_does_not_block_a_merge(self):
+        rx = self.prescribe()
+        Prescription.objects.filter(pk=rx.pk).update(issued_at=timezone.now() - dt.timedelta(days=31))
         self.assertEqual(self.blockers(), [])

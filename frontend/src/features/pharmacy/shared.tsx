@@ -26,7 +26,7 @@ export function AllergyBadges({ allergies }: { allergies: AllergyRecord[] }) {
 export function WitnessFields({ value, onChange }: { value: WitnessCredentials; onChange: (next: WitnessCredentials) => void }) {
   return <fieldset className="rx-witness">
     <legend>Witness signature</legend>
-    <p className="hint">Controlled drug: a second authorised person signs here with their own username and password.</p>
+    <p className="hint">Controlled drug: another pharmacist, a nurse or a doctor signs here with their own username and password.</p>
     <div className="form-grid">
       <label>Witness username<input autoComplete="off" value={value.username} onChange={(event) => onChange({ ...value, username: event.target.value })} /></label>
       <label>Witness password<input type="password" autoComplete="new-password" value={value.password} onChange={(event) => onChange({ ...value, password: event.target.value })} /></label>

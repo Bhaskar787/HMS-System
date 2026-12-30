@@ -6,6 +6,7 @@ from functools import wraps
 from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view, permission_classes
@@ -113,6 +114,8 @@ def _detail(prescription):
             "id": row.pk, "drug_name": row.drug_name, "strength": row.strength, "form": row.form, "dose": row.dose,
             "route": row.get_route_display(), "frequency": row.get_frequency_display(), "duration_days": row.duration_days,
             "instructions": row.instructions, "controlled": row.controlled, "prescribed": str(row.quantity),
+            "valid_until": selectors.valid_until(prescription, row.controlled).isoformat(),
+            "expired": selectors.valid_until(prescription, row.controlled) < timezone.localdate(),
             "remaining": f"{selectors.remaining_quantity(row, totals).normalize():f}",
         } for row in prescription.items.all()],
         "dispenses": [{
@@ -132,7 +135,7 @@ def _line_data(line):
         "id": str(line.pk), "prescription_item_id": line.prescription_item_id, "item_name": line.item.name,
         "issue_unit": line.item.issue_unit, "is_narcotic": line.item.is_narcotic, "batch_no": line.batch.batch_no,
         "expiry_date": line.batch.expiry_date.isoformat() if line.batch.expiry_date else None,
-        "quantity": str(line.quantity), "returned": str(selectors.returned_quantity(line)),
+        "quantity": str(line.quantity), "pack_excess": f"{line.pack_excess.normalize():f}", "returned": str(selectors.returned_quantity(line)),
         "unit_price": str(line.unit_price) if line.unit_price is not None else None,
         "charge_status": charge.status if charge else "cancelled",
         "substitution_reason": line.substitution_reason, "batch_override_reason": line.batch_override_reason,
@@ -225,7 +228,7 @@ def prescription_dispense(request, prescription_id):
     _prescription(request, facility, prescription_id)
     data = checked(shapes.DispenseInput, request.data)
     store = get_object_or_404(selectors.pharmacy_stores(facility), pk=data["store_id"])
-    witness = narcotics.verify_witness(request, facility, department_for_request(request), data.get("witness"))
+    witness = narcotics.verify_witness(request, facility, data.get("witness"))
     services.dispense(
         facility=facility, store=store, prescription_id=prescription_id, request_id=data["request_id"], lines=data["lines"],
         overrides=data["overrides"], actor=request.user, witness=witness, request=request,
@@ -257,7 +260,7 @@ def dispense_line_return(request, line_id):
     line = get_object_or_404(DispenseLine.objects.select_related("dispense"), pk=line_id, facility=facility)
     prescription_id = _prescription(request, facility, line.dispense.prescription_id).pk
     data = checked(shapes.ReturnInput, request.data)
-    witness = narcotics.verify_witness(request, facility, department_for_request(request), data.pop("witness", None))
+    witness = narcotics.verify_witness(request, facility, data.pop("witness", None))
     services.return_line(
         facility=facility, line_id=line.pk, actor=request.user, witness=witness, request=request,
         can_handle_controlled=may(request, facility, "narcotics.write"), **data,

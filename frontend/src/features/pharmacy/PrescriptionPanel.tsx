@@ -5,7 +5,7 @@ import {
   checkDispense, closePrescription, dispense, fetchPharmacyStores, fetchPrescription, returnLine, searchCatalogue,
   type CatalogueItem, type CheckResult, type DispensedLine, type PharmacyStore, type PrescriptionDetail, type PrescriptionLine,
 } from "./api";
-import { emptyDraft, missingBeforeCheck, missingBeforeDispense, suggestedQuantity, toRequestLines, type LineDraft } from "./dispenseForm";
+import { dispensableLines, emptyDraft, missingBeforeCheck, missingBeforeDispense, suggestedQuantity, toRequestLines, type LineDraft } from "./dispenseForm";
 import { amount, errorText, newRequestId, NO_WITNESS } from "./helpers";
 import { AllergyBadges, CheckLine, Messages, PatientLine, WitnessFields } from "./shared";
 import { STATE_LABELS, STATE_TONES } from "./states";
@@ -30,7 +30,9 @@ export default function PrescriptionPanel({ id, onBack }: { id: number; onBack: 
 
   const back = <Button type="button" variant="secondary" onClick={onBack}>Back to prescriptions</Button>;
   if (!rx) return <Card>{error ? <Messages error={error} /> : <LoadingState label="Loading prescription…" />}<div className="rx-actions">{back}</div></Card>;
-  const canDispense = rx.state === "waiting" || rx.state === "open";
+  const unfinished = rx.state === "waiting" || rx.state === "open";
+  const canDispense = unfinished && dispensableLines(rx.lines).length > 0;
+  const expired = rx.lines.filter((line) => line.expired && Number(line.remaining) > 0);
   return <>
     <Card>
       <div className="rx-head">
@@ -41,6 +43,7 @@ export default function PrescriptionPanel({ id, onBack }: { id: number; onBack: 
       <p className="hint">Prescribed {formatHospitalDateTime(rx.issued_at)} by {rx.prescriber} ({rx.prescriber_registration || "no registration number"}).{rx.advice && ` Advice: ${rx.advice}`}</p>
       {rx.cancel_reason && <p className="error">Cancelled by the doctor: {rx.cancel_reason}. It cannot be dispensed.</p>}
       {rx.close_reason && <p className="hint">Closed by the pharmacy: {rx.close_reason}</p>}
+      {(unfinished || rx.state === "expired") && expired.length > 0 && <p className="error">{rx.state === "expired" ? "This prescription has expired." : `Expired: ${expired.map((line) => line.drug_name).join(", ")}.`} The doctor must write a new one.</p>}
       <AllergyBadges allergies={rx.allergies} />
       <ul className="rx-checks" aria-label="Safety checks">
         <CheckLine label="Allergies" check={rx.checks.allergies} />
@@ -55,7 +58,7 @@ export default function PrescriptionPanel({ id, onBack }: { id: number; onBack: 
         : <Card><h2>Dispense</h2><p className="hint">No active pharmacy store exists. Add one of type "Pharmacy outlet" in Stores & stock.</p></Card>
       : <Card><h2>Medicines</h2><ul className="rx-list">{rx.lines.map((line) => <li key={line.id}><LineText line={line} /></li>)}</ul></Card>}
     <History rx={rx} onSaved={saved} />
-    {canDispense && <CloseForm rx={rx} onSaved={saved} />}
+    {(unfinished || rx.state === "expired") && <CloseForm rx={rx} onSaved={saved} />}
   </>;
 }
 
@@ -63,12 +66,12 @@ function LineText({ line }: { line: PrescriptionLine }) {
   return <div className="rx-line-text">
     <strong>{line.drug_name} {line.strength}</strong>{line.controlled && <Badge tone="warning">Controlled</Badge>}
     <small>{line.form} · {line.dose} · {line.route} · {line.frequency} · {line.duration_days} days{line.instructions && ` · ${line.instructions}`}</small>
-    <small>Prescribed {amount(line.prescribed)}, left to dispense {amount(line.remaining)}</small>
+    <small>Prescribed {amount(line.prescribed)}, left to dispense {amount(line.remaining)}{Number(line.remaining) > 0 && (line.expired ? ` · expired after ${line.valid_until}` : ` · valid until ${line.valid_until}`)}</small>
   </div>;
 }
 
 function DispenseForm({ rx, stores, onDone }: { rx: PrescriptionDetail; stores: PharmacyStore[]; onDone: (next: PrescriptionDetail) => void }) {
-  const lines = rx.lines.filter((line) => Number(line.remaining) > 0);
+  const lines = dispensableLines(rx.lines);
   const [storeId, setStoreId] = useState(stores[0].id);
   const [drafts, setDrafts] = useState<Record<number, LineDraft>>(() => Object.fromEntries(lines.map((line) => [line.id, emptyDraft(line)])));
   const [check, setCheck] = useState<CheckResult | null>(null);
@@ -184,7 +187,7 @@ function LineEditor({ line, storeId, draft, child, result, onEdit }: {
         </select></label>
         {item && <>
           <label>One {item.issue_unit} covers how much of the {amount(line.prescribed)} prescribed?<input type="number" min="0.01" step="0.01" value={draft.prescribed_units_each}
-            onChange={(event) => onEdit({ prescribed_units_each: event.target.value, quantity: suggestedQuantity(line.remaining, event.target.value) })} /><small className="hint">1 for a tablet. 100 for a 100 ml bottle prescribed in ml.</small></label>
+            onChange={(event) => onEdit({ prescribed_units_each: event.target.value, quantity: suggestedQuantity(line.remaining, event.target.value, line.controlled || item.is_narcotic) })} /><small className="hint">1 for a tablet. 100 for a 100 ml bottle prescribed in ml.</small></label>
           <label>Quantity to give ({item.issue_unit})<input type="number" min="0.01" step="0.01" value={draft.quantity} onChange={(event) => onEdit({ quantity: event.target.value })} /><small className="hint">{amount(String(stock))} {item.issue_unit} usable in this store.</small></label>
           {child && <label>Size of one dose (number only)<input type="number" min="0" step="0.001" value={draft.dose_amount} onChange={(event) => onEdit({ dose_amount: event.target.value })} /><small className="hint">Needed when a children's dose limit applies, in that limit's unit.</small></label>}
         </>}
@@ -218,7 +221,7 @@ function History({ rx, onSaved }: { rx: PrescriptionDetail; onSaved: Saved }) {
       {row.overrides.map((item) => <small key={item.message}>Alert accepted: {item.message} Reason: {item.reason}</small>)}
       {row.lines.map((line) => <div className="rx-dispensed" key={line.id}>
         <div><span>{line.item_name}: <strong>{amount(line.quantity)}</strong> {line.issue_unit} from {line.batch_no}{Number(line.returned) > 0 && `, ${amount(line.returned)} returned`}</span>
-          <small>{line.unit_price ? `NPR ${line.unit_price} each` : "Price set by billing"} · charge {line.charge_status}{line.substitution_reason && ` · substitution: ${line.substitution_reason}`}{line.batch_override_reason && ` · batch choice: ${line.batch_override_reason}`}{line.controlled_mismatch_reason && ` · controlled flag: ${line.controlled_mismatch_reason}`}</small></div>
+          <small>{Number(line.pack_excess) > 0 && `Sealed pack: ${amount(line.pack_excess)} more than prescribed · `}{line.unit_price ? `NPR ${line.unit_price} each` : "Price set by billing"} · charge {line.charge_status}{line.substitution_reason && ` · substitution: ${line.substitution_reason}`}{line.batch_override_reason && ` · batch choice: ${line.batch_override_reason}`}{line.controlled_mismatch_reason && ` · controlled flag: ${line.controlled_mismatch_reason}`}</small></div>
         {Number(line.returned) < Number(line.quantity) && returning !== line.id && <Button type="button" variant="secondary" onClick={() => setReturning(line.id)}>Return</Button>}
         {returning === line.id && <ReturnForm line={line} onCancel={() => setReturning(null)} onSaved={(next, message) => { setReturning(null); onSaved(next, message); }} />}
       </div>)}

@@ -128,6 +128,10 @@ class DispenseLine(AppendOnlyRecord):
         max_digits=10, decimal_places=2,
         help_text="How much of the prescribed quantity one issue unit covers: 1 for a tablet, 100 for a 100 ml bottle.",
     )
+    pack_excess = models.DecimalField(
+        max_digits=12, decimal_places=2, default=0,
+        help_text="Prescribed units given beyond the prescription because the pack is sealed: 40 for a 100 ml bottle against 60 ml.",
+    )
     unit_price = models.DecimalField(
         max_digits=14, decimal_places=2, null=True, blank=True, help_text="Batch MRP. Empty when the batch has none."
     )
@@ -143,6 +147,7 @@ class DispenseLine(AppendOnlyRecord):
             models.CheckConstraint(
                 condition=Q(quantity__gt=0, prescribed_units_each__gt=0), name="pharmacy_line_quantity_positive"
             ),
+            models.CheckConstraint(condition=Q(pack_excess__gte=0), name="pharmacy_line_excess_not_negative"),
             models.CheckConstraint(
                 condition=Q(is_substitution=False) | ~Q(substitution_reason=""), name="pharmacy_substitution_has_reason"
             ),

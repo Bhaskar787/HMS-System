@@ -6,7 +6,6 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.core.audit import record_security_event
-from apps.identity.access import department_for_request
 from apps.patients.selectors import authorized_patients
 from apps.stores.models import InventoryItem, StockBatch, Store
 from apps.stores.selectors import stock_on_hand
@@ -67,7 +66,7 @@ def counts(request):
     facility = current_facility(request)
     data = checked(shapes.CountInput, request.data)
     store, item = _store_and_item(facility, data)
-    witness = narcotics.verify_witness(request, facility, department_for_request(request), data["witness"])
+    witness = narcotics.verify_witness(request, facility, data["witness"])
     row = narcotics.record_count(facility=facility, store=store, item_id=item.pk, counted_quantity=data["counted_quantity"],
                                  note=data["note"], actor=request.user, witness=witness, request=request)
     return Response(selectors.count_data(row), status=201)
@@ -82,7 +81,7 @@ def adjustments(request):
     data = checked(shapes.ControlledAdjustmentInput, request.data)
     store, item = _store_and_item(facility, data)
     batch = get_object_or_404(StockBatch, pk=data["batch_id"], facility=facility, item=item)
-    witness = narcotics.verify_witness(request, facility, department_for_request(request), data["witness"])
+    witness = narcotics.verify_witness(request, facility, data["witness"])
     entry = narcotics.adjust_controlled_stock(facility=facility, store=store, item=item, batch=batch, qty_delta=data["qty_delta"],
                                               reason=data["reason"], actor=request.user, witness=witness, request=request)
     return Response({"id": str(entry.pk), "qty_delta": str(entry.qty_delta)}, status=201)

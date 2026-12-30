@@ -13,11 +13,17 @@ export function emptyDraft(line: PrescriptionLine): LineDraft {
   };
 }
 
-/** Whole issue units that fit in what is left: 200 ml left and 100 ml bottles give 2. */
-export function suggestedQuantity(remaining: string, unitsEach: string): string {
+/** Whole issue units that fit in what is left: 200 ml left and 100 ml bottles give 2.
+ *  When not even one sealed pack fits, suggest that one pack, except for a controlled drug. */
+export function suggestedQuantity(remaining: string, unitsEach: string, controlled: boolean): string {
   const each = Number(unitsEach);
-  return each > 0 ? String(Math.floor(Number(remaining) / each)) : "";
+  if (!(each > 0)) return "";
+  const fits = Math.floor(Number(remaining) / each);
+  return String(fits === 0 && each > 1 && !controlled ? 1 : fits);
 }
+
+/** Lines the pharmacist can still hand out today. */
+export const dispensableLines = (lines: PrescriptionLine[]) => lines.filter((line) => Number(line.remaining) > 0 && !line.expired);
 
 export function chosenLines(lines: PrescriptionLine[], drafts: Record<number, LineDraft>): PrescriptionLine[] {
   return lines.filter((line) => drafts[line.id]?.include);

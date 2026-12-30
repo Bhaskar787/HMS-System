@@ -6,8 +6,8 @@ from decimal import Decimal
 from django.db import DatabaseError, connection, transaction
 
 from apps.core.errors import AppendOnlyError
-from apps.core.models import SecurityAuditEvent
-from apps.core.modules import set_module_enabled
+from apps.core.models import Department, Facility, SecurityAuditEvent
+from apps.core.modules import ensure_facility_modules, set_module_enabled
 from apps.identity.models import PractitionerProfile
 from apps.stores.models import StockLedger, Store
 from apps.stores.services import create_indent, issue_indent
@@ -55,6 +55,31 @@ class ControlledDispenseTests(NarcoticsBase):
         self.assertEqual(self.dispense(rx, self.line(rx, item=self.drug), witness={"username": "pharma-2"}).status_code, 400)
         self.assertFalse(Dispense.objects.exists())
         self.assertEqual(SecurityAuditEvent.objects.filter(action="narcotics.witness.verified", result="failure").count(), 4)
+
+    def test_a_nurse_or_doctor_from_any_department_here_may_witness(self):
+        ward = Department.objects.create(facility=self.facility, code="WARD-W", name="Ward W")
+        for role in ("Nurse", "Doctor"):
+            person = self.staff(f"second-{role}", role, department=ward)
+            rx = self.prescribe_controlled()
+            response = self.dispense(rx, self.line(rx, item=self.drug, quantity="1"), witness=self.signed(person))
+            self.assertEqual(response.status_code, 201, response.content)
+            self.assertEqual(ControlledDrugRegister.objects.order_by("-sequence").first().witness, person)
+            # Signing does not open the register, or let them dispense.
+            self.assertEqual(self.api(person).get(URL + "balances/").status_code, 403)
+        person = self.staff("former-nurse", "Nurse", valid_from=self.today - timedelta(days=9), valid_to=self.today - timedelta(days=1))
+        self.assertRefused(self.dispense(rx, self.line(rx, item=self.drug, quantity="1"), witness=self.signed(person)), "not authorised to witness")
+
+    def test_a_nurse_of_another_facility_may_not_witness(self):
+        branch = Facility.objects.create(code="B09", name="Branch", group_code="A01")
+        ensure_facility_modules(branch)
+        rx = self.prescribe_controlled()
+        away = self.staff("away-nurse", "Nurse", branch)
+        self.assertRefused(self.dispense(rx, self.line(rx, item=self.drug), witness=self.signed(away)), "not authorised to witness")
+
+    def test_a_sealed_pack_never_goes_over_for_a_controlled_drug(self):
+        rx = self.prescribe_controlled(quantity=60)
+        line = self.line(rx, item=self.drug, quantity="1", prescribed_units_each="100")
+        self.assertRefused(self.dispense(rx, line, witness=self.signed()), "100 is more than the 60 left")
 
     def test_a_small_covers_number_cannot_release_more_than_prescribed(self):
         rx = self.prescribe_controlled(quantity=5)

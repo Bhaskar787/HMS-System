@@ -14,7 +14,7 @@ function query(params: Record<string, string>): string {
 export type SafetyCheck = { status: "recorded" | "none_known" | "not_recorded" | "configured" | "not_configured" | "partial"; message: string };
 export type SafetyChecks = { allergies: SafetyCheck; interactions: SafetyCheck; paediatric_dose: SafetyCheck };
 export type PatientSummary = { uhid: string; name: string; sex: string; age_years: number | null; dob_is_estimated: boolean };
-export type PrescriptionState = "waiting" | "open" | "completed" | "closed" | "cancelled";
+export type PrescriptionState = "waiting" | "open" | "completed" | "closed" | "cancelled" | "expired";
 export type PrescriptionSummary = {
   id: number; issued_at: string; state: PrescriptionState; patient: PatientSummary; prescriber: string;
   medicines: string[]; has_controlled: boolean;
@@ -22,10 +22,11 @@ export type PrescriptionSummary = {
 export type PrescriptionLine = {
   id: number; drug_name: string; strength: string; form: string; dose: string; route: string; frequency: string;
   duration_days: number; instructions: string; controlled: boolean; prescribed: string; remaining: string;
+  valid_until: string; expired: boolean;
 };
 export type DispensedLine = {
   id: string; prescription_item_id: number; item_name: string; issue_unit: string; is_narcotic: boolean; batch_no: string;
-  expiry_date: string | null; quantity: string; returned: string; unit_price: string | null; charge_status: "pending" | "billed" | "cancelled";
+  expiry_date: string | null; quantity: string; pack_excess: string; returned: string; unit_price: string | null; charge_status: "pending" | "billed" | "cancelled";
   substitution_reason: string; batch_override_reason: string; controlled_mismatch_reason: string;
   returns: { number: string; quantity: string; is_resaleable: boolean; reason: string; created_at: string }[];
 };

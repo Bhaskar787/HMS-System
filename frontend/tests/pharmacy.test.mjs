@@ -24,11 +24,17 @@ test("finished lines start unticked and only ticked lines are sent", () => {
   assert.ok(!("include" in sent[0]));
 });
 
-test("suggested quantity never exceeds what is left", () => {
-  assert.equal(form.suggestedQuantity("15", "1"), "15");
-  assert.equal(form.suggestedQuantity("250", "100"), "2");
-  assert.equal(form.suggestedQuantity("60", "100"), "0");
-  assert.equal(form.suggestedQuantity("60", ""), "");
+test("suggested quantity stays within what is left, except for one sealed pack", () => {
+  assert.equal(form.suggestedQuantity("15", "1", false), "15");
+  assert.equal(form.suggestedQuantity("250", "100", false), "2");
+  assert.equal(form.suggestedQuantity("60", "100", false), "1");
+  assert.equal(form.suggestedQuantity("60", "100", true), "0");
+  assert.equal(form.suggestedQuantity("60", "", false), "");
+});
+
+test("finished and expired lines are not offered for dispensing", () => {
+  const lines = [line(1), line(2, { remaining: "0" }), line(3, { expired: true })];
+  assert.deepEqual(form.dispensableLines(lines).map(({ id }) => id), [1]);
 });
 
 test("the check waits until every ticked medicine is matched", () => {

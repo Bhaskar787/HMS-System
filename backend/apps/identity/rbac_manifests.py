@@ -362,7 +362,10 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
         },
         extra_actions=("witness", "adjust"),
         extra_grants={
+            # One pharmacist per shift is common, so a nurse or doctor may be the second person.
             "Pharmacist": ("witness",),
+            "Nurse": ("witness",),
+            "Doctor": ("witness",),
             "Hospital administrator": ("adjust",),
         },
         permission_names={

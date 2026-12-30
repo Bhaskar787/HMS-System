@@ -56,6 +56,18 @@ def _require_dispensable(prescription, patient, fulfilment=None):
         raise ValidationError("The pharmacy closed this prescription. The doctor must issue a new one.")
 
 
+def _pack_excess(name, line, remaining, controlled) -> Decimal:
+    """How much one sealed pack (a 100 ml bottle) gives beyond what is left on the prescription.
+    Only the last whole pack may go over, and never for a controlled drug."""
+    each = line["prescribed_units_each"]
+    excess = line["quantity"] * each - remaining
+    sealed_pack = each > 1 and line["quantity"] == line["quantity"].to_integral_value()
+    if excess <= 0 or (sealed_pack and not controlled and remaining > 0 and excess < each):
+        return max(excess, Decimal("0"))
+    raise ValidationError(
+        f"{name}: {(excess + remaining).normalize():f} is more than the {remaining.normalize():f} left on the prescription.")
+
+
 def build_plans(*, facility, store, prescription, lines):
     """Check each requested line against the prescription and the catalogue. Nothing is written."""
     if store.facility_id != facility.pk or store.kind != Store.Kind.PHARMACY or not store.is_active:
@@ -76,11 +88,13 @@ def build_plans(*, facility, store, prescription, lines):
         if item is None:
             raise ValidationError(f"Choose an active medicine from the catalogue for {rx_item.drug_name}.")
         remaining = selectors.remaining_quantity(rx_item, totals)
-        covers = line["quantity"] * line["prescribed_units_each"]
-        if covers > remaining:
+        controlled = rx_item.controlled or item.is_narcotic
+        last_day = selectors.valid_until(prescription, controlled)
+        if last_day < timezone.localdate():
             raise ValidationError(
-                f"{rx_item.drug_name}: {covers.normalize():f} is more than the {remaining.normalize():f} left on the prescription.")
-        if (rx_item.controlled or item.is_narcotic) and line["prescribed_units_each"] < 1:
+                f"{rx_item.drug_name}: this prescription expired after {last_day}. The doctor must write a new one.")
+        excess = _pack_excess(rx_item.drug_name, line, remaining, controlled)
+        if controlled and line["prescribed_units_each"] < 1:
             # Otherwise "each tablet covers 0.1" would release ten times what the doctor prescribed.
             raise ValidationError(
                 f"{rx_item.drug_name}: for a controlled drug one {item.issue_unit} must cover at least 1 of the prescribed quantity.")
@@ -94,12 +108,12 @@ def build_plans(*, facility, store, prescription, lines):
         plans.append({
             "rx_item": rx_item, "item": item, "batch": batch, "quantity": line["quantity"],
             "prescribed_units_each": line["prescribed_units_each"], "dose_amount": line.get("dose_amount"),
-            "available": available, "remaining": remaining,
+            "available": available, "remaining": remaining, "pack_excess": excess,
             # Free text against a catalogue: when the names do not meet, the pharmacist must say why.
             "is_substitution": bool(line.get("is_substitution")) or not safety.named_in(rx_item.drug_name, name),
             "is_batch_override": bool(batch and available and available[0][0].pk != batch.pk),
             "is_mismatch": rx_item.controlled != item.is_narcotic,
-            "is_controlled": rx_item.controlled or item.is_narcotic,
+            "is_controlled": controlled,
             "substitution_reason": (line.get("substitution_reason") or "").strip(),
             "batch_override_reason": (line.get("batch_override_reason") or "").strip(),
             "controlled_mismatch_reason": (line.get("controlled_mismatch_reason") or "").strip(),
@@ -112,6 +126,9 @@ def _notices(plan) -> list[str]:
     rx_item, item, notes = plan["rx_item"], plan["item"], []
     if rx_item.strength and safety.normalize(rx_item.strength) not in safety.normalize(item.name):
         notes.append(f"Prescribed strength is {rx_item.strength}. The catalogue name '{item.name}' does not show it: check the pack.")
+    if plan["pack_excess"]:
+        notes.append(f"Sealed pack: the patient gets {plan['pack_excess'].normalize():f} more than prescribed. "
+                     "Check there is no smaller pack, and tell the patient how much to take.")
     if plan["prescribed_units_each"] < 1:
         covers = plan["quantity"] * plan["prescribed_units_each"]
         notes.append(f"You are giving {plan['quantity'].normalize():f} {item.issue_unit}, which covers only {covers.normalize():f} "
@@ -239,10 +256,11 @@ def dispense(*, facility, store, prescription_id, request_id, lines, overrides, 
             movement_type=StockLedger.MovementType.DISPENSE, reference_type="dispense", reference_id=row.number,
             reason=plan["batch_override_reason"] if plan["is_batch_override"] else "", actor=actor, controlled=context,
         )
-        for batch, quantity, _cost in taken:
+        for index, (batch, quantity, _cost) in enumerate(taken, start=1):
             line = DispenseLine(
                 facility=facility, dispense=row, prescription_item=rx_item, item=item, batch=batch, quantity=quantity,
                 prescribed_units_each=plan["prescribed_units_each"], unit_price=batch.mrp or None, created_by=actor,
+                pack_excess=plan["pack_excess"] if index == len(taken) else Decimal("0"),
                 is_substitution=plan["is_substitution"],
                 substitution_reason=plan["substitution_reason"] if plan["is_substitution"] else "",
                 batch_override_reason=plan["batch_override_reason"] if plan["is_batch_override"] else "",
@@ -267,6 +285,7 @@ def dispense(*, facility, store, prescription_id, request_id, lines, overrides, 
             "store": store.code, "lines": len(plans), "witness_id": witness.pk if witness else None,
             "batch_overrides": sum(plan["is_batch_override"] for plan in plans),
             "substitutions": sum(plan["is_substitution"] for plan in plans),
+            "sealed_pack_excess": sum(bool(plan["pack_excess"]) for plan in plans),
             "controlled_mismatches": sum(plan["is_mismatch"] for plan in plans),
             "safety_overrides": sorted(alert["kind"] for alert in result["alerts"]),
         },
