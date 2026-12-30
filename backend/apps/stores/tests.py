@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -15,6 +16,7 @@ from apps.identity.models import RoleAssignment, StaffProfile, User
 from apps.identity.rbac import sync_rbac
 
 from .models import InventoryItem, StockBatch, StockLedger, Store, Vendor
+from .services import approve_purchase_order, create_purchase_order, receive_grn
 
 
 class StoresProcurementAndLedgerTests(TestCase):
@@ -180,3 +182,78 @@ class StoresProcurementAndLedgerTests(TestCase):
         # 6. Disabled stores module blocks API
         set_module_enabled(self.facility, "stores", False)
         self.assertEqual(sk_client.get("/api/v1/stores/stock/", **headers).status_code, 403)
+
+
+class ReceivingTests(TestCase):
+    """GRN rules that decide what a pharmacy can dispense and at what price."""
+
+    def setUp(self):
+        self.tenant, self.facility = onboard_tenant(slug="grn-a", name="A", plan_code="enterprise", facility_code="G01", facility_name="A")
+        self.setup_store(self.facility)
+
+    def setup_store(self, facility):
+        self.store = Store.objects.create(facility=facility, code="CEN", name="Central", kind="central")
+        self.vendor = Vendor.objects.create(facility=facility, code="V", name="Vendor")
+        self.item = InventoryItem.objects.create(facility=facility, sku="TAB", name="Demo tablet", category="drug",
+                                                 issue_unit="Tab", conversion_factor=Decimal("15"))
+
+    def receive(self, facility=None, **changes):
+        line = {"item_id": str(self.item.pk), "batch_no": "B1", "qty_received": "2", "unit_cost": "15.00", "mrp": "20.00",
+                "expiry_date": "2030-01-31", **changes}
+        extra = {key: line.pop(key) for key in ("purchase_order_id", "qc_passed") if key in line}
+        return receive_grn(facility=facility or self.facility, store=self.store, vendor=self.vendor, lines=[line], actor=None, **extra)
+
+    def test_box_price_becomes_a_tablet_price_rounded_down(self):
+        grn = self.receive()
+        batch, entry = StockBatch.objects.get(), StockLedger.objects.get()
+        self.assertEqual((batch.mrp, batch.unit_cost), (Decimal("1.33"), Decimal("1.00")))
+        self.assertEqual((entry.qty_delta, entry.unit_cost), (Decimal("30"), Decimal("1.00")))
+        self.assertLessEqual(batch.mrp * 15, Decimal("20.00"))
+        self.assertEqual(grn.lines.get().mrp, Decimal("20.00"))     # as printed on the box
+
+    def test_receiving_a_known_batch_never_rewrites_its_price_or_expiry(self):
+        self.receive()
+        for change in ({"mrp": "30.00"}, {"expiry_date": "2031-01-31"}, {"expiry_date": None}):
+            with self.assertRaisesMessage(ValidationError, "needs its own batch number"):
+                self.receive(**change)
+        self.receive(unit_cost="14.00")                             # a new purchase rate is normal
+        batch = StockBatch.objects.get()
+        self.assertEqual((batch.mrp, batch.unit_cost, batch.expiry_date), (Decimal("1.33"), Decimal("1.00"), date(2030, 1, 31)))
+        self.assertEqual(sum(StockLedger.objects.values_list("qty_delta", flat=True)), 60)
+
+    def test_part_delivery_keeps_the_order_open(self):
+        po = create_purchase_order(facility=self.facility, store=self.store, vendor=self.vendor, actor=None,
+                                   lines=[{"item_id": self.item.pk, "qty_ordered": "5", "unit_cost": "15"}])
+        approve_purchase_order(facility=self.facility, po_id=po.pk, actor=None)
+        self.receive(purchase_order_id=po.pk)
+        po.refresh_from_db()
+        self.assertEqual(po.status, "approved")
+        self.receive(purchase_order_id=po.pk, qty_received="3", qc_passed=False)    # rejected goods do not count
+        po.refresh_from_db()
+        self.assertEqual(po.status, "approved")
+        self.receive(purchase_order_id=po.pk, qty_received="3")
+        po.refresh_from_db()
+        self.assertEqual((po.status, po.lines.get().qty_received), ("received", 5))
+
+    def test_two_hospitals_can_use_the_same_document_number(self):
+        first = self.receive()
+        _, other = onboard_tenant(slug="grn-b", name="B", plan_code="enterprise", facility_code="G02", facility_name="B")
+        self.setup_store(other)
+        self.assertEqual(self.receive(facility=other).grn_number, first.grn_number)
+
+    def test_bad_numbers_and_dates_are_refused(self):
+        for change in ({"mrp": "abc"}, {"qty_received": "NaN"}, {"expiry_date": "31/01/2030"}):
+            with self.assertRaises(ValidationError):
+                self.receive(**change)
+
+    def test_migration_recalculates_batches_received_with_box_prices(self):
+        from importlib import import_module
+
+        from django.apps import apps
+        migration = import_module("apps.stores.migrations.0004_batch_price_per_issue_unit")
+        self.receive()
+        StockBatch.objects.update(mrp=Decimal("20.00"), unit_cost=Decimal("15.00"))
+        for _ in range(2):                                          # safe to run again
+            migration.to_issue_unit(apps, None)
+            batch = StockBatch.objects.get()
+            self.assertEqual((batch.mrp, batch.unit_cost), (Decimal("1.33"), Decimal("1.00")))

@@ -35,7 +35,7 @@ export default function StoresWorkspacePage() {
   // Compact forms state
   const [storeForm, setStoreForm] = useState({ code: "", name: "", kind: "central" });
   const [vendorForm, setVendorForm] = useState({ code: "", name: "", tax_number: "", contact_phone: "" });
-  const [itemForm, setItemForm] = useState({ sku: "", name: "", category: "drug", purchase_unit: "Box", issue_unit: "Tab", conversion_factor: "10", reorder_level: "20" });
+  const [itemForm, setItemForm] = useState({ sku: "", name: "", generic_name: "", is_narcotic: false, category: "drug", purchase_unit: "Box", issue_unit: "Tab", conversion_factor: "10", reorder_level: "20" });
   const [poForm, setPoForm] = useState({ store_id: "", vendor_id: "", item_id: "", qty_ordered: "5", unit_cost: "100" });
   const [grnForm, setGrnForm] = useState({ store_id: "", vendor_id: "", purchase_order_id: "", invoice_no: "", item_id: "", batch_no: "", qty_received: "5", unit_cost: "100", mrp: "120", expiry_date: "" });
   const [indentForm, setIndentForm] = useState({ from_store_id: "", to_store_id: "", item_id: "", qty_requested: "5" });
@@ -212,8 +212,8 @@ export default function StoresWorkspacePage() {
                 <label>Item<select required value={grnForm.item_id} onChange={(e) => setGrnForm({ ...grnForm, item_id: e.target.value })}><option value="">Select item</option>{items.map((i) => <option key={i.id} value={i.id}>{i.sku} · {i.name}</option>)}</select></label>
                 <label>Batch number<input required value={grnForm.batch_no} onChange={(e) => setGrnForm({ ...grnForm, batch_no: e.target.value })} /></label>
                 <label>Qty received (purchase unit)<input type="number" min="0.01" step="0.01" required value={grnForm.qty_received} onChange={(e) => setGrnForm({ ...grnForm, qty_received: e.target.value })} /></label>
-                <label>Unit cost<input type="number" min="0" step="0.01" required value={grnForm.unit_cost} onChange={(e) => setGrnForm({ ...grnForm, unit_cost: e.target.value })} /></label>
-                <label>MRP<input type="number" min="0" step="0.01" required value={grnForm.mrp} onChange={(e) => setGrnForm({ ...grnForm, mrp: e.target.value })} /></label>
+                <label>Cost per purchase unit<input type="number" min="0" step="0.01" required value={grnForm.unit_cost} onChange={(e) => setGrnForm({ ...grnForm, unit_cost: e.target.value })} /></label>
+                <label>MRP per purchase unit<input type="number" min="0" step="0.01" required value={grnForm.mrp} onChange={(e) => setGrnForm({ ...grnForm, mrp: e.target.value })} /></label>
                 <label>Expiry date<input type="date" value={grnForm.expiry_date} onChange={(e) => setGrnForm({ ...grnForm, expiry_date: e.target.value })} /></label>
                 <div className="form-actions"><Button type="submit">Post GRN</Button></div>
               </form>
@@ -321,15 +321,17 @@ export default function StoresWorkspacePage() {
                 <h2>Add inventory item</h2>
                 <form className="form-grid" onSubmit={(e: FormEvent) => {
                   e.preventDefault();
-                  void runAction(() => createItem(itemForm).then(() => setItemForm({ sku: "", name: "", category: "drug", purchase_unit: "Box", issue_unit: "Tab", conversion_factor: "10", reorder_level: "20" })), "Inventory item created.");
+                  void runAction(() => createItem(itemForm).then(() => setItemForm({ sku: "", name: "", generic_name: "", is_narcotic: false, category: "drug", purchase_unit: "Box", issue_unit: "Tab", conversion_factor: "10", reorder_level: "20" })), "Inventory item created.");
                 }}>
                   <label>SKU<input required value={itemForm.sku} onChange={(e) => setItemForm({ ...itemForm, sku: e.target.value.toUpperCase() })} placeholder="PCM-500" /></label>
                   <label>Name<input required value={itemForm.name} onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })} /></label>
+                  <label>Generic name<input value={itemForm.generic_name} onChange={(e) => setItemForm({ ...itemForm, generic_name: e.target.value })} /></label>
                   <label>Category<select value={itemForm.category} onChange={(e) => setItemForm({ ...itemForm, category: e.target.value })}><option value="drug">Medicine / Drug</option><option value="consumable">Medical consumable</option><option value="reagent">Lab reagent</option><option value="implant">Surgical implant</option><option value="general">General</option></select></label>
                   <label>Purchase unit<input required value={itemForm.purchase_unit} onChange={(e) => setItemForm({ ...itemForm, purchase_unit: e.target.value })} /></label>
                   <label>Issue unit<input required value={itemForm.issue_unit} onChange={(e) => setItemForm({ ...itemForm, issue_unit: e.target.value })} /></label>
                   <label>Units / purchase pack<input type="number" min="1" step="0.01" required value={itemForm.conversion_factor} onChange={(e) => setItemForm({ ...itemForm, conversion_factor: e.target.value })} /></label>
                   <label>Reorder level<input type="number" min="0" step="0.01" required value={itemForm.reorder_level} onChange={(e) => setItemForm({ ...itemForm, reorder_level: e.target.value })} /></label>
+                  <label className="check-option"><input type="checkbox" checked={itemForm.is_narcotic} onChange={(e) => setItemForm({ ...itemForm, is_narcotic: e.target.checked })} />Controlled drug (narcotic or psychotropic)</label>
                   <div className="form-actions"><Button type="submit">Save item</Button></div>
                 </form>
               </Card>
