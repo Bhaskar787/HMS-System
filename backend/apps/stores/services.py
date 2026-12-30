@@ -1,10 +1,10 @@
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 
 import nepali_datetime
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import F, Sum
 from django.utils import timezone
 
 from apps.core.audit import record_security_event
@@ -34,10 +34,43 @@ def current_bs_fiscal_year(when: date | None = None) -> str:
     return f"{start_year:04d}-{end_two:02d}"
 
 
-def _next_doc_number(facility, doc_type: str) -> str:
+def next_doc_number(facility, doc_type: str) -> str:
     fy = current_bs_fiscal_year()
     seq = next_number(facility.code, doc_type, fy)
     return f"{doc_type}/{fy}/{seq:05d}"
+
+
+CENT = Decimal("0.01")
+
+
+def _decimal(value, label: str) -> Decimal:
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation:
+        number = None
+    if number is None or not number.is_finite():
+        raise ValidationError(f"Enter a valid number for {label}.")
+    return number
+
+
+def per_issue_unit(pack_amount: Decimal, item: InventoryItem, *, rounding) -> Decimal:
+    """Price of one issue unit (tablet) from the price of one purchase unit (box)."""
+    return (pack_amount / item.conversion_factor).quantize(CENT, rounding=rounding)
+
+
+@transaction.atomic  # a stock row and its register entry are saved together or not at all
+def post_movement(*, facility, store, item, batch, movement_type, qty_delta, unit_cost, reference_type, reference_id,
+                  reason, actor, controlled=None) -> StockLedger:
+    """The one way to write stock. For controlled drugs the narcotics register listens to
+    this row being saved; `controlled` carries the witness and patient it must record."""
+    entry = StockLedger(
+        tenant=facility.tenant, facility=facility, store=store, item=item, batch=batch, movement_type=movement_type,
+        qty_delta=qty_delta, unit_cost=unit_cost, reference_type=reference_type, reference_id=reference_id,
+        reason=reason, created_by=actor,
+    )
+    entry.controlled_context = controlled or {}
+    entry.save()
+    return entry
 
 
 @transaction.atomic
@@ -46,7 +79,7 @@ def create_purchase_order(*, facility, store: Store, vendor: Vendor, lines: list
         raise ValidationError("At least one item line is required on a purchase order.")
     if store.facility_id != facility.id or vendor.facility_id != facility.id:
         raise ValidationError("Store and vendor must belong to the active facility.")
-    po_number = _next_doc_number(facility, "PO")
+    po_number = next_doc_number(facility, "PO")
     po = PurchaseOrder.objects.create(
         tenant=facility.tenant,
         facility=facility,
@@ -59,8 +92,8 @@ def create_purchase_order(*, facility, store: Store, vendor: Vendor, lines: list
     total = Decimal("0.00")
     for line in lines:
         item = InventoryItem.objects.get(pk=line["item_id"], facility=facility, is_active=True)
-        qty = Decimal(str(line["qty_ordered"]))
-        cost = Decimal(str(line["unit_cost"]))
+        qty = _decimal(line["qty_ordered"], "the ordered quantity")
+        cost = _decimal(line["unit_cost"], "the unit cost")
         if qty <= 0 or cost < 0:
             raise ValidationError("Line quantities must be positive and unit cost non-negative.")
         PurchaseOrderLine.objects.create(
@@ -102,6 +135,10 @@ def approve_purchase_order(*, facility, po_id, actor, request=None) -> PurchaseO
 
 @transaction.atomic
 def receive_grn(*, facility, store: Store, vendor: Vendor, lines: list[dict], actor, purchase_order_id=None, invoice_no: str = "", qc_passed: bool = True, request=None) -> GoodsReceiptNote:
+    """Receive goods. Quantity, cost and MRP are entered per purchase unit (as on the
+    invoice and the pack) and kept that way on the GRN line. Stock, batch and ledger
+    use the issue unit, so a box MRP becomes a tablet MRP, rounded down so that the
+    tablets of a box never cost more than the box."""
     if not lines:
         raise ValidationError("At least one received line is required on a GRN.")
     if store.facility_id != facility.id or vendor.facility_id != facility.id:
@@ -114,7 +151,7 @@ def receive_grn(*, facility, store: Store, vendor: Vendor, lines: list[dict], ac
         if po.vendor_id != vendor.id or po.store_id != store.id:
             raise ValidationError("GRN store and vendor must match the approved purchase order.")
 
-    grn_number = _next_doc_number(facility, "GRN")
+    grn_number = next_doc_number(facility, "GRN")
     grn = GoodsReceiptNote.objects.create(
         tenant=facility.tenant,
         facility=facility,
@@ -126,17 +163,25 @@ def receive_grn(*, facility, store: Store, vendor: Vendor, lines: list[dict], ac
         qc_passed=qc_passed,
         received_at=timezone.now(),
     )
-    for line in lines:
+    # One item order for every stock writer, so that two of them cannot deadlock.
+    for line in sorted(lines, key=lambda row: str(row["item_id"])):
         item = InventoryItem.objects.get(pk=line["item_id"], facility=facility, is_active=True)
-        qty_received = Decimal(str(line["qty_received"]))
-        free_qty = Decimal(str(line.get("free_qty", "0.00")))
-        unit_cost = Decimal(str(line["unit_cost"]))
-        mrp = Decimal(str(line["mrp"]))
+        qty_received = _decimal(line["qty_received"], "the received quantity")
+        free_qty = _decimal(line.get("free_qty") or "0.00", "the free quantity")
+        unit_cost = _decimal(line["unit_cost"], "the unit cost")
+        mrp = _decimal(line["mrp"], "the MRP")
         expiry_date = line.get("expiry_date") or None
+        if isinstance(expiry_date, str):
+            try:
+                expiry_date = date.fromisoformat(expiry_date)
+            except ValueError:
+                raise ValidationError("Enter the expiry date as YYYY-MM-DD.") from None
         batch_no = str(line["batch_no"]).strip()
         if not batch_no or qty_received <= 0 or free_qty < 0 or unit_cost < 0 or mrp < 0:
             raise ValidationError("Invalid batch, quantity, or pricing on GRN line.")
-        batch, _ = StockBatch.objects.update_or_create(
+        issue_cost = per_issue_unit(unit_cost, item, rounding=ROUND_HALF_UP)
+        issue_mrp = per_issue_unit(mrp, item, rounding=ROUND_DOWN)
+        batch, created = StockBatch.objects.get_or_create(
             facility=facility,
             item=item,
             batch_no=batch_no,
@@ -145,10 +190,16 @@ def receive_grn(*, facility, store: Store, vendor: Vendor, lines: list[dict], ac
                 "vendor": vendor,
                 "serial_no": str(line.get("serial_no", "")).strip(),
                 "expiry_date": expiry_date,
-                "unit_cost": unit_cost,
-                "mrp": mrp,
+                "unit_cost": issue_cost,
+                "mrp": issue_mrp,
             },
         )
+        # Stock of this batch may already be on the shelf or sold at its printed price and expiry.
+        if not created and (batch.expiry_date, batch.mrp) != (expiry_date, issue_mrp):
+            raise ValidationError(
+                f"Batch {batch_no} of {item.sku} is already recorded with expiry {batch.expiry_date or 'not set'} and "
+                f"MRP {batch.mrp} per {item.issue_unit}. Check the pack: a different expiry or MRP needs its own batch number."
+            )
         GoodsReceiptLine.objects.create(
             grn=grn,
             item=item,
@@ -160,26 +211,18 @@ def receive_grn(*, facility, store: Store, vendor: Vendor, lines: list[dict], ac
         )
         if qc_passed:
             total_units = (qty_received + free_qty) * item.conversion_factor
-            StockLedger.objects.create(
-                tenant=facility.tenant,
-                facility=facility,
-                store=store,
-                item=item,
-                batch=batch,
-                movement_type=StockLedger.MovementType.GRN,
-                qty_delta=total_units,
-                unit_cost=unit_cost,
-                reference_type="grn",
-                reference_id=grn.grn_number,
-                reason=f"Goods received ({vendor.code})",
-                created_by=actor,
+            post_movement(
+                facility=facility, store=store, item=item, batch=batch,
+                movement_type=StockLedger.MovementType.GRN, qty_delta=total_units, unit_cost=issue_cost,
+                reference_type="grn", reference_id=grn.grn_number, reason=f"Goods received ({vendor.code})", actor=actor,
             )
-        if po is not None:
+        if po is not None and qc_passed:
             po_line = PurchaseOrderLine.objects.filter(purchase_order=po, item=item).first()
             if po_line is not None:
                 po_line.qty_received += qty_received
                 po_line.save(update_fields=["qty_received", "updated_at"])
-    if po is not None:
+    # A part delivery leaves the order approved, so the rest can still be received.
+    if po is not None and not po.lines.filter(qty_received__lt=F("qty_ordered")).exists():
         po.status = PurchaseOrder.Status.RECEIVED
         po.save(update_fields=["status", "updated_at"])
     record_security_event(
@@ -203,7 +246,7 @@ def create_indent(*, facility, from_store: Store, to_store: Store, lines: list[d
         raise ValidationError("Both stores must belong to the active facility.")
     if from_store.id == to_store.id:
         raise ValidationError("Source and destination stores must differ.")
-    indent_number = _next_doc_number(facility, "IND")
+    indent_number = next_doc_number(facility, "IND")
     indent = StoreIndent.objects.create(
         tenant=facility.tenant,
         facility=facility,
@@ -214,55 +257,60 @@ def create_indent(*, facility, from_store: Store, to_store: Store, lines: list[d
     )
     for line in lines:
         item = InventoryItem.objects.get(pk=line["item_id"], facility=facility, is_active=True)
-        qty = Decimal(str(line["qty_requested"]))
+        qty = _decimal(line["qty_requested"], "the requested quantity")
         if qty <= 0:
             raise ValidationError("Requested quantity must be positive.")
         StoreIndentLine.objects.create(indent=indent, item=item, qty_requested=qty)
     return indent
 
 
-def _fefo_deduct_from_store(*, facility, store: Store, item: InventoryItem, qty_needed: Decimal, movement_type: str, reference_type: str, reference_id: str, reason: str, actor):
-    """Lock source store batches in FEFO order and deduct without ever going negative."""
-    today = timezone.localdate()
-    batches = list(
-        StockBatch.objects.select_for_update()
-        .filter(facility=facility, item=item)
-        .order_by("expiry_date", "batch_no")
+def available_batches(*, facility, store: Store, item: InventoryItem, lock: bool = False) -> list[tuple[StockBatch, Decimal]]:
+    """Batches of the item with unexpired stock in this store, first to expire first."""
+    batches = StockBatch.objects.filter(facility=facility, item=item).order_by(F("expiry_date").asc(nulls_last=True), "batch_no")
+    if lock:
+        # NO KEY: a delivery or register entry that only refers to the batch does not wait, so it cannot deadlock.
+        batches = batches.select_for_update(no_key=True)
+    batches = list(batches)  # lock first, then read balances
+    balances = dict(
+        StockLedger.objects.filter(facility=facility, store=store, item=item)
+        .order_by().values("batch_id").annotate(total=Sum("qty_delta")).values_list("batch_id", "total")
     )
+    today = timezone.localdate()
+    return [
+        (batch, balances[batch.pk]) for batch in batches
+        if balances.get(batch.pk, 0) > 0 and (batch.expiry_date is None or batch.expiry_date >= today)
+    ]
+
+
+@transaction.atomic
+def fefo_deduct(*, facility, store: Store, item: InventoryItem, qty_needed: Decimal, movement_type: str, reference_type: str,
+                reference_id: str, reason: str, actor, batch: StockBatch | None = None, controlled=None):
+    """Lock the item's batches and take stock first-expired-first-out, never below zero and
+    never from an expired batch. `batch` limits it to one chosen batch."""
+    if qty_needed <= 0:
+        raise ValidationError("Quantity must be positive.")
+    available = available_batches(facility=facility, store=store, item=item, lock=True)
+    if batch is not None:
+        if batch.expiry_date is not None and batch.expiry_date < timezone.localdate():
+            raise ValidationError(f"Batch {batch.batch_no} of {item.sku} expired on {batch.expiry_date} and cannot be used.")
+        available = [row for row in available if row[0].pk == batch.pk]
+    if sum((balance for _, balance in available), Decimal("0")) < qty_needed:
+        where = f"batch {batch.batch_no} in {store.code}" if batch is not None else store.code
+        raise ValidationError(f"Insufficient non-expired stock in {where} for {item.sku}.")
     remaining = qty_needed
-    transfers = []
-    for batch in batches:
+    taken = []
+    for row, balance in available:
         if remaining <= 0:
             break
-        if batch.expiry_date is not None and batch.expiry_date < today:
-            continue
-        bal = (
-            StockLedger.objects.filter(facility=facility, store=store, item=item, batch=batch)
-            .aggregate(total=Sum("qty_delta"))["total"]
-            or Decimal("0")
+        take = min(remaining, balance)
+        post_movement(
+            facility=facility, store=store, item=item, batch=row, movement_type=movement_type, qty_delta=-take,
+            unit_cost=row.unit_cost, reference_type=reference_type, reference_id=reference_id, reason=reason,
+            actor=actor, controlled=controlled,
         )
-        if bal <= 0:
-            continue
-        take = min(remaining, bal)
-        StockLedger.objects.create(
-            tenant=facility.tenant,
-            facility=facility,
-            store=store,
-            item=item,
-            batch=batch,
-            movement_type=movement_type,
-            qty_delta=-take,
-            unit_cost=batch.unit_cost,
-            reference_type=reference_type,
-            reference_id=reference_id,
-            reason=reason,
-            created_by=actor,
-        )
-        transfers.append((batch, take, batch.unit_cost))
+        taken.append((row, take, row.unit_cost))
         remaining -= take
-    if remaining > 0:
-        raise ValidationError(f"Insufficient non-expired stock in {store.code} for {item.sku}.")
-    return transfers
+    return taken
 
 
 @transaction.atomic
@@ -272,8 +320,11 @@ def issue_indent(*, facility, indent_id, actor, request=None) -> StoreIndent:
     )
     if indent.status != StoreIndent.Status.REQUESTED:
         raise ValidationError("Only requested indents can be issued.")
-    for line in indent.lines.select_related("item"):
-        transfers = _fefo_deduct_from_store(
+    lines = list(indent.lines.select_related("item").order_by("item_id"))
+    if (actor is None or indent.created_by_id in (None, actor.pk)) and any(line.item.is_narcotic for line in lines):
+        raise ValidationError("Controlled drugs need two people: someone other than the requester must issue this indent.")
+    for line in lines:
+        transfers = fefo_deduct(
                 facility=facility,
                 store=indent.from_store,
                 item=line.item,
@@ -285,19 +336,11 @@ def issue_indent(*, facility, indent_id, actor, request=None) -> StoreIndent:
                 actor=actor,
         )
         for batch, qty_moved, unit_cost in transfers:
-            StockLedger.objects.create(
-                tenant=facility.tenant,
-                facility=facility,
-                store=indent.to_store,
-                item=line.item,
-                batch=batch,
-                movement_type=StockLedger.MovementType.TRANSFER_IN,
-                qty_delta=qty_moved,
-                unit_cost=unit_cost,
-                reference_type="indent",
-                reference_id=indent.indent_number,
-                reason=f"Received from {indent.from_store.code}",
-                created_by=actor,
+            post_movement(
+                facility=facility, store=indent.to_store, item=line.item, batch=batch,
+                movement_type=StockLedger.MovementType.TRANSFER_IN, qty_delta=qty_moved, unit_cost=unit_cost,
+                reference_type="indent", reference_id=indent.indent_number,
+                reason=f"Received from {indent.from_store.code}", actor=actor,
             )
         line.qty_issued = line.qty_requested
         line.save(update_fields=["qty_issued", "updated_at"])
@@ -319,12 +362,14 @@ def issue_indent(*, facility, indent_id, actor, request=None) -> StoreIndent:
 
 
 @transaction.atomic
-def adjust_stock(*, facility, store: Store, item: InventoryItem, batch: StockBatch, qty_delta: Decimal, reason: str, actor, request=None) -> StockLedger:
+def adjust_stock(*, facility, store: Store, item: InventoryItem, batch: StockBatch, qty_delta: Decimal, reason: str, actor, request=None, controlled=None) -> StockLedger:
+    if item.is_narcotic and not (controlled or {}).get("witness"):
+        raise ValidationError("Controlled drug stock is adjusted in the narcotics register, with a witness.")
     if not reason.strip():
         raise ValidationError("A stock adjustment requires an explicit reason.")
     if qty_delta == 0:
         raise ValidationError("Adjustment quantity cannot be zero.")
-    locked_batch = StockBatch.objects.select_for_update().get(pk=batch.pk, facility=facility)
+    locked_batch = StockBatch.objects.select_for_update(no_key=True).get(pk=batch.pk, facility=facility)
     current = (
         StockLedger.objects.filter(facility=facility, store=store, item=item, batch=locked_batch)
         .aggregate(total=Sum("qty_delta"))["total"]
@@ -332,19 +377,10 @@ def adjust_stock(*, facility, store: Store, item: InventoryItem, batch: StockBat
     )
     if current + qty_delta < 0:
         raise ValidationError("Stock adjustment cannot make batch balance negative.")
-    entry = StockLedger.objects.create(
-        tenant=facility.tenant,
-        facility=facility,
-        store=store,
-        item=item,
-        batch=batch,
-        movement_type=StockLedger.MovementType.ADJUSTMENT,
-        qty_delta=qty_delta,
-        unit_cost=batch.unit_cost,
-        reference_type="adjustment",
-        reference_id=str(batch.batch_no),
-        reason=reason.strip(),
-        created_by=actor,
+    entry = post_movement(
+        facility=facility, store=store, item=item, batch=batch, movement_type=StockLedger.MovementType.ADJUSTMENT,
+        qty_delta=qty_delta, unit_cost=batch.unit_cost, reference_type="adjustment", reference_id=str(batch.batch_no),
+        reason=reason.strip(), actor=actor, controlled=controlled,
     )
     record_security_event(
         request=request,

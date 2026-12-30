@@ -137,6 +137,8 @@ def inspect_pair(source, canonical, facility):
         .filter(visit__patient_id__in=ids).order_by("pk").values("id", "status", "updated_at"))
     from apps.ipd.selectors import merge_blockers as ipd_merge_blockers, merge_rows as ipd_merge_rows
     deps.update(ipd_merge_rows(ids))
+    from apps.pharmacy.selectors import unresolved_prescriptions
+    deps["prescriptions_to_dispense"] = list(unresolved_prescriptions(ids).order_by("pk").values("id", "status"))
     from .models import PatientLegacyIdMap
     from apps.portal.models import SyntheticPortalProvenance
     deps["legacy"] = list(PatientLegacyIdMap.objects.filter(patient_id__in=ids).order_by("pk").values())
@@ -166,6 +168,8 @@ def inspect_pair(source, canonical, facility):
     if any(r["status"] == AdmissionRequest.Status.PENDING for r in deps["admission_requests"]):
         blockers.append("A pending admission request exists.")
     blockers += ipd_merge_blockers(deps)
+    if deps["prescriptions_to_dispense"]:
+        blockers.append("Prescriptions are waiting at the pharmacy. Dispense or close them first.")
     active_ids = [r for r in deps["identifiers"] if r["is_active"]]
     for a in active_ids:
         for b in active_ids:

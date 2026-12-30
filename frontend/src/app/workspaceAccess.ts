@@ -55,6 +55,9 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (canAccessOwnPractitionerSetup(user)) {
     shortcuts.push({ title: "My practitioner setup", description: "Maintain your own professional registration and clinic schedule.", to: routes.myClinicalSetup, icon: "calendar", label: "Clinical setup" });
   }
+  if (isModuleEnabled(user, "pharmacy") && hasPermission(user, "pharmacy.write")) {
+    shortcuts.push({ title: "Dispense medicines", description: "Find a prescription by UHID, check it and hand it over.", to: routes.pharmacy, icon: "search", label: "Pharmacy & supply" });
+  }
   if (isModuleEnabled(user, "stores") && hasPermission(user, "stores.read")) {
     shortcuts.push({ title: "Stores & procurement", description: "Manage store stock batches, POs, GRNs, indents, and ledger.", to: routes.stores, icon: "settings", label: "Pharmacy & supply" });
   }
@@ -100,6 +103,8 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
 
   const labs = visibleLabSections(user);
   const supply: NavigationItem[] = [];
+  if (isModuleEnabled(user, "pharmacy") && hasPermission(user, "pharmacy.read")) supply.push({ label: "Pharmacy", to: routes.pharmacy, icon: "patients" });
+  if (isModuleEnabled(user, "narcotics") && hasPermission(user, "narcotics.read")) supply.push({ label: "Controlled drugs", to: routes.narcotics, icon: "shield" });
   if (isModuleEnabled(user, "stores") && hasPermission(user, "stores.read")) {
     supply.push({ label: "Stores & stock", to: routes.stores, icon: "settings" });
   }

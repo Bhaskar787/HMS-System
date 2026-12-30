@@ -128,7 +128,8 @@ class InventoryItem(TenantOwnedMixin, AuditedModel):
 
 
 class StockBatch(TenantOwnedMixin, AuditedModel):
-    """Specific batch/lot of an item with expiry, MRP, unit cost, and optional implant serial."""
+    """Specific batch/lot of an item with expiry and optional implant serial.
+    mrp and unit_cost are per issue unit (one tablet), not per box."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT, related_name="batches")
@@ -158,7 +159,7 @@ class PurchaseOrder(TenantOwnedMixin, AuditedModel):
         CANCELLED = "cancelled", "Cancelled"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    po_number = models.CharField(max_length=40, unique=True)
+    po_number = models.CharField(max_length=40)
     store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="purchase_orders")
     vendor = models.ForeignKey(Vendor, on_delete=models.PROTECT, related_name="purchase_orders")
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.DRAFT)
@@ -171,6 +172,7 @@ class PurchaseOrder(TenantOwnedMixin, AuditedModel):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["facility", "po_number"], name="uniq_po_number_per_facility")]
 
 
 class PurchaseOrderLine(AuditedModel):
@@ -189,7 +191,7 @@ class PurchaseOrderLine(AuditedModel):
 
 class GoodsReceiptNote(TenantOwnedMixin, AuditedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    grn_number = models.CharField(max_length=40, unique=True)
+    grn_number = models.CharField(max_length=40)
     store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="grns")
     vendor = models.ForeignKey(Vendor, on_delete=models.PROTECT, related_name="grns")
     purchase_order = models.ForeignKey(
@@ -201,6 +203,7 @@ class GoodsReceiptNote(TenantOwnedMixin, AuditedModel):
 
     class Meta:
         ordering = ["-received_at"]
+        constraints = [models.UniqueConstraint(fields=["facility", "grn_number"], name="uniq_grn_number_per_facility")]
 
 
 class GoodsReceiptLine(AuditedModel):
@@ -229,7 +232,7 @@ class StoreIndent(TenantOwnedMixin, AuditedModel):
         CANCELLED = "cancelled", "Cancelled"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    indent_number = models.CharField(max_length=40, unique=True)
+    indent_number = models.CharField(max_length=40)
     from_store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="outgoing_indents")
     to_store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="incoming_indents")
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.REQUESTED)
@@ -242,6 +245,7 @@ class StoreIndent(TenantOwnedMixin, AuditedModel):
         ordering = ["-created_at"]
         constraints = [
             models.CheckConstraint(condition=~Q(from_store=F("to_store")), name="indent_distinct_stores"),
+            models.UniqueConstraint(fields=["facility", "indent_number"], name="uniq_indent_number_per_facility"),
         ]
 
 

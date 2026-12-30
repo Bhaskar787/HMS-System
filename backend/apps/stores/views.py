@@ -40,6 +40,16 @@ def _facility(request):
     return facility
 
 
+def _message(exc) -> str:
+    if isinstance(exc, DjangoValidationError):
+        return " ".join(exc.messages)
+    if isinstance(exc, InventoryItem.DoesNotExist):
+        return "Choose an active item of this facility."
+    if isinstance(exc, PurchaseOrder.DoesNotExist):
+        return "Purchase order not found."
+    return "Some details are missing or not valid. Check the form and try again."
+
+
 def _enforce_method_access(request):
     perms = STORES_READ if request.method == "GET" else STORES_WRITE
     for perm in perms:
@@ -93,8 +103,8 @@ def store_locations(request):
     ser.is_valid(raise_exception=True)
     try:
         row = Store.objects.create(tenant=facility.tenant, facility=facility, **ser.validated_data)
-    except IntegrityError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    except IntegrityError:
+        return Response({"detail": "That code is already used at this facility."}, status=status.HTTP_400_BAD_REQUEST)
     return Response(StoreSerializer(row).data, status=status.HTTP_201_CREATED)
 
 
@@ -107,8 +117,8 @@ def store_vendors(request):
     ser.is_valid(raise_exception=True)
     try:
         row = Vendor.objects.create(tenant=facility.tenant, facility=facility, **ser.validated_data)
-    except IntegrityError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    except IntegrityError:
+        return Response({"detail": "That code is already used at this facility."}, status=status.HTTP_400_BAD_REQUEST)
     return Response(VendorSerializer(row).data, status=status.HTTP_201_CREATED)
 
 
@@ -121,8 +131,8 @@ def store_items(request):
     ser.is_valid(raise_exception=True)
     try:
         row = InventoryItem.objects.create(tenant=facility.tenant, facility=facility, **ser.validated_data)
-    except IntegrityError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    except IntegrityError:
+        return Response({"detail": "That code is already used at this facility."}, status=status.HTTP_400_BAD_REQUEST)
     return Response(InventoryItemSerializer(row).data, status=status.HTTP_201_CREATED)
 
 
@@ -216,8 +226,8 @@ def purchase_orders(request):
             actor=request.user,
             notes=request.data.get("notes") or "",
         )
-    except (DjangoValidationError, InventoryItem.DoesNotExist, KeyError, ValueError) as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    except (DjangoValidationError, InventoryItem.DoesNotExist, KeyError, TypeError, ValueError) as exc:
+        return Response({"detail": _message(exc)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(_serialize_po(po), status=status.HTTP_201_CREATED)
 
 
@@ -230,7 +240,7 @@ def purchase_order_approve(request, po_id):
     except PurchaseOrder.DoesNotExist:
         return Response({"detail": "Purchase order not found."}, status=status.HTTP_404_NOT_FOUND)
     except DjangoValidationError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": _message(exc)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(_serialize_po(po))
 
 
@@ -262,11 +272,11 @@ def grns(request):
             actor=request.user,
             purchase_order_id=request.data.get("purchase_order_id") or None,
             invoice_no=request.data.get("invoice_no") or "",
-            qc_passed=bool(request.data.get("qc_passed", True)),
+            qc_passed=serializers.BooleanField().run_validation(request.data.get("qc_passed", True)),
             request=request,
         )
-    except (DjangoValidationError, PurchaseOrder.DoesNotExist, InventoryItem.DoesNotExist, KeyError, ValueError) as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    except (DjangoValidationError, PurchaseOrder.DoesNotExist, InventoryItem.DoesNotExist, KeyError, TypeError, ValueError) as exc:
+        return Response({"detail": _message(exc)}, status=status.HTTP_400_BAD_REQUEST)
     return Response({"id": str(grn.id), "grn_number": grn.grn_number}, status=status.HTTP_201_CREATED)
 
 
@@ -310,8 +320,8 @@ def indents(request):
             to_store=to_store,
             lines=request.data.get("lines") or [],
         )
-    except (DjangoValidationError, InventoryItem.DoesNotExist, KeyError, ValueError) as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    except (DjangoValidationError, InventoryItem.DoesNotExist, KeyError, TypeError, ValueError) as exc:
+        return Response({"detail": _message(exc)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(_serialize_indent(row), status=status.HTTP_201_CREATED)
 
 
@@ -324,7 +334,7 @@ def indent_issue(request, indent_id):
     except StoreIndent.DoesNotExist:
         return Response({"detail": "Store indent not found."}, status=status.HTTP_404_NOT_FOUND)
     except DjangoValidationError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": _message(exc)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(_serialize_indent(row))
 
 
@@ -348,6 +358,6 @@ def stock_adjustment(request):
             actor=request.user,
             request=request,
         )
-    except (DjangoValidationError, ValueError) as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    except (DjangoValidationError, ValueError, ArithmeticError) as exc:
+        return Response({"detail": _message(exc)}, status=status.HTTP_400_BAD_REQUEST)
     return Response({"id": str(entry.id), "qty_delta": str(entry.qty_delta)}, status=status.HTTP_201_CREATED)
