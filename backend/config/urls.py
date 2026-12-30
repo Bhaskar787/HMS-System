@@ -106,6 +106,8 @@ urlpatterns = [
     path("api/v1/laboratory/", include("apps.laboratory.specimen_urls")),
     path("api/v1/laboratory/", include("apps.laboratory.result_urls")),
     path("api/v1/laboratory/", include("apps.laboratory.analyzer_urls")),
+    path("api/v1/microbiology/", include("apps.microbiology.urls")),
+    path("api/v1/call-centre/", include("apps.call_centre.urls")),
     path("api/v1/emr/", include("apps.emr.urls")),
     path("api/v1/emergency/", include("apps.emergency.urls")),
     path("api/v1/ipd/", include("apps.ipd.urls")),

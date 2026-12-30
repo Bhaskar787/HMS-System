@@ -30,7 +30,7 @@ def worklist(scope, filters):
         status_for_worklist=Case(When(invalidated_by__isnull=False, then=Value("invalidated")), default=F("state")),
     ).order_by("-number")
     rows = ready_items().filter(pk__in=bench_items(scope)).select_related(
-        "order", "test_version__category",
+        "order", "test_version__category", "test_version__test",
     ).annotate(
         result_status=Case(
             When(Exists(results), then=Subquery(results.values("status_for_worklist")[:1])),

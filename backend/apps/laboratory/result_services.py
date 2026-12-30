@@ -69,10 +69,11 @@ def assign_work(request, item_id, expected_revision, *, assignee_id=None):
     _accepted(item)
     if item.work_revision != expected_revision or (not assignment and item.assigned_to_id is not None):
         raise OrderConflict("The work assignment revision or claim is no longer current.")
-    if item.result_sets.filter(
-        invalidated_by__isnull=True,
-        state__in=[LabResultSet.State.SUBMITTED, LabResultSet.State.VERIFIED, LabResultSet.State.AUTHORIZED],
-    ).exists():
+    sealed = [LabResultSet.State.SUBMITTED, LabResultSet.State.VERIFIED]
+    if not item.test_version.test.specialty:
+        # A later culture result or an amendment may be entered by another technologist.
+        sealed.append(LabResultSet.State.AUTHORIZED)
+    if item.result_sets.filter(invalidated_by__isnull=True, state__in=sealed).exists():
         raise OrderConflict("Submitted work cannot be reassigned in this phase.")
     assignee = (_technologist(scope, order, assignee_id) if assignment else
                 PractitionerProfile.objects.get(staff__user=request.user))
@@ -94,19 +95,26 @@ def _owner(request, item):
 
 
 @transaction.atomic
-def create_result(request, item_id, expected_revision):
+def create_result(request, item_id, expected_revision, *, specialist=False):
     _, order, item = _item(request, item_id, RESULT_ENTER)
     _owner(request, item)
     if item.work_revision != expected_revision:
         raise OrderConflict("The assignment revision is no longer current.")
     accepted = _accepted(item)
     predecessor = item.result_sets.first()
-    if predecessor and not predecessor.invalidated_by_id and predecessor.state != LabResultSet.State.RETURNED:
+    follow_up = ""
+    if item.test_version.test.specialty and not specialist:
+        raise OrderConflict("Start this result on the microbiology and histopathology screen.")
+    if predecessor and item.test_version.test.specialty:
+        from apps.microbiology.services import follow_up_kind
+        follow_up = follow_up_kind(item)
+    if (predecessor and not predecessor.invalidated_by_id and predecessor.state != LabResultSet.State.RETURNED
+            and not (follow_up and predecessor.state == LabResultSet.State.AUTHORIZED)):
         raise OrderConflict("This item already has a current result revision.")
     number = predecessor.number + 1 if predecessor else 1
     result = LabResultSet.objects.create(
-        ordered_test=item, test_version=item.test_version, number=number, supersedes=predecessor, entered_by=request.user,
-        created_by=request.user, updated_by=request.user,
+        ordered_test=item, test_version=item.test_version, number=number, supersedes=predecessor, follow_up=follow_up,
+        entered_by=request.user, created_by=request.user, updated_by=request.user,
     )
     LabObservationSample.objects.bulk_create(
         LabObservationSample(result_set=result, assignment=assignment, created_by=request.user, updated_by=request.user)
@@ -129,7 +137,7 @@ def lock_result(request, result_id, permission, *, bench=True):
                             pk=result_id)
     order = _existing(scope, row.ordered_test.order_id, lock=True)
     item = get_object_or_404(bench_items(scope).select_for_update(of=("self",)), pk=row.ordered_test_id)
-    result = LabResultSet.objects.select_for_update(of=("self",)).select_related("test_version").get(pk=row.pk)
+    result = LabResultSet.objects.select_for_update(of=("self",)).select_related("test_version__test").get(pk=row.pk)
     return scope, order, item, result
 
 
@@ -253,6 +261,8 @@ def write_observation_generation(request, order, result, pinned, rows, *, retain
 @transaction.atomic
 def edit_result(request, result_id, expected_revision, rows):
     order, result, pinned = _working(request, result_id, expected_revision)
+    if result.test_version.test.specialty:
+        raise OrderConflict("Enter this result on the microbiology and histopathology screen.")
     imported = list(result.observations.filter(generation=result.revision, analyzer_candidate__isnull=False)
                     .prefetch_related("sample_links"))
     return write_observation_generation(request, order, result, pinned, rows, retain=imported)
@@ -266,6 +276,10 @@ def submit_result(request, result_id, expected_revision):
     required = set(result.test_version.parameters.filter(required=True).values_list("pk", flat=True))
     if not reported or not required <= reported:
         raise ValidationError("Record every required parameter or its approved unavailable reason before submission.")
+    if result.test_version.test.specialty:
+        from apps.microbiology.selectors import finding_for
+        if finding_for(result) is None:
+            raise ValidationError("Save the culture or histopathology findings before submission.")
     result.state = LabResultSet.State.SUBMITTED
     result.submitted_by = request.user
     result.submitted_at = timezone.now()

@@ -42,12 +42,14 @@ INSTALLED_APPS = [
     "apps.portal",
     "apps.queue",
     "apps.laboratory",
+    "apps.microbiology",
     "apps.emr",
     "apps.emergency",
     "apps.ipd",
     "apps.stores",
     "apps.charges",
     "apps.pharmacy",
+    "apps.call_centre",
 ]
 
 MIDDLEWARE = [

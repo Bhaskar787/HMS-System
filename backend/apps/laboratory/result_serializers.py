@@ -65,6 +65,7 @@ class BenchItemData(serializers.Serializer):
     test_id = serializers.UUIDField(source="test_version.test_id")
     test_version_id = serializers.UUIDField()
     test_code = serializers.CharField(source="test_version.test.code")
+    specialty = serializers.CharField(source="test_version.test.specialty")
     category_id = serializers.UUIDField(source="test_version.category_id")
     priority = serializers.ChoiceField(source="order.priority", choices=LabOrder.Priority.choices)
     requested_at = serializers.DateTimeField(source="order.requested_at")

@@ -167,6 +167,8 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
             "Front office": "write",
             "Hospital administrator": "read",
         },
+        # Taking calls and booking are the desk's daily work, so "write" covers both.
+        # Booking also needs appointments.write.
     ),
     ModuleRBACManifest(
         module="feedback",
@@ -308,6 +310,17 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
             "Doctor": "read",
             "Lab technologist": "write",
             "Pathologist": "approve",
+        },
+        extra_actions=("configure", "antibiogram"),
+        extra_grants={
+            "Doctor": ("antibiogram",),
+            "Lab technologist": ("antibiogram",),
+            "Pathologist": ("configure", "antibiogram"),
+            "Hospital administrator": ("configure", "antibiogram"),
+        },
+        permission_names={
+            "microbiology.configure": "Maintain the hospital's organism and antibiotic lists",
+            "microbiology.antibiogram": "Read antibiogram counts",
         },
     ),
     ModuleRBACManifest(
