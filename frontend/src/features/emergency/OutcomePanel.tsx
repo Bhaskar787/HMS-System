@@ -51,7 +51,7 @@ export default function OutcomePanel({ visit, canWrite, onClosed }: { visit: Vis
         <div><dt>{SUMMARY[row.kind]}</dt><dd>{row.summary}</dd></div>
         {row.follow_up && <div><dt>Follow-up</dt><dd>{row.follow_up}</dd></div>}
         {row.referred_to && <div><dt>Referred to</dt><dd>{row.referred_to}</dd></div>}
-        {visit.admission_request && <div><dt>Admission request</dt><dd>{visit.admission_request.department_name}, {visit.admission_request.status === "pending" ? "waiting" : `cancelled: ${visit.admission_request.cancel_reason}`}</dd></div>}
+        {visit.admission_request && <div><dt>Admission request</dt><dd>{visit.admission_request.department_name}, {visit.admission_request.status === "pending" ? "waiting" : visit.admission_request.status === "accepted" ? `admitted as ${visit.admission_request.admission_number}` : `cancelled: ${visit.admission_request.cancel_reason}`}</dd></div>}
         {row.kind === "lama" && <div><dt>Risks explained, signed by</dt><dd>{row.signed_by_name} ({row.signed_by_relation})</dd></div>}
         {row.died_at && <div><dt>Time of death</dt><dd>{formatHospitalDateTime(row.died_at)}{row.brought_dead ? " (brought dead)" : ""}</dd></div>}
         <div><dt>Recorded</dt><dd>{row.recorded_by_name}, {formatHospitalDateTime(row.decided_at)}</dd></div>

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { useAuth } from "../auth/AuthProvider";
 import { hasPermission } from "../auth/access";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
@@ -7,6 +8,7 @@ import { Button, Card, SelectInput, TextInput } from "../../shared/components/ui
 import { errorText } from "../emr/api";
 import { searchPatients, type PatientSearchResult } from "../patients/api";
 import { patientDate, patientSexLabel } from "../patients/patientFormatting";
+import CancelVisit from "./CancelVisit";
 import { registerVisit, type ArrivalMode, type Registered, type Registration, type Sex } from "./api";
 import { ARRIVAL_MODES, estimatedBirthDate } from "./presentation";
 
@@ -68,6 +70,7 @@ export default function RegisterPanel() {
     <h2>Register an arrival</h2>
     {done && <FeedbackMessage kind="notice">{done.patient_name} is registered as {done.number} (UHID {done.patient_uhid}).{" "}
       {hasPermission(user, "emergency.read") && <Link to={`/emergency/visits/${done.id}`}>Open the visit to triage</Link>}</FeedbackMessage>}
+    {done && <CancelVisit key={done.id} visitId={done.id} onCancelled={() => { setDone(null); toast.success(`Visit ${done.number} is cancelled.`); }} />}
     <div className="er-choices" role="group" aria-label="Who has arrived">
       {modes.map(([key, label]) => <Button key={key} type="button" variant={mode === key ? "primary" : "secondary"}
         aria-pressed={mode === key} onClick={() => choose(key)}>{label}</Button>)}

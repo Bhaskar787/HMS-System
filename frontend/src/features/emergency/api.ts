@@ -13,7 +13,7 @@ export type ArrivalMode = "walk_in" | "ambulance" | "police" | "referred" | "oth
 export type Outcome = "discharge" | "admit" | "refer" | "lama" | "death";
 
 export type VisitRow = {
-  id: string; encounter_id: number; number: string; status: "open" | "closed";
+  id: string; encounter_id: number; number: string; status: "open" | "closed" | "cancelled";
   patient: { id: string; uhid: string; name: string; sex: Sex; dob: string | null; dob_is_estimated: boolean; status: string };
   is_unknown: boolean; complaint: string; arrival_mode: ArrivalMode;
   arrived_at: string; seen_at: string | null; closed_at: string | null;
@@ -26,11 +26,12 @@ export type Board = {
 };
 export type AdmissionRequest = {
   id: string; visit_id: string; visit_number: string; patient_name: string; patient_uhid: string; department_name: string;
-  reason: string; status: "pending" | "cancelled"; requested_by_name: string; requested_at: string;
+  reason: string; status: "pending" | "accepted" | "cancelled"; requested_by_name: string; requested_at: string;
+  accepted_at: string | null; admission_number: string;
   cancelled_at: string | null; cancel_reason: string;
 };
 export type VisitDetail = VisitRow & {
-  brought_by: string; identifying_marks: string; is_my_patient: boolean;
+  brought_by: string; identifying_marks: string; is_my_patient: boolean; cancel_reason: string;
   triage_history: { id: string; level: number; note: string; assessed_at: string; recorded_by_name: string }[];
   doctor_history: { id: string; doctor_name: string; reason: string; assigned_at: string }[];
   disposition: {
@@ -90,6 +91,8 @@ export const assignBed = (id: string, bedId: string) => send<VisitDetail>(`visit
 export const releaseBed = (id: string) => send<VisitDetail>(`visits/${id}/bed/`, "DELETE");
 export const closeVisit = (id: string, body: Record<string, unknown>) =>
   send<VisitDetail>(`visits/${id}/disposition/`, "POST", body);
+/** Undo a visit registered by mistake; refused once any care is recorded. */
+export const cancelVisit = (id: string, reason: string) => send<{ number: string }>(`visits/${id}/cancel/`, "POST", { reason });
 
 export const fetchAdmissionRequests = () => send<AdmissionRequest[]>("admission-requests/", "GET");
 export const cancelAdmissionRequest = (id: string, reason: string) =>

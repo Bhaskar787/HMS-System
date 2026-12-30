@@ -2,7 +2,7 @@
 import { createBrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense, useState } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
-import { AdminFeatureAccessRoute, AuthenticatedRoute, EmergencyRoute, FacilityAuditRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
+import { AdminFeatureAccessRoute, AuthenticatedRoute, EmergencyRoute, FacilityAuditRoute, InpatientsRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
 import { routes } from "./routePaths";
 
@@ -26,6 +26,9 @@ const PublicBoardPage = lazy(() => import("../features/queue/PublicBoardPage"));
 const VisitPage = lazy(() => import("../features/emr/VisitPage"));
 const EmergencyPage = lazy(() => import("../features/emergency/EmergencyPage"));
 const EmergencyVisitPage = lazy(() => import("../features/emergency/EmergencyVisitPage"));
+const InpatientsPage = lazy(() => import("../features/ipd/InpatientsPage"));
+const AdmissionPage = lazy(() => import("../features/ipd/AdmissionPage"));
+const NursingPage = lazy(() => import("../features/nursing/NursingPage"));
 const PublicTicketPage = lazy(() => import("../features/queue/PublicTicketPage"));
 const BoardsAdminPage = lazy(() => import("../features/queue/BoardsAdminPage"));
 const FacilityManagementPage = lazy(() => import("../features/administration/pages/FacilityManagementPage"));
@@ -135,6 +138,11 @@ export const router = createBrowserRouter([
       { path: routes.emergency, element: <EmergencyPage /> },
       { element: <PermissionRoute permission="emergency.read" />, children: [{ path: routes.emergencyVisit, element: <EmergencyVisitPage /> }] },
     ] },
+    { element: <InpatientsRoute />, children: [
+      { path: routes.inpatients, element: <InpatientsPage /> },
+      { element: <PermissionRoute permission="ipd.read" />, children: [{ path: routes.admission, element: <AdmissionPage /> }] },
+    ] },
+    { element: <NursingRoute />, children: [{ path: routes.nursing, element: <NursingPage /> }] },
     { element: <ModuleRoute module="stores" />, children: [
       { element: <PermissionRoute permission="stores.read" />, children: [{ path: routes.stores, element: <StoresWorkspacePage /> }] },
     ] },

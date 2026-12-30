@@ -27,7 +27,7 @@ class EmergencyRecord(TenantOwnedMixin, AuditedModel):
 
 class AppendOnlyQuerySet(models.QuerySet):
     def _refuse(self, *args, **kwargs):
-        raise AppendOnlyError("Emergency history is append-only.")
+        raise AppendOnlyError("This history is append-only.")
 
     update = delete = bulk_create = bulk_update = _refuse
 
@@ -45,11 +45,11 @@ class AppendOnlyRecord(EmergencyRecord):
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
-            raise AppendOnlyError("Emergency history is append-only.")
+            raise AppendOnlyError("This history is append-only.")
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
-        raise AppendOnlyError("Emergency history is append-only.")
+        raise AppendOnlyError("This history is append-only.")
 
 
 class EmergencySettings(EmergencyRecord):
@@ -89,6 +89,7 @@ class EmergencyVisit(EmergencyRecord):
     class Status(models.TextChoices):
         OPEN = "open", "In the emergency department"
         CLOSED = "closed", "Closed"
+        CANCELLED = "cancelled", "Registered by mistake"
 
     class ArrivalMode(models.TextChoices):
         WALK_IN = "walk_in", "Walked in"
@@ -107,6 +108,7 @@ class EmergencyVisit(EmergencyRecord):
         max_length=500, blank=True, help_text="Clothing, marks or belongings that may identify an unknown patient.")
     arrived_at = models.DateTimeField()
     closed_at = models.DateTimeField(null=True, blank=True)
+    cancel_reason = models.CharField(max_length=200, blank=True)
     # The newest TriageAssessment's level, kept here so the board can sort by it.
     current_level = models.PositiveSmallIntegerField(null=True, blank=True)
 
@@ -116,8 +118,11 @@ class EmergencyVisit(EmergencyRecord):
             models.UniqueConstraint(
                 fields=["patient"], condition=Q(status="open"), name="emergency_one_open_visit_per_patient"),
             models.CheckConstraint(
-                condition=Q(status="open", closed_at__isnull=True) | Q(status="closed", closed_at__isnull=False),
+                condition=Q(status="open", closed_at__isnull=True) | (~Q(status="open") & Q(closed_at__isnull=False)),
                 name="emergency_visit_closed_has_time"),
+            models.CheckConstraint(
+                condition=(Q(status="cancelled") & ~Q(cancel_reason="")) | (~Q(status="cancelled") & Q(cancel_reason="")),
+                name="emergency_visit_cancel_has_reason"),
             models.CheckConstraint(
                 condition=Q(current_level__isnull=True) | Q(current_level__in=LEVELS), name="emergency_visit_level_range"),
         ]
@@ -203,10 +208,12 @@ class Disposition(AppendOnlyRecord):
 
 
 class AdmissionRequest(EmergencyRecord):
-    """A request for a bed on a ward. IPD will accept it; until then it can only be cancelled."""
+    """A request for a bed on a ward. IPD accepts it by admitting the patient (ipd.Admission
+    points here); until then the doctor can cancel it."""
 
     class Status(models.TextChoices):
         PENDING = "pending", "Waiting for admission"
+        ACCEPTED = "accepted", "Admitted"
         CANCELLED = "cancelled", "Cancelled"
 
     visit = models.OneToOneField(EmergencyVisit, on_delete=models.PROTECT, related_name="admission_request")
@@ -215,6 +222,7 @@ class AdmissionRequest(EmergencyRecord):
     reason = models.TextField()
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     requested_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.CharField(max_length=300, blank=True)
 
@@ -225,6 +233,9 @@ class AdmissionRequest(EmergencyRecord):
                 condition=(Q(status="cancelled", cancelled_at__isnull=False) & ~Q(cancel_reason=""))
                 | (~Q(status="cancelled") & Q(cancelled_at__isnull=True)),
                 name="emergency_admission_cancel_has_reason"),
+            models.CheckConstraint(
+                condition=Q(status="accepted", accepted_at__isnull=False)
+                | (~Q(status="accepted") & Q(accepted_at__isnull=True)), name="emergency_admission_accepted_has_time"),
         ]
 
 

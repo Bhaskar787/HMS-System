@@ -23,7 +23,7 @@ from apps.patients.selectors import authorized_patients
 from apps.patients.services import DuplicatePatientError
 
 from . import selectors, serializers as s, services
-from .models import AdmissionRequest, EmergencyBed
+from .models import AdmissionRequest, EmergencyBed, EmergencyVisit
 
 BOARD_AUDIT_INTERVAL = timedelta(minutes=15)
 
@@ -98,6 +98,7 @@ class EmergencyView(APIView):
         return Response(s.VisitDetailSerializer({
             **row, "brought_by": visit.brought_by, "identifying_marks": visit.identifying_marks,
             "is_my_patient": practitioner is not None and practitioner.pk == visit.encounter.practitioner_id,
+            "cancel_reason": visit.cancel_reason,
             "triage_history": visit.triage_history.select_related("created_by__staff_profile"),
             "doctor_history": visit.doctor_history.select_related("practitioner__staff"),
             "disposition": getattr(visit, "disposition", None),
@@ -219,6 +220,20 @@ class VisitView(EmergencyView):
         return response
 
 
+class VisitCancelView(EmergencyView):
+    """For whoever may register arrivals, including the front desk, which cannot open visits."""
+
+    access = {"POST": ("emergency.register",)}
+
+    @extend_schema(request=s.ReasonSerializer, responses=s.CancelledVisitSerializer)
+    def post(self, request, visit_id):
+        if not EmergencyVisit.objects.filter(
+                pk=visit_id, facility=self.facility, patient__in=authorized_patients(request, self.facility)).exists():
+            raise NotFound("Emergency visit not found.")
+        visit = services.cancel_visit(visit_id=visit_id, **self.valid(s.ReasonSerializer), **self.scope())
+        return Response(s.CancelledVisitSerializer(visit).data)
+
+
 class VisitActionView(EmergencyView):
     access = {method: ("emergency.write",) for method in ("POST", "DELETE")}
 
@@ -279,7 +294,7 @@ class DispositionView(VisitActionView):
 class AdmissionRequestListView(EmergencyView):
     @extend_schema(responses=s.AdmissionRequestSerializer(many=True))
     def get(self, request):
-        """Admission requests still waiting (IPD will accept them)."""
+        """Admission requests still waiting for IPD to admit the patient."""
         rows = AdmissionRequest.objects.filter(
             status=AdmissionRequest.Status.PENDING, visit__in=selectors.visible_visits(request, self.facility),
         ).select_related("visit__encounter", "visit__patient", "department", "requested_by__staff")

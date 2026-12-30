@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Badge, Button, TextInput } from "../../shared/components/ui";
-import { formatHospitalTime } from "../../shared/formatting";
+import { formatHospitalDateTime, formatHospitalTime } from "../../shared/formatting";
 import { errorText, fetchVitals, recordVitals, type Vitals, type VitalsInput } from "./api";
 
 type Field = keyof Omit<VitalsInput, "note" | "corrects">;
@@ -36,6 +36,7 @@ function summary(v: Vitals): string {
  * that replaces the wrong one, and the wrong one stays in the list, struck through.
  */
 export default function VitalsPanel({ encounterId, canRecord, path }: { encounterId: number; canRecord: boolean; path?: string }) {
+  const when = path ? formatHospitalDateTime : formatHospitalTime; // those stays can last past midnight
   const [rows, setRows] = useState<Vitals[]>([]);
   const [form, setForm] = useState<VitalsInput>({});
   const [correcting, setCorrecting] = useState<Vitals | null>(null);
@@ -83,7 +84,7 @@ export default function VitalsPanel({ encounterId, canRecord, path }: { encounte
 
     {rows.length === 0 ? <p className="field-help">No vitals recorded for this visit yet.</p>
       : <ul className="emr-vitals-list">{rows.map((row) => <li key={row.id} className={row.corrected ? "emr-corrected" : ""}>
-        <span className="emr-time">{formatHospitalTime(row.taken_at)}</span>
+        <span className="emr-time">{when(row.taken_at)}</span>
         <span>{summary(row)}{row.note ? ` · ${row.note}` : ""}</span>
         <span className="field-help">{row.recorded_by_name}</span>
         {row.corrected && <Badge tone="warning">Corrected</Badge>}
@@ -93,7 +94,7 @@ export default function VitalsPanel({ encounterId, canRecord, path }: { encounte
       </li>)}</ul>}
 
     {canRecord && <form className="emr-vitals-form" onSubmit={(event) => void submit(event)}>
-      {correcting && <p className="field-help emr-correcting">Correcting the set taken at {formatHospitalTime(correcting.taken_at)}.
+      {correcting && <p className="field-help emr-correcting">Correcting the set taken at {when(correcting.taken_at)}.
         {" "}<Button type="button" variant="quiet" className="button-sm" onClick={() => { setCorrecting(null); setForm({}); }}>Cancel</Button></p>}
       <div className="emr-vitals-grid">{FIELDS.map((field) => <label key={field.key}>
         <span>{field.label} <small>{field.unit}</small></span>

@@ -153,6 +153,13 @@ def register_unknown_patient(*, facility, sex, estimated_age=None):
     return patient
 
 
+def is_deceased(patient: Patient) -> bool:
+    """Includes an unknown patient who died: they keep the status "unknown" until identified."""
+    from apps.emergency.selectors import died_in_emergency
+    from apps.ipd.selectors import died_on_a_ward
+    return patient.status == Patient.Status.DECEASED or died_in_emergency(patient) or died_on_a_ward(patient)
+
+
 def is_identified(patient: Patient) -> bool:
     """An unknown patient counts as identified once they have a real name and a date of birth."""
     return patient.dob is not None and not normalize_name(patient.name).startswith("unknown")

@@ -7,7 +7,7 @@ from apps.identity.access import department_for_request, user_has_permission
 from apps.patients.models import Patient
 from apps.patients.selectors import authorized_patients
 
-from .models import LEVELS, BedStay, Disposition, EmergencySettings, EmergencyVisit
+from .models import LEVELS, AdmissionRequest, BedStay, Disposition, EmergencySettings, EmergencyVisit
 
 
 def settings_for(facility):
@@ -20,6 +20,17 @@ def open_visit_count(facility) -> int:
 
 def died_in_emergency(patient) -> bool:
     return Disposition.objects.filter(visit__patient=patient, kind=Disposition.Kind.DEATH).exists()
+
+
+def has_open_visit(patient) -> bool:
+    return EmergencyVisit.objects.filter(patient=patient, status=EmergencyVisit.Status.OPEN).exists()
+
+
+def pending_admission_requests(facility, patients):
+    """For IPD: requests waiting for a bed, limited to the patients the caller may see."""
+    return AdmissionRequest.objects.filter(
+        facility=facility, status=AdmissionRequest.Status.PENDING, visit__patient__in=patients,
+    ).select_related("visit__encounter", "visit__patient", "department", "requested_by__staff")
 
 
 def visible_visits(request, facility):

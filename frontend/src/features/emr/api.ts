@@ -39,7 +39,7 @@ export type Encounter = {
   department_code: string;
   appointment_id: number | null;
   walk_in_ticket_id: number | null;
-  source: "appointment" | "walk_in" | "emergency" | "";
+  source: "appointment" | "walk_in" | "emergency" | "inpatient" | "";
   is_my_visit: boolean;
   opened_at: string;
   consultation_started_at: string | null;

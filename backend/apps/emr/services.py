@@ -30,8 +30,15 @@ from .models import (
 )
 
 MODULE = "emr"
+RECORDED = "Care is already recorded for this visit, so it cannot be cancelled. Close it with an outcome instead."
+
+
 class EncounterError(Exception):
     """An encounter rule said no."""
+
+
+class CareRecorded(EncounterError):
+    """The visit already holds clinical records, so it cannot be cancelled."""
 
 
 @dataclass(frozen=True)
@@ -182,7 +189,7 @@ def cancel_open_for_walk_in_tickets(ticket_ids, reason, now=None) -> int:
              updated_at=timezone.now())
 
 
-# ---------------------------------------------------------------- visits without a booking (ER, later IPD)
+# ---------------------------------------------------------------- visits without a booking (ER, IPD)
 
 @transaction.atomic
 def open_direct_encounter(*, facility, department, patient, encounter_type, practitioner=None, now=None):
@@ -229,6 +236,22 @@ def close_direct_encounter(encounter_id, now=None):
     encounter.status = Encounter.Status.COMPLETED
     encounter.closed_at = now or timezone.now()
     encounter.save(update_fields=["status", "closed_at"])
+    return encounter
+
+
+@transaction.atomic
+def cancel_direct_encounter(encounter_id, *, reason, now=None):
+    """The visit was registered by mistake. Refused once anything clinical is recorded; the
+    calling module checks its own records and who may do this."""
+    encounter = _active_direct(encounter_id)
+    if (encounter.vitals.exists() or encounter.diagnoses.exists() or encounter.prescriptions.exists()
+            or encounter.laboratory_orders.exists()
+            or ClinicalNote.objects.filter(encounter=encounter).exists()):
+        raise CareRecorded(RECORDED)
+    encounter.status = Encounter.Status.CANCELLED
+    encounter.cancelled_at = now or timezone.now()
+    encounter.cancel_reason = reason[:200]
+    encounter.save(update_fields=["status", "cancelled_at", "cancel_reason"])
     return encounter
 
 
@@ -385,6 +408,13 @@ ITEM_FIELDS = ("drug_name", "strength", "form", "dose", "route", "frequency", "d
                "instructions", "controlled")
 
 
+def check_controlled_prescriber(doctor, now):
+    if not doctor.registration_no.strip():
+        raise EncounterError("A controlled drug needs the doctor's council registration number on file.")
+    if doctor.valid_until and doctor.valid_until < timezone.localtime(now).date():
+        raise EncounterError("The doctor's council registration has expired; controlled drugs cannot be prescribed.")
+
+
 @transaction.atomic
 def issue_prescription(encounter_id, *, practitioner_id, items, advice="", user=None, now=None):
     """Issue a prescription with all its lines in one step. It is never edited afterwards."""
@@ -406,10 +436,7 @@ def issue_prescription(encounter_id, *, practitioner_id, items, advice="", user=
     now = now or timezone.now()
     doctor = PractitionerProfile.objects.get(pk=practitioner_id)
     if any(item.get("controlled") for item in items):
-        if not doctor.registration_no.strip():
-            raise EncounterError("A controlled drug needs the doctor's council registration number on file.")
-        if doctor.valid_until and doctor.valid_until < timezone.localtime(now).date():
-            raise EncounterError("The doctor's council registration has expired; controlled drugs cannot be prescribed.")
+        check_controlled_prescriber(doctor, now)
 
     prescription = Prescription.objects.create(
         encounter=encounter, prescriber=doctor, prescriber_council=doctor.council,

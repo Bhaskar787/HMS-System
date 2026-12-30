@@ -8,7 +8,8 @@ a walk-in ticket when the patient arrives. The source modules call apps.emr.serv
 this module never reads their tables (ADR-001).
 
 An emergency encounter has no booking behind it: apps.emergency opens it when the
-patient is registered, before any doctor is assigned.
+patient is registered, before any doctor is assigned. An inpatient encounter is opened by
+apps.ipd at admission.
 """
 
 from django.conf import settings
@@ -23,7 +24,7 @@ class Encounter(AuditedModel):
     class Type(models.TextChoices):
         OPD = "OP", "Outpatient (OPD)"
         ER = "ER", "Emergency"
-        # Inpatient ("IP") comes with the IPD module; the constraints below already fit it.
+        IPD = "IP", "Inpatient"
 
     class Status(models.TextChoices):
         OPEN = "open", "Open (patient arrived)"

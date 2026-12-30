@@ -25,7 +25,7 @@ async function loadWorkspaceAccess() {
   const access = await loadAccess();
   globalThis.__phase3eAccess = access;
   return compile(workspaceUrl, [
-    ['import { canOpenEmergency, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";', "const { canOpenEmergency, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } = globalThis.__phase3eAccess;"],
+    ['import { canOpenEmergency, canOpenInpatients, canOpenNursing, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";', "const { canOpenEmergency, canOpenInpatients, canOpenNursing, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } = globalThis.__phase3eAccess;"],
     ['import { routes } from "./routePaths";', `const routes = ${JSON.stringify({
       home: "/", patientAccess: "/patients/department-access", patientRegister: "/patients/register", patientDirectory: "/patients", patientSearch: "/patients/search", appointments: "/appointments",
       staff: "/administration/assignments", doctors: "/administration/doctors", myClinicalSetup: "/my-clinical-setup", myClinicSessions: "/my-clinic-sessions",

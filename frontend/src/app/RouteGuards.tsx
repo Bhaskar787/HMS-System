@@ -2,7 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../features/auth/AuthProvider";
-import { canAccessOwnPractitionerSetup, canUseQueue, canManagePatientAccess, canViewOwnClinicSessions, canOpenEmergency, hasPermission, isModuleEnabled } from "../features/auth/access";
+import { canAccessOwnPractitionerSetup, canUseQueue, canManagePatientAccess, canViewOwnClinicSessions, canOpenEmergency, canOpenInpatients, canOpenNursing, hasPermission, isModuleEnabled } from "../features/auth/access";
 import { routes } from "./routePaths";
 import { canAccessAdminFeatures } from "./workspaceAccess";
 
@@ -49,6 +49,16 @@ export function ModuleRoute({ module }: { module: string }) {
 export function EmergencyRoute() {
   const { user } = useAuth();
   return canOpenEmergency(user) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
+}
+
+export function InpatientsRoute() {
+  const { user } = useAuth();
+  return canOpenInpatients(user) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
+}
+
+export function NursingRoute() {
+  const { user } = useAuth();
+  return canOpenNursing(user) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
 }
 
 export function AdminFeatureAccessRoute() {

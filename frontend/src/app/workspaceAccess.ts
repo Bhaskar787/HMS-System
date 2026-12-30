@@ -1,4 +1,4 @@
-import { canOpenEmergency, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
+import { canOpenEmergency, canOpenInpatients, canOpenNursing, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -44,6 +44,8 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (canUseQueue(user, "queue.read")) shortcuts.push({ title: "Walk-in tickets", description: "Issue walk-in tokens, check patients in and reprint tickets.", to: routes.walkIn, icon: "calendar", label: "Queue" });
   if (canUseQueue(user, "admin.write")) shortcuts.push({ title: "Waiting-hall boards", description: "Manage authorized department display boards.", to: routes.boards, icon: "settings", label: "Queue" });
   if (canOpenEmergency(user)) shortcuts.push({ title: "Emergency", description: "Register arrivals, triage and follow patients in the ER.", to: routes.emergency, icon: "patients", label: "Patient care" });
+  if (canOpenInpatients(user)) shortcuts.push({ title: "Inpatients", description: "See the bed board, admit patients and follow them to discharge.", to: routes.inpatients, icon: "patients", label: "Patient care" });
+  if (canOpenNursing(user)) shortcuts.push({ title: "Nursing", description: "Doses waiting, charts and shift handover for each ward.", to: routes.nursing, icon: "patients", label: "Patient care" });
   if (hasOwnWalkInQueue(user)) shortcuts.push({ title: "My walk-in queue", description: "Call your next walk-in patient, start and complete visits.", to: routes.myQueue, icon: "patients", label: "Queue" });
 
   if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.write")) {
@@ -79,6 +81,8 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   if (canViewOwnClinicSessions(user)) care.push({ label: "My clinic sessions", to: routes.myClinicSessions, icon: "calendar" });
   if (canUseQueue(user, "queue.read")) care.push({ label: "Walk-in tickets", to: routes.walkIn, icon: "calendar" });
   if (canOpenEmergency(user)) care.push({ label: "Emergency", to: routes.emergency, icon: "patients" });
+  if (canOpenInpatients(user)) care.push({ label: "Inpatients", to: routes.inpatients, icon: "patients" });
+  if (canOpenNursing(user)) care.push({ label: "Nursing", to: routes.nursing, icon: "patients" });
   if (hasOwnWalkInQueue(user)) care.push({ label: "My walk-in queue", to: routes.myQueue, icon: "patients" });
   if (canAccessOwnPractitionerSetup(user)) care.push({ label: "My practitioner setup", to: routes.myClinicalSetup, icon: "calendar" });
   

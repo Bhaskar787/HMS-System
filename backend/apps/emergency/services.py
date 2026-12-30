@@ -7,7 +7,8 @@ import math
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from apps.charges.services import capture_charge
+from apps.charges.models import PendingCharge
+from apps.charges.services import cancel_charge, capture_charge
 from apps.core.audit import record_security_event
 from apps.core.models import Facility, FacilityModule
 from apps.core.modules import is_module_enabled
@@ -17,13 +18,13 @@ from apps.emr.bsdate import bs_year
 from apps.emr.models import Encounter
 from apps.identity.selectors import practitioner_for_user
 from apps.patients.models import Patient
-from apps.patients.services import register_patient, register_unknown_patient
+from apps.patients.services import is_deceased, register_patient, register_unknown_patient
 
 from .models import (
     LEVELS, AdmissionRequest, BedStay, Disposition, DoctorAssignment, EmergencyBed, EmergencySettings,
     EmergencyVisit, MedicoLegalAddendum, MedicoLegalCase, MedicoLegalVersion, TriageAssessment,
 )
-from .selectors import died_in_emergency, settings_for
+from .selectors import settings_for
 
 MODULE = "emergency"
 
@@ -50,7 +51,7 @@ def _lock_visit(facility, visit_id, *, must_be_open=True):
     visit = EmergencyVisit.objects.select_for_update(of=("self",)).select_related("encounter").get(pk=visit_id)
     visit.patient = patient
     if must_be_open and visit.status != EmergencyVisit.Status.OPEN:
-        raise EmergencyConflict(f"Visit {visit.encounter.number} is already closed.")
+        raise EmergencyConflict(f"Visit {visit.encounter.number} is already {visit.status}.")
     return visit
 
 
@@ -119,7 +120,7 @@ def register_visit(*, facility, patient, complaint, user, arrival_mode=Emergency
     patient = Patient.objects.select_for_update().get(pk=patient.pk)
     if patient.registered_facility_id != facility.pk or patient.status == Patient.Status.MERGED:
         raise EmergencyError("Patient not found at this facility.")
-    if patient.status == Patient.Status.DECEASED or died_in_emergency(patient):
+    if is_deceased(patient):
         raise EmergencyError(
             "This patient is recorded as deceased. If this is a different person, register them as unknown.")
     if EmergencyVisit.objects.filter(patient=patient, status=EmergencyVisit.Status.OPEN).exists():
@@ -151,6 +152,32 @@ def register_arrival(*, facility, user, patient=None, new_patient=None, unknown=
             request=request, actor=user, facility=facility, action="patient.registered", result="success",
             resource_type="patient", resource_id=patient.pk, metadata={"source": MODULE, "unknown": unknown is not None})
     return register_visit(facility=facility, patient=patient, user=user, request=request, now=now, **visit)
+
+
+@transaction.atomic
+def cancel_visit(*, facility, visit_id, reason, user, request=None, now=None):
+    """Undo a visit registered by mistake, before any care is recorded. The number stays used
+    and the patient record stays; only the visit and its registration charge are cancelled."""
+    visit = _lock_visit(facility, visit_id)
+    reason = reason.strip()
+    if not reason:
+        raise EmergencyError("Give a reason for cancelling.")
+    # One message for every kind of record, so it never reveals a medico-legal case.
+    if (visit.encounter.practitioner_id or visit.triage_history.exists() or visit.bed_stays.exists()
+            or visit.doctor_history.exists() or _case(visit) is not None):
+        raise EmergencyConflict(emr.RECORDED)
+    now = now or timezone.now()
+    try:
+        visit.encounter = emr.cancel_direct_encounter(visit.encounter_id, reason=reason, now=now)
+    except emr.CareRecorded as problem:
+        raise EmergencyConflict(str(problem)) from problem
+    visit.status, visit.closed_at, visit.cancel_reason = EmergencyVisit.Status.CANCELLED, now, reason[:200]
+    visit.save(update_fields=["status", "closed_at", "cancel_reason"])
+    for charge in PendingCharge.objects.filter(
+            facility=facility, source_module=MODULE, source_type="er_visit", source_id=str(visit.pk)).exclude(status="cancelled"):
+        cancel_charge(facility=facility, charge_id=charge.pk, reason=f"Visit cancelled: {reason}"[:250], actor=user, request=request)
+    _audit(request, user, facility, "visit.cancelled", "emergency_visit", visit.pk)
+    return visit
 
 
 # ---------------------------------------------------------------- care
@@ -333,6 +360,31 @@ def close_visit(*, facility, visit_id, kind, data, user, request=None, now=None)
     _capture_observation(facility, visit, now)
     _audit(request, user, facility, "visit.closed", "emergency_visit", visit.pk, outcome=kind)
     return disposition
+
+
+@transaction.atomic
+def accept_admission_request(*, facility, request_id, patient, user, request=None, now=None):
+    """IPD calls this in the transaction that admits the patient, whose row it already locks."""
+    row = AdmissionRequest.objects.select_for_update().filter(
+        pk=request_id, facility=facility, visit__patient=patient).first()
+    if row is None:
+        raise EmergencyError("Admission request not found.")
+    if row.status != AdmissionRequest.Status.PENDING:
+        raise EmergencyConflict("This admission request is no longer pending.")
+    row.status, row.accepted_at = AdmissionRequest.Status.ACCEPTED, now or timezone.now()
+    row.save(update_fields=["status", "accepted_at"])
+    _audit(request, user, facility, "admission_request.accepted", "admission_request", row.pk)
+    return row
+
+
+@transaction.atomic
+def reopen_admission_request(*, facility, request_id, user, request=None):
+    """The admission made from this request was a mistake: the patient is waiting again."""
+    row = AdmissionRequest.objects.select_for_update().get(pk=request_id, facility=facility)
+    row.status, row.accepted_at = AdmissionRequest.Status.PENDING, None
+    row.save(update_fields=["status", "accepted_at"])
+    _audit(request, user, facility, "admission_request.reopened", "admission_request", row.pk)
+    return row
 
 
 @transaction.atomic
