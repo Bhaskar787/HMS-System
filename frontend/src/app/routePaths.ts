@@ -31,6 +31,8 @@ export const routes = {
   appointments: "/appointments",
   appointmentBook: "/appointments/book",
   stores: "/stores",
+  pharmacy: "/pharmacy",
+  narcotics: "/narcotics",
   changePassword: "/change-password",
   setupPassword: "/login/setup-password",
   legacySetupPassword: "/setup-password",
