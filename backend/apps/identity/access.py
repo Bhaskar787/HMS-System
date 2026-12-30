@@ -2,8 +2,14 @@ from django.db.models import Q
 
 from apps.core.models import Department, Facility
 from apps.core.modules import is_module_enabled
+from apps.core.tenants import active_tenant_from_context
 
-from .models import RolePermission, StaffProfile
+from .models import (
+    RolePermission,
+    StaffProfile,
+    TenantRolePermission,
+    TenantRolePermissionCustomization,
+)
 from .selectors import active_role_assignments, staff_profile_for
 
 
@@ -13,6 +19,9 @@ def facility_for_request(request) -> Facility | None:
         return None
     code = request.headers.get("X-Facility-Code") or request.GET.get("facility")
     facilities = Facility.objects.filter(is_active=True)
+    tenant = getattr(request, "tenant", None) or active_tenant_from_context()
+    if tenant is not None:
+        facilities = facilities.filter(tenant=tenant)
     if getattr(request.user, "is_superuser", False):
         if code:
             return facilities.filter(code=code).first()
@@ -82,6 +91,37 @@ def _scoped_assignments(user, facility: Facility | None, department: Department 
     return qs
 
 
+def resolve_group_permission_codes(group_ids: list[int], tenant_id=None) -> set[str]:
+    """Return granted codes for groups, applying per-tenant overrides when customized."""
+    if not group_ids:
+        return set()
+    from .rbac_catalog import all_permission_codes, permission_code
+
+    catalog = {permission_code(module, action) for module, action in all_permission_codes()}
+    customized_group_ids: set[int] = set()
+    codes: set[str] = set()
+    if tenant_id is not None:
+        customized_group_ids = set(
+            TenantRolePermissionCustomization.objects.filter(
+                tenant_id=tenant_id, group_id__in=group_ids
+            ).values_list("group_id", flat=True)
+        )
+        if customized_group_ids:
+            codes.update(
+                TenantRolePermission.objects.filter(
+                    tenant_id=tenant_id, group_id__in=customized_group_ids
+                ).values_list("permission__code", flat=True)
+            )
+    baseline_ids = [gid for gid in group_ids if gid not in customized_group_ids]
+    if baseline_ids:
+        codes.update(
+            RolePermission.objects.filter(group_id__in=baseline_ids).values_list(
+                "permission__code", flat=True
+            )
+        )
+    return codes & catalog
+
+
 def granted_permission_codes(user, *, facility=None, department=None, explicit_only=False) -> set[str]:
     """Permissions from today's role assignments, ignoring module switches."""
     if not getattr(user, "is_authenticated", False):
@@ -96,11 +136,7 @@ def granted_permission_codes(user, *, facility=None, department=None, explicit_o
     group_ids = list(_scoped_assignments(user, facility, department).values_list("group_id", flat=True))
     if not group_ids:
         return system_codes
-    from .rbac_catalog import all_permission_codes, permission_code
-    catalog = {permission_code(module, action) for module, action in all_permission_codes()}
-    return system_codes | (set(
-        RolePermission.objects.filter(group_id__in=group_ids).values_list("permission__code", flat=True)
-    ) & catalog)
+    return system_codes | resolve_group_permission_codes(group_ids, tenant_id=facility.tenant_id)
 
 
 def effective_permission_codes(user, *, facility=None, department=None) -> set[str]:

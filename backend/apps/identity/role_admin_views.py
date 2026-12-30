@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from apps.core.models import Department
 from apps.core.audit import record_security_event
 
-from .access import facility_for_request
+from .access import facility_for_request, resolve_group_permission_codes
 from .delegation import management_scope, require_delegation, require_staff_management, is_system_admin
 from rest_framework.exceptions import PermissionDenied
 from .models import (
@@ -22,6 +22,8 @@ from .models import (
     RolePermissionChange,
     RolePermissionCustomization,
     StaffProfile,
+    TenantRolePermission,
+    TenantRolePermissionCustomization,
 )
 from .permissions import require_module, require_permission
 from .rbac_catalog import ROLES, all_permission_codes, permission_code
@@ -336,15 +338,10 @@ def list_departments(request):
     return Response(DepartmentChoiceSerializer(rows, many=True).data)
 
 
-@extend_schema(request=PermissionSetSerializer, responses=RolePermissionsSerializer)
-@api_view(["PUT"])
-@permission_classes(ADMIN_WRITE)
-def set_role_permissions(request, role_name):
-    if not is_system_admin(request.user):
-        raise PermissionDenied("Global role definitions require a system administrator.")
+def _validate_role_permission_payload(role_name: str, data):
     if role_name not in ROLES:
-        return Response({"detail": "Unknown predefined role."}, status=status.HTTP_404_NOT_FOUND)
-    payload = PermissionSetSerializer(data=request.data)
+        return None, None, None, Response({"detail": "Unknown predefined role."}, status=status.HTTP_404_NOT_FOUND)
+    payload = PermissionSetSerializer(data=data)
     payload.is_valid(raise_exception=True)
     codes = payload.validated_data["permissions"]
     if len(codes) != len(set(codes)):
@@ -355,9 +352,20 @@ def set_role_permissions(request, role_name):
     if found != set(codes):
         raise serializers.ValidationError({"permissions": {"unknown": sorted(set(codes) - found)}})
     group = get_object_or_404(Group, name=role_name)
+    return group, permissions, sorted(codes), None
+
+
+@extend_schema(request=PermissionSetSerializer, responses=RolePermissionsSerializer)
+@api_view(["PUT"])
+@permission_classes(ADMIN_WRITE)
+def set_role_permissions(request, role_name):
+    if not is_system_admin(request.user):
+        raise PermissionDenied("Global role definitions require a system administrator.")
+    group, permissions, after, err = _validate_role_permission_payload(role_name, request.data)
+    if err:
+        return err
     with transaction.atomic():
         before = sorted(RolePermission.objects.filter(group=group).values_list("permission__code", flat=True))
-        after = sorted(codes)
         if before != after:
             RolePermission.objects.filter(group=group).delete()
             RolePermission.objects.bulk_create(
@@ -384,4 +392,50 @@ def set_role_permissions(request, role_name):
                 resource_id=group.pk,
                 metadata={"role": group.name, "scope": "global", "before": before, "after": after},
             )
-    return Response({"role": role_name, "permissions": sorted(codes)})
+    return Response({"role": role_name, "permissions": after})
+
+
+@extend_schema(request=PermissionSetSerializer, responses=RolePermissionsSerializer)
+@api_view(["PUT"])
+@permission_classes(ADMIN_WRITE)
+def set_tenant_role_permissions(request, role_name):
+    facility = facility_for_request(request)
+    if facility is None:
+        raise PermissionDenied("Select a facility you are authorized to access.")
+    scope = management_scope(request, "admin.write")
+    if scope.department:
+        raise PermissionDenied("Tenant role customization requires facility-wide access.")
+    group, permissions, after, err = _validate_role_permission_payload(role_name, request.data)
+    if err:
+        return err
+    tenant = facility.tenant
+    with transaction.atomic():
+        before = sorted(resolve_group_permission_codes([group.pk], tenant_id=tenant.pk))
+        TenantRolePermission.objects.filter(tenant=tenant, group=group).delete()
+        TenantRolePermission.objects.bulk_create(
+            [TenantRolePermission(tenant=tenant, group=group, permission=p) for p in permissions]
+        )
+        TenantRolePermissionCustomization.objects.update_or_create(
+            tenant=tenant,
+            group=group,
+            defaults={"customized_by": request.user},
+        )
+        if before != after:
+            RolePermissionChange.objects.create(
+                group=group,
+                changed_by=request.user,
+                scope="tenant",
+                permissions_before=before,
+                permissions_after=after,
+            )
+            record_security_event(
+                request=request,
+                actor=request.user,
+                facility=facility,
+                action="rbac.permissions.changed",
+                result="success",
+                resource_type="role",
+                resource_id=group.pk,
+                metadata={"role": group.name, "scope": f"tenant:{tenant.slug}"},
+            )
+    return Response({"role": role_name, "permissions": after})

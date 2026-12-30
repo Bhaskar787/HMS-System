@@ -3,6 +3,7 @@ from django.db import transaction
 from .catalog import MODULES
 from .errors import ModuleDisabledError, ModuleLockedError
 from .models import Facility, FacilityModule, Module
+from .tenants import is_tenant_entitled, sync_tenant_entitlements
 
 
 def sync_module_catalog():
@@ -28,6 +29,8 @@ def default_enabled(module: Module) -> bool:
 def ensure_facility_modules(facility: Facility):
     """Give a facility a flag row for every catalogued module."""
     sync_module_catalog()
+    if facility.tenant_id:
+        sync_tenant_entitlements(facility.tenant)
     existing = set(
         FacilityModule.objects.filter(facility=facility).values_list("module_id", flat=True)
     )
@@ -35,11 +38,12 @@ def ensure_facility_modules(facility: Facility):
     for module in Module.objects.all():
         if module.code in existing:
             continue
+        entitled = is_tenant_entitled(facility.tenant, module.code) if facility.tenant_id else True
         to_create.append(
             FacilityModule(
                 facility=facility,
                 module=module,
-                is_enabled=default_enabled(module),
+                is_enabled=entitled and default_enabled(module),
             )
         )
     if to_create:
@@ -52,6 +56,8 @@ def ensure_facility_modules(facility: Facility):
 
 def is_module_enabled(facility: Facility | None, module_code: str) -> bool:
     if facility is None:
+        return False
+    if facility.tenant_id and not is_tenant_entitled(facility.tenant, module_code):
         return False
     flag = (
         FacilityModule.objects.filter(facility=facility, module_id=module_code)
@@ -69,6 +75,8 @@ def set_module_enabled(facility: Facility, module_code: str, is_enabled: bool) -
     flag = FacilityModule.objects.select_for_update().select_related("module").get(facility=facility, module_id=module_code)
     if flag.module.always_on and not is_enabled:
         raise ModuleLockedError("The admin module cannot be turned off.")
+    if is_enabled and facility.tenant_id and not is_tenant_entitled(facility.tenant, module_code):
+        raise ModuleLockedError("This module is not included in the tenant subscription plan.")
     if module_code == "emr" and not is_enabled:
         from apps.emr.selectors import active_encounter_count
         count = active_encounter_count(facility)

@@ -9,6 +9,7 @@ type Admin = ReturnType<typeof useAdministration>;
 export function RBACMatrix({ admin, canAdmin }: { admin: Admin; canAdmin: boolean }) {
   const [confirmSave, setConfirmSave] = useState(false);
   const [expanded, setExpanded] = useState<string[]>([]);
+  const [selectedModule, setSelectedModule] = useState("__all__");
   const modules = admin.modules;
   if (admin.loading && !admin.matrix) return <Card><p role="status">Loading roles and permissions…</p></Card>;
   if (admin.loadError && !admin.matrix) return <Card><FeedbackMessage kind="error">{admin.loadError}</FeedbackMessage></Card>;
@@ -23,6 +24,10 @@ export function RBACMatrix({ admin, canAdmin }: { admin: Admin; canAdmin: boolea
     name: modules.find(module => module.code === code)?.name ?? code,
     permissions: admin.permissionCodes.filter(permission => permission.startsWith(code + ".")).sort(),
   })).sort((a, b) => a.name.localeCompare(b.name));
+  const focusedModule = selectedModule === "__all__" ? null : modules.find((module) => module.code === selectedModule) ?? null;
+  const focusedPermissions = focusedModule
+    ? admin.permissionCodes.filter((code) => code.startsWith(`${focusedModule.code}.`)).sort()
+    : [];
 
   function toggleGroup(code: string) {
     setExpanded(current => current.includes(code) ? current.filter(item => item !== code) : [...current, code]);
@@ -30,19 +35,41 @@ export function RBACMatrix({ admin, canAdmin }: { admin: Admin; canAdmin: boolea
 
   return <section className="rbac-sections">
     <Card className="rbac-matrix-wrap">
-      <div className="rbac-section-heading"><div><h2>Role permission matrix</h2><p>Current grants for each predefined role. Facility scope and enabled modules still apply.</p></div></div>
-      <p className="lead">Read views information. Write allows creating and updating records. Approve allows approval actions. There is no separate delete permission.</p>
-      <p className="rbac-matrix-scroll-hint">Scroll horizontally to compare modules. Role names remain fixed for reference.</p>
-      <div className="rbac-matrix-scroll">
-        <table className="rbac-matrix-table">
-          <colgroup><col className="rbac-role-column" />{modules.map((module) => <col key={module.code} className="rbac-module-column" />)}</colgroup>
-          <thead><tr><th scope="col">Role</th>{modules.map((module) => <th key={module.code} title={module.code} scope="col">{module.name}</th>)}</tr></thead>
-          <tbody>{admin.matrix.map((row) => <tr key={row.role}><th scope="row">{row.role}</th>{modules.map((module) => {
-            const grants = ["read", "write", "approve", "manage_own_setup", "recover_account"].filter((action) => row.permissions.includes(`${module.code}.${action}`));
-            return <td key={module.code} className={grants.length ? "grant" : "empty"}>{grants.length ? grants.map((action) => action === "manage_own_setup" ? "Own setup" : action[0].toUpperCase()).join(" · ") : "—"}</td>;
-          })}</tr>)}</tbody>
-        </table>
+      <div className="rbac-section-heading">
+        <div><h2>Role permission matrix</h2><p>Current grants for each predefined role. Facility scope and enabled modules still apply.</p></div>
+        <label className="form-field rbac-module-filter">Module view<select value={selectedModule} onChange={(event) => setSelectedModule(event.target.value)}>
+          <option value="__all__">All modules (overview)</option>
+          {modules.map((module) => <option key={module.code} value={module.code}>{module.name}</option>)}
+        </select></label>
       </div>
+      <p className="lead">Read views information. Write allows creating and updating records. Approve allows approval actions. There is no separate delete permission.</p>
+      {focusedModule ? (
+        focusedPermissions.length ? (
+          <div className="rbac-matrix-scroll">
+            <table className="rbac-matrix-table">
+              <thead><tr><th scope="col">Role</th>{focusedPermissions.map((code) => <th key={code} title={code} scope="col">{permissionGrantLabel(code)}</th>)}</tr></thead>
+              <tbody>{admin.matrix.map((row) => <tr key={row.role}><th scope="row">{row.role}</th>{focusedPermissions.map((code) => {
+                const granted = row.permissions.includes(code);
+                return <td key={code} className={granted ? "grant" : "empty"}>{granted ? "Granted" : "—"}</td>;
+              })}</tr>)}</tbody>
+            </table>
+          </div>
+        ) : <p className="hint">No explicit actions are registered for {focusedModule.name}.</p>
+      ) : (
+        <>
+          <p className="rbac-matrix-scroll-hint">Scroll horizontally to compare modules, or pick one module above to inspect every granular action.</p>
+          <div className="rbac-matrix-scroll">
+            <table className="rbac-matrix-table">
+              <colgroup><col className="rbac-role-column" />{modules.map((module) => <col key={module.code} className="rbac-module-column" />)}</colgroup>
+              <thead><tr><th scope="col">Role</th>{modules.map((module) => <th key={module.code} title={module.code} scope="col">{module.name}</th>)}</tr></thead>
+              <tbody>{admin.matrix.map((row) => <tr key={row.role}><th scope="row">{row.role}</th>{modules.map((module) => {
+                const grants = ["read", "write", "approve", "manage_own_setup", "recover_account"].filter((action) => row.permissions.includes(`${module.code}.${action}`));
+                return <td key={module.code} className={grants.length ? "grant" : "empty"}>{grants.length ? grants.map((action) => action === "manage_own_setup" ? "Own setup" : action[0].toUpperCase()).join(" · ") : "—"}</td>;
+              })}</tr>)}</tbody>
+            </table>
+          </div>
+        </>
+      )}
     </Card>
     {canAdmin && <Card>
       <h2>Edit role permissions</h2>

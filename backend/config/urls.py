@@ -4,7 +4,8 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from apps.identity.token_views import SessionLogoutView, SessionRefreshView
 
 from apps.core.views import health_check
-from apps.identity.rbac_views import check_permission, list_modules, role_matrix, toggle_module
+from apps.core.tenant_views import list_plans, platform_tenant_detail, platform_tenants
+from apps.identity.rbac_views import check_permission, list_modules, module_rbac_matrix, role_matrix, toggle_module
 from apps.identity.audit_workspace import permission_history, security_events
 from apps.identity.role_admin_views import (
     create_role_assignment,
@@ -17,6 +18,7 @@ from apps.identity.role_admin_views import (
     list_staff,
     revoke_role_assignment,
     set_role_permissions,
+    set_tenant_role_permissions,
 )
 from apps.patients.correction_views import correction_preview, correction_history
 from apps.patients import merge_views, access_views
@@ -29,6 +31,9 @@ from apps.identity.clinical_setup_views import clinical_departments, clinical_pr
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/health/", health_check),
+    path("api/v1/platform/plans/", list_plans, name="platform-plans"),
+    path("api/v1/platform/tenants/", platform_tenants, name="platform-tenants"),
+    path("api/v1/platform/tenants/<slug:slug>/", platform_tenant_detail, name="platform-tenant-detail"),
     path("api/v1/auth/login/", LoginView.as_view(), name="auth-login"),
     path("api/v1/auth/refresh/", SessionRefreshView.as_view(), name="auth-refresh"),
     path("api/v1/auth/logout/", SessionLogoutView.as_view(), name="auth-logout"),
@@ -53,6 +58,7 @@ urlpatterns = [
     path("api/v1/modules/", list_modules, name="modules-list"),
     path("api/v1/modules/<slug:code>/", toggle_module, name="modules-toggle"),
     path("api/v1/rbac/matrix/", role_matrix, name="rbac-matrix"),
+    path("api/v1/rbac/modules/", module_rbac_matrix, name="rbac-module-matrix"),
     path("api/v1/rbac/check/", check_permission, name="rbac-check"),
     path("api/v1/staff/", list_staff, name="staff-list"),
     path("api/v1/departments/", list_departments, name="departments-list"),
@@ -66,6 +72,7 @@ urlpatterns = [
     path("api/v1/rbac/workspace/history/", permission_history, name="rbac-workspace-history"),
     path("api/v1/rbac/workspace/security-events/", security_events, name="rbac-workspace-events"),
     path("api/v1/roles/<str:role_name>/permissions/", set_role_permissions, name="role-permissions-set"),
+    path("api/v1/rbac/tenant/roles/<str:role_name>/permissions/", set_tenant_role_permissions, name="tenant-role-permissions-set"),
     path("api/v1/patient-access/departments/", access_views.access_departments),
     path("api/v1/patient-access/requests/", access_views.access_requests),
     path("api/v1/patient-access/requests/preview/", access_views.request_preview),

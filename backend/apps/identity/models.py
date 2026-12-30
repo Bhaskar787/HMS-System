@@ -5,6 +5,7 @@ from django.db.models import F, Q
 
 from apps.core.models import AuditedModel, Department, Facility, ImmutableAuditQuerySet
 from apps.core.errors import AppendOnlyError
+from apps.core.tenant_context import TenantScopedManager, TenantScopedManagerMixin
 
 
 class RoleAssignmentQuerySet(models.QuerySet):
@@ -62,6 +63,10 @@ class User(AbstractUser):
             return super().save(*args, **kwargs)
 
 
+class TenantRoleAssignmentManager(TenantScopedManagerMixin, models.Manager.from_queryset(RoleAssignmentQuerySet)):
+    pass
+
+
 class StaffProfile(AuditedModel):
     """HR record of a staff member. A login is optional and linked later,
     so staff can exist before (or without) an account."""
@@ -81,6 +86,7 @@ class StaffProfile(AuditedModel):
         related_name="staff_profile",
     )
     full_name = models.CharField(max_length=200)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.PROTECT, related_name="staff_profiles")
     facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="staff")
     department = models.ForeignKey(
         Department, null=True, blank=True, on_delete=models.PROTECT, related_name="staff"
@@ -92,6 +98,9 @@ class StaffProfile(AuditedModel):
     joined_on = models.DateField(null=True, blank=True)
     left_on = models.DateField(null=True, blank=True)
 
+    objects = TenantScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["staff_code"]
         constraints = [
@@ -102,6 +111,8 @@ class StaffProfile(AuditedModel):
         ]
 
     def save(self, *args, **kwargs):
+        if self.tenant_id is None and self.facility_id:
+            self.tenant_id = self.facility.tenant_id
         fields = kwargs.get("update_fields")
         if self._state.adding or (fields is not None and "status" not in fields):
             return super().save(*args, **kwargs)
@@ -148,6 +159,7 @@ class RoleAssignment(AuditedModel):
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="role_assignments")
     group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name="+")
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.PROTECT, related_name="role_assignments")
     facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="+")
     department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     valid_from = models.DateField()
@@ -160,12 +172,15 @@ class RoleAssignment(AuditedModel):
         on_delete=models.PROTECT,
         related_name="revoked_role_assignments",
     )
-    objects = RoleAssignmentQuerySet.as_manager()
+    objects = TenantRoleAssignmentManager()
+    unscoped = RoleAssignmentQuerySet.as_manager()
 
     def delete(self, *args, **kwargs):
         raise AppendOnlyError("Role assignments must be revoked and retained.")
 
     def save(self, *args, **kwargs):
+        if self.tenant_id is None and self.facility_id:
+            self.tenant_id = self.facility.tenant_id
         if not self._state.adding:
             old = type(self).objects.filter(pk=self.pk).values(
                 "user_id", "group_id", "facility_id", "department_id", "valid_from",
@@ -275,6 +290,44 @@ class RolePermissionCustomization(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="customized_role_permissions"
     )
     customized_at = models.DateTimeField(auto_now=True)
+
+
+class TenantRolePermission(models.Model):
+    """SaaS tenant-specific permission grant override for a role."""
+
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="role_permissions")
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="tenant_module_permissions")
+    permission = models.ForeignKey(
+        ModulePermission, on_delete=models.CASCADE, related_name="tenant_role_grants"
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "group", "permission"], name="uniq_tenant_role_permission"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.tenant.slug}/{self.group.name}: {self.permission.code}"
+
+
+class TenantRolePermissionCustomization(models.Model):
+    """Marks a (tenant, group) pair whose grant set overrides global defaults."""
+
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="role_customizations")
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="tenant_customizations")
+    customized_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="tenant_role_customizations"
+    )
+    customized_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "group"], name="uniq_tenant_role_customization"
+            ),
+        ]
 
 
 class StaffEmailDelivery(models.Model):

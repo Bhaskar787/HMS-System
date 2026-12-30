@@ -1,9 +1,12 @@
+import uuid
+
 from django.conf import settings
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q
 
 from .audit_context import get_current_user_id
+from .tenant_context import TenantScopedManager, get_current_tenant_id
 
 # UHID prefix: one letter and two digits, e.g. A01 (see apps.patients.uhid).
 GROUP_CODE_PATTERN = r"^[A-Z][0-9]{2}$"
@@ -60,10 +63,75 @@ class AuditedModel(TimeStampedModel):
         super().save(*args, **kwargs)
 
 
+class SubscriptionPlan(AuditedModel):
+    """Commercial SaaS tier controlling capacity limits and unlocked module phases."""
+
+    code = models.CharField(max_length=32, unique=True)
+    name = models.CharField(max_length=120)
+    max_facilities = models.PositiveIntegerField(default=1)
+    max_staff = models.PositiveIntegerField(default=50)
+    allowed_phases = models.JSONField(default=list)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["max_facilities", "code"]
+
+    def __str__(self):
+        return f"{self.code} ({self.name})"
+
+
+class Tenant(AuditedModel):
+    """SaaS customer organisation (hospital group) owning facilities, users, and records."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        TRIAL = "trial", "Trial"
+        SUSPENDED = "suspended", "Suspended"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    slug = models.SlugField(max_length=60, unique=True)
+    name = models.CharField(max_length=200)
+    plan = models.ForeignKey(
+        SubscriptionPlan, null=True, blank=True, on_delete=models.PROTECT, related_name="tenants"
+    )
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE)
+    default_group_code = models.CharField(
+        max_length=10,
+        default="A01",
+        validators=[RegexValidator(GROUP_CODE_PATTERN, "Use one capital letter and two digits, e.g. A01.")],
+    )
+    country_settings = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["slug"]
+
+    def __str__(self):
+        return f"{self.slug} - {self.name}"
+
+
+class TenantModuleEntitlement(AuditedModel):
+    """SaaS plan entitlement per tenant and module. Facilities can only enable entitled modules."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="module_entitlements")
+    module = models.ForeignKey("Module", on_delete=models.CASCADE, related_name="tenant_entitlements")
+    is_entitled = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "module"], name="uniq_tenant_module_entitlement"),
+        ]
+        ordering = ["module__sort_order"]
+
+    def __str__(self):
+        state = "entitled" if self.is_entitled else "locked"
+        return f"{self.tenant.slug}/{self.module_id} {state}"
+
+
 class Facility(AuditedModel):
     """A hospital or branch. group_code is shared by all branches of one
     group and is the UHID prefix (one UHID per person across branches)."""
 
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT, related_name="facilities")
     code = models.CharField(max_length=10, unique=True)
     name = models.CharField(max_length=200)
     group_code = models.CharField(
@@ -71,6 +139,9 @@ class Facility(AuditedModel):
         validators=[RegexValidator(GROUP_CODE_PATTERN, "Use one capital letter and two digits, e.g. A01.")],
     )
     is_active = models.BooleanField(default=True)
+
+    objects = TenantScopedManager()
+    unscoped = models.Manager()
 
     class Meta:
         verbose_name_plural = "facilities"
@@ -82,22 +153,41 @@ class Facility(AuditedModel):
             ),
         ]
 
+    def save(self, *args, **kwargs):
+        if self.tenant_id is None:
+            active_id = get_current_tenant_id()
+            if active_id:
+                self.tenant_id = active_id
+            else:
+                from .tenants import get_default_tenant
+                self.tenant = get_default_tenant()
+        return super().save(*args, **kwargs)
+
     def __str__(self):
         return f"{self.code} - {self.name}"
 
 
 class Department(AuditedModel):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT, related_name="departments")
     facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="departments")
     code = models.CharField(max_length=20)
     name = models.CharField(max_length=200)
     is_clinical = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
 
+    objects = TenantScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["facility__code", "code"]
         constraints = [
             models.UniqueConstraint(fields=["facility", "code"], name="uniq_department_code_per_facility"),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.tenant_id is None and self.facility_id:
+            self.tenant_id = self.facility.tenant_id
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.facility.code}/{self.code} {self.name}"
@@ -255,6 +345,9 @@ class SecurityAuditEvent(models.Model):
         on_delete=models.PROTECT,
         related_name="security_audit_events",
     )
+    tenant = models.ForeignKey(
+        Tenant, null=True, blank=True, on_delete=models.PROTECT, related_name="security_audit_events"
+    )
     facility = models.ForeignKey(
         Facility, null=True, blank=True, on_delete=models.PROTECT, related_name="security_audit_events"
     )
@@ -275,6 +368,11 @@ class SecurityAuditEvent(models.Model):
     def save(self, *args, **kwargs):
         if not self._state.adding:
             raise ValueError("Security audit records are immutable.")
+        if self.tenant_id is None:
+            if self.facility_id:
+                self.tenant_id = self.facility.tenant_id
+            else:
+                self.tenant_id = get_current_tenant_id()
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
