@@ -9,6 +9,7 @@ urlpatterns = [
     path("board/", views.BoardView.as_view(), name="emergency-board"),
     path("visits/", views.VisitListView.as_view(), name="emergency-visits"),
     path("visits/<uuid:visit_id>/", views.VisitView.as_view(), name="emergency-visit"),
+    path("visits/<uuid:visit_id>/cancel/", views.VisitCancelView.as_view(), name="emergency-visit-cancel"),
     path("visits/<uuid:visit_id>/triage/", views.TriageView.as_view(), name="emergency-triage"),
     path("visits/<uuid:visit_id>/vitals/", views.VitalsView.as_view(), name="emergency-vitals"),
     path("visits/<uuid:visit_id>/doctor/", views.DoctorView.as_view(), name="emergency-doctor"),

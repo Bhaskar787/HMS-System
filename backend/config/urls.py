@@ -108,5 +108,7 @@ urlpatterns = [
     path("api/v1/laboratory/", include("apps.laboratory.analyzer_urls")),
     path("api/v1/emr/", include("apps.emr.urls")),
     path("api/v1/emergency/", include("apps.emergency.urls")),
+    path("api/v1/ipd/", include("apps.ipd.urls")),
+    path("api/v1/nursing/", include("apps.ipd.nursing_urls")),
     path("api/v1/stores/", include("apps.stores.urls")),
 ]

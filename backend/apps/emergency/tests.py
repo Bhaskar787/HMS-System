@@ -42,6 +42,7 @@ class ModuleAndPermissionTests(EmergencyBase, TestCase):
             ("patch", f"beds/{unknown}/", {}, self.admin, self.nurse),
             ("get", "board/", None, self.doctor, self.desk), ("get", "visits/", None, self.nurse, self.desk),
             ("post", "visits/", {}, self.desk, self.cashier), ("get", v, None, self.nurse, self.desk),
+            ("post", v + "cancel/", {}, self.desk, self.cashier),
             ("post", v + "triage/", {}, self.nurse, self.desk), ("get", v + "vitals/", None, self.nurse, self.desk),
             ("post", v + "vitals/", {}, self.nurse, self.desk), ("post", v + "doctor/", {}, self.doctor, self.desk),
             ("post", v + "bed/", {}, self.nurse, self.desk), ("delete", v + "bed/", None, self.nurse, self.desk),
@@ -629,3 +630,60 @@ class IsolationTests(EmergencyBase, TestCase):
                     self.assertEqual(cursor.fetchone()[0] > 0, visible, table)
             cursor.execute("RESET ROLE")
             cursor.execute("SELECT set_config('app.current_tenant_id', '', true)")
+
+
+class CancelledVisitTests(EmergencyBase, TestCase):
+    def cancel(self, visit, user=None, expect=200, reason="Registered twice"):
+        return self.call(user or self.desk, "post", f"visits/{visit.pk}/cancel/", {"reason": reason}, expect=expect)
+
+    def test_a_mistaken_registration_is_cancelled_with_its_charge(self):
+        visit = self.visit()
+        self.cancel(visit, user=self.cashier, expect=403)
+        self.cancel(visit, reason=" ", expect=400)
+        self.assertEqual(self.cancel(visit)["status"], "cancelled")
+        visit.refresh_from_db()
+        charge = PendingCharge.objects.get()
+        self.assertEqual((visit.cancel_reason, visit.encounter.status, charge.status), ("Registered twice", "cancelled", "cancelled"))
+        self.assertIn("already cancelled", self.cancel(visit, expect=409)["detail"])
+        self.assertEqual(self.call(self.nurse, "get", "board/")["visits"], [])
+        self.assertEqual(self.call(self.nurse, "get", f"visits/{visit.pk}/")["cancel_reason"], "Registered twice")
+        event = SecurityAuditEvent.objects.get(action="emergency.visit.cancelled")
+        self.assertEqual((event.actor, event.metadata), (self.desk, {}))
+        self.assertTrue(self.visit(visit.patient).encounter.number.endswith("0000002"))
+
+    def test_not_after_anything_is_recorded_and_the_answer_never_names_a_medico_legal_case(self):
+        scope = {"facility": self.facility}
+
+        def vitals(visit):
+            services.record_vitals(visit_id=visit.pk, values={"pulse": 80}, user=self.nurse, **scope)
+
+        care = {
+            "triage": lambda v: services.triage(visit_id=v.pk, level=3, user=self.nurse, **scope), "vitals": vitals,
+            "bed": lambda v: services.assign_bed(visit_id=v.pk, bed_id=self.bed1.pk, user=self.nurse, **scope),
+            "doctor": lambda v: services.take_patient(visit_id=v.pk, user=self.doctor, **scope),
+            "mlc": lambda v: services.save_case(visit_id=v.pk, expected_version=0, user=self.doctor,
+                                                fields={"incident_type": "fall", "description": "Fell"}, **scope),
+        }
+        answers = set()
+        for name, record in care.items():
+            with self.subTest(name):
+                visit = self.visit(self.patient(f"Care {name}"))
+                record(visit)
+                response = self.client_for(self.desk).post(f"{API}visits/{visit.pk}/cancel/", {"reason": "x"}, format="json")
+                self.assertEqual(response.status_code, 409, response.data)
+                answers.add(response.data["detail"])
+        self.assertEqual(len(answers), 1)
+        self.assertFalse(EmergencyVisit.objects.filter(status="cancelled").exists())
+
+    def test_a_billed_registration_and_another_facility(self):
+        from apps.charges.services import mark_billed
+        visit = self.visit()
+        other = Facility.objects.create(code="E05", name="Branch", group_code="E05", tenant=self.tenant)
+        ensure_facility_modules(other)
+        set_module_enabled(other, "emergency", True)
+        desk = self.staff("d", "Front office", other)
+        self.call(desk, "post", f"visits/{visit.pk}/cancel/", {"reason": "x"}, expect=404, facility=other)
+        mark_billed(facility=self.facility, charge_id=PendingCharge.objects.get().pk, reference="INV-1")
+        self.assertIn("already billed", self.cancel(visit, expect=400)["detail"])
+        visit.refresh_from_db()
+        self.assertEqual(visit.status, "open")

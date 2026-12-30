@@ -101,6 +101,11 @@ def set_module_enabled(facility: Facility, module_code: str, is_enabled: bool) -
         count = open_visit_count(facility)
         if count:
             raise ModuleLockedError(f"Emergency cannot be disabled while {count} patients are still in the ER.")
+    if module_code in ("ipd", "nursing") and not is_enabled:
+        from apps.ipd.selectors import module_blocker
+        blocker = module_blocker(facility, module_code)
+        if blocker:
+            raise ModuleLockedError(blocker)
     flag.is_enabled = is_enabled
     flag.save(update_fields=["is_enabled", "updated_at"])
     return flag

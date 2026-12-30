@@ -16,7 +16,7 @@ from apps.identity.sessions import revoke_user_sessions
 from .models import Patient, PatientAddress, PatientContact, PatientCorrectionHistory, PatientIdentifier
 from .normalize import normalize_contact
 from .selectors import visible_patient_queryset, patients_in_department
-from .services import add_identifier, DuplicateIdentifierError, is_identified
+from .services import add_identifier, DuplicateIdentifierError, is_deceased, is_identified
 
 SENSITIVE = {"name", "name_local", "sex", "dob", "dob_is_estimated", "contact", "identifier"}
 IDENTITY = {"name", "name_local", "sex", "dob", "dob_is_estimated"}
@@ -238,8 +238,7 @@ def apply(request, patient_id, changes, reason, confirmation=None, password=None
             evidence[field] = {"previous": _serializable(getattr(patient, field)), "corrected": _serializable(value)}
             setattr(patient, field, value)
     if patient.status == Patient.Status.UNKNOWN and IDENTITY.intersection(changes) and is_identified(patient):
-        from apps.emergency.selectors import died_in_emergency
-        patient.status = Patient.Status.DECEASED if died_in_emergency(patient) else Patient.Status.ACTIVE
+        patient.status = Patient.Status.DECEASED if is_deceased(patient) else Patient.Status.ACTIVE
         evidence["status"] = {"previous": Patient.Status.UNKNOWN, "corrected": patient.status}
     patient.full_clean()
     patient.save()

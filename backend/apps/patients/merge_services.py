@@ -135,6 +135,8 @@ def inspect_pair(source, canonical, facility):
         .filter(patient_id__in=ids).order_by("pk").values("id", "patient_id", "status", "updated_at"))
     deps["admission_requests"] = list(AdmissionRequest.objects.select_for_update(nowait=True)
         .filter(visit__patient_id__in=ids).order_by("pk").values("id", "status", "updated_at"))
+    from apps.ipd.selectors import merge_blockers as ipd_merge_blockers, merge_rows as ipd_merge_rows
+    deps.update(ipd_merge_rows(ids))
     from .models import PatientLegacyIdMap
     from apps.portal.models import SyntheticPortalProvenance
     deps["legacy"] = list(PatientLegacyIdMap.objects.filter(patient_id__in=ids).order_by("pk").values())
@@ -163,6 +165,7 @@ def inspect_pair(source, canonical, facility):
         blockers.append("An open emergency visit exists.")
     if any(r["status"] == AdmissionRequest.Status.PENDING for r in deps["admission_requests"]):
         blockers.append("A pending admission request exists.")
+    blockers += ipd_merge_blockers(deps)
     active_ids = [r for r in deps["identifiers"] if r["is_active"]]
     for a in active_ids:
         for b in active_ids:

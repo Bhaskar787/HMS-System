@@ -43,7 +43,7 @@ class EncounterSerializer(serializers.ModelSerializer):
             return "appointment"
         if encounter.walk_in_ticket_id:
             return "walk_in"
-        return "emergency" if encounter.encounter_type == Encounter.Type.ER else ""
+        return {Encounter.Type.ER: "emergency", Encounter.Type.IPD: "inpatient"}.get(encounter.encounter_type, "")
 
 
     def get_is_my_visit(self, encounter) -> bool:

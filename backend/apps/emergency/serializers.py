@@ -197,6 +197,12 @@ class ReasonSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=300, allow_blank=True, default="")
 
 
+class CancelledVisitSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    number = serializers.CharField(source="encounter.number")
+    status = serializers.ChoiceField(choices=EmergencyVisit.Status.choices)
+
+
 class AssignBedSerializer(serializers.Serializer):
     bed_id = serializers.UUIDField()
 
@@ -227,17 +233,24 @@ class AdmissionRequestSerializer(serializers.ModelSerializer):
     patient_uhid = serializers.CharField(source="visit.patient.uhid")
     department_name = serializers.CharField(source="department.name")
     requested_by_name = serializers.CharField(source="requested_by.staff.full_name")
+    admission_number = serializers.SerializerMethodField()
 
     class Meta:
         model = AdmissionRequest
         fields = ["id", "visit_id", "visit_number", "patient_name", "patient_uhid", "department_name", "reason", "status",
-                  "requested_by_name", "requested_at", "cancelled_at", "cancel_reason"]
+                  "requested_by_name", "requested_at", "accepted_at", "admission_number", "cancelled_at", "cancel_reason"]
+
+    def get_admission_number(self, row) -> str:
+        if row.status != AdmissionRequest.Status.ACCEPTED:
+            return ""
+        return row.admissions.exclude(status="cancelled").values_list("encounter__number", flat=True).first() or ""
 
 
 class VisitDetailSerializer(VisitRowSerializer):
     brought_by = serializers.CharField(allow_blank=True)
     identifying_marks = serializers.CharField(allow_blank=True)
     is_my_patient = serializers.BooleanField()
+    cancel_reason = serializers.CharField(allow_blank=True)
     triage_history = TriageSerializer(many=True)
     doctor_history = DoctorAssignmentSerializer(many=True)
     disposition = DispositionSerializer(allow_null=True)

@@ -207,6 +207,20 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
     ModuleRBACManifest(
         module="ipd",
         role_levels={"Doctor": "write", "Nurse": "write"},
+        extra_actions=("admit", "configure", "clear_settlement", "gate_pass"),
+        extra_grants={
+            "Front office": ("admit", "gate_pass"),
+            "Doctor": ("admit",),
+            "Nurse": ("admit", "gate_pass"),
+            "Cashier / billing": ("clear_settlement",),
+            "Hospital administrator": ("configure", "clear_settlement"),
+        },
+        permission_names={
+            "ipd.admit": "Admit patients, reserve beds and record attendant, consent and estimate",
+            "ipd.configure": "Configure wards, beds, bed charging and the discharge checklist",
+            "ipd.clear_settlement": "Approve that a patient's bill is settled",
+            "ipd.gate_pass": "Issue gate passes",
+        },
     ),
     ModuleRBACManifest(
         module="nursing",
