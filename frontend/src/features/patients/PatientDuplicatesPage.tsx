@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { hasPermission } from "../auth/access";
 import { api } from "../../shared/api/client";
 import { searchPatients } from "./api";
+import { patientDate, patientDateTime, patientIdentifierLabel, patientSexLabel } from "./patientFormatting";
 import { beginSubmission, canReviewDuplicates } from "./mergePresentation";
 import { Button, Card, PageHeader } from "../../shared/components/ui";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
@@ -20,11 +21,24 @@ type History = { id: number; source_id: string; source: string; canonical_id: st
 type HistoricalLookup = { source_id: string; source: string; canonical_id: string; canonical: string; status: string };
 
 
+const countLabels: Record<string, string> = {
+  appointments: "Appointments",
+  consents: "Consents",
+  contacts: "Contacts",
+  identifiers: "Identifiers",
+  addresses: "Addresses",
+  relationships: "Relationships",
+  incoming_relationships: "Linked patient relationships",
+  account_users: "Portal login accounts",
+  provenance: "Verification records",
+  challenges: "Pending verification codes",
+};
+
 function Comparison({ person, title }: { person: Person; title: string }) {
   return <section className="patient-profile-section"><h3>{title}</h3><strong>{person.name}</strong>
-    <p>{person.uhid}</p><p>{person.dob || "Date not recorded"} · {person.sex || "Unknown"}</p>
-    {person.contacts?.map((c, i) => <p key={i}>{c.kind} · {c.masked} · {c.current ? "Current" : "Historical"}</p>)}
-    {person.identifiers?.map((c, i) => <p key={i}>{c.kind} · ••••{c.last4} · {c.active ? "Active" : "Historical"}</p>)}
+    <p>{person.uhid}</p><p>{patientDate(person.dob ?? null)} · {patientSexLabel(person.sex ?? "U")}</p>
+    {person.contacts?.map((c, i) => <p key={i}>{c.kind === "mobile" ? "Mobile" : "Email"} · {c.masked} · {c.current ? "Current" : "Historical"}</p>)}
+    {person.identifiers?.map((c, i) => <p key={i}>{patientIdentifierLabel(c.kind)} · ••••{c.last4} · {c.active ? "Active" : "Historical"}</p>)}
   </section>;
 }
 
@@ -63,13 +77,14 @@ export default function PatientDuplicatesPage() {
       if (active) { setSource(null); setMatches([]); setCanonical(""); setHistory([]); setPreview(null); setApprovalId(""); setPassword(""); }
     });
     if (sourceId && hasPermission(user, "registration.review_duplicates")) {
-      void api<{ source: Person; candidates: Person[] }>(`/api/v1/patients/${sourceId}/duplicates/`)
+      void api<{ source: Person; candidates: Person[] }>(`/api/v1/patients/${encodeURIComponent(sourceId)}/duplicates/`)
         .then(r => { if (active) { setSource(r.source); setMatches(r.candidates); } })
         .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : "Review unavailable."); });
     }
     if (historyId && canHistory) {
-      void api<{ merges: History[] }>(`/api/v1/patients/${historyId}/merge-history/`)
-        .then(r => { if (active) setHistory(r.merges); }).catch(() => {});
+      void api<{ merges: History[] }>(`/api/v1/patients/${encodeURIComponent(historyId)}/merge-history/`)
+        .then(r => { if (active) setHistory(r.merges); })
+        .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : "Merge history unavailable."); });
     }
     return () => { active = false; };
   }, [sourceId, historyId, user, canHistory, revision]);
@@ -82,11 +97,11 @@ export default function PatientDuplicatesPage() {
     return () => { active = false; };
   }, [canMerge, revision]);
 
-  async function perform(action: () => Promise<void>) {
+  async function perform(action: () => Promise<void>, keepPreview = false) {
     if (!beginSubmission(inFlight)) return;
     setBusy(true); setError(""); setMessage("");
     try { await action(); }
-    catch (e) { setError(e instanceof Error ? e.message : "The operation could not be completed."); setPreview(null); setPassword(""); }
+    catch (e) { setError(e instanceof Error ? e.message : "The operation could not be completed."); if (!keepPreview) setPreview(null); setPassword(""); }
     finally { inFlight.current = false; setBusy(false); }
   }
   function search(event: FormEvent) {
@@ -112,14 +127,14 @@ export default function PatientDuplicatesPage() {
   function requestPreview(event: FormEvent) {
     event.preventDefault();
     void perform(async () => {
-      const p = await api<Preview>(`/api/v1/patients/${sourceId}/merge-preview/`, {
+      const p = await api<Preview>(`/api/v1/patients/${encodeURIComponent(sourceId)}/merge-preview/`, {
         method: "POST", body: JSON.stringify({ canonical_id: canonical, reason: reason.trim() }) });
       setApprovalId(""); setPreview(p);
     });
   }
   function approvePreview(id: string) {
     void perform(async () => {
-      const p = await api<Preview>(`/api/v1/patients/merge-requests/${id}/preview/`, { method: "POST" });
+      const p = await api<Preview>(`/api/v1/patients/merge-requests/${encodeURIComponent(id)}/preview/`, { method: "POST" });
       setApprovalId(id); setPreview(p);
     });
   }
@@ -128,24 +143,24 @@ export default function PatientDuplicatesPage() {
     if (!preview?.confirmation) return;
     void perform(async () => {
       if (approvalId) {
-        const result = await api<{ canonical_id: string }>(`/api/v1/patients/merge-requests/${approvalId}/approve/`, {
+        const result = await api<{ canonical_id: string }>(`/api/v1/patients/merge-requests/${encodeURIComponent(approvalId)}/approve/`, {
           method: "POST", body: JSON.stringify({ confirmation: preview.confirmation, password }) });
         setMessage("Merge approved. Historical records remain linked to their original patients.");
         setParams({ history: result.canonical_id });
       } else {
-        await api(`/api/v1/patients/${sourceId}/merge-requests/`, { method: "POST",
+        await api(`/api/v1/patients/${encodeURIComponent(sourceId)}/merge-requests/`, { method: "POST",
           body: JSON.stringify({ canonical_id: canonical, reason: reason.trim(), confirmation: preview.confirmation, password }) });
         setMessage("Request submitted for independent approval.");
       }
       setPassword(""); setPreview(null); setApprovalId(""); setRevision(r => r + 1);
-    });
+    }, true);
   }
   if (!canReviewDuplicates(permissions)) return <FeedbackMessage kind="error">Access unavailable.</FeedbackMessage>;
   return <div className="page-stack patient-profile-page">
     <Link to="/patients">Back to patient directory</Link>
     <PageHeader title="Duplicate patient review" description="Review possible matches. A match alone does not establish identity." />
     {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
-    {message && <p role="status">{message}</p>}
+    {message && <FeedbackMessage kind="notice">{message}</FeedbackMessage>}
     {canHistory && <Card><h2>Look up a merged UHID</h2>
       <form onSubmit={lookupHistory}><label>Original UHID<input required maxLength={20} value={lookupUhid}
         onChange={e => setLookupUhid(e.target.value)}/></label><Button disabled={busy}>Look up history</Button></form>
@@ -154,11 +169,11 @@ export default function PatientDuplicatesPage() {
     {!sourceId && hasPermission(user, "registration.review_duplicates") && <Card>
       <form onSubmit={search}><label>Find source patient<input required minLength={3} value={query} onChange={e => setQuery(e.target.value)}/></label>
         <Button disabled={busy}>Search</Button></form>
-      {found.map(p => <p key={p.id}><button type="button" onClick={() => selectSource(p.id)}>{p.uhid} · {p.name}</button></p>)}
+      {found.map(p => <p key={p.id}><Button type="button" variant="secondary" onClick={() => selectSource(p.id)}>{p.uhid} · {p.name}</Button></p>)}
     </Card>}
     {source && <Card><h2>Source · {source.uhid}</h2><p>{source.name}</p>
       <h3>Possible matches</h3>{!matches.length && <p>No matching candidates found.</p>}
-      {matches.map(p => <p key={p.id}>{p.uhid} · {p.name} · {p.dob} {p.sex}</p>)}
+      {matches.map(p => <p key={p.id}>{p.uhid} · {p.name} · {patientDate(p.dob ?? null)} · {patientSexLabel(p.sex ?? "U")}</p>)}
       {canMerge && !preview && <form onSubmit={searchCanonical}>
         <label>Find another canonical patient<input required minLength={3} value={canonicalQuery} onChange={e => setCanonicalQuery(e.target.value)}/></label>
         <Button disabled={busy}>Search</Button></form>}
@@ -170,8 +185,8 @@ export default function PatientDuplicatesPage() {
     </Card>}
     {canMerge && <Card><h2>Requests awaiting your approval</h2>
       {!pending.length && <p>No pending requests from other staff.</p>}
-      {pending.map(r => <p key={r.id}>{r.source} → {r.canonical} · {r.requester}{" "}
-        <button type="button" disabled={busy} onClick={() => approvePreview(r.id)}>Review request</button></p>)}
+      {pending.map(r => <p key={r.id}>{r.source} → {r.canonical} · Requested by {r.requester} · Expires {patientDateTime(r.expires_at)}{" "}
+        <Button type="button" variant="secondary" disabled={busy} onClick={() => approvePreview(r.id)}>Review request</Button></p>)}
     </Card>}
     {preview && <Card><h2>{approvalId ? "Independent approval" : "Review merge request"}</h2>
       <div className="patient-detail-grid"><Comparison title="Source" person={preview.source}/><Comparison title="Canonical" person={preview.canonical}/></div>
@@ -180,18 +195,20 @@ export default function PatientDuplicatesPage() {
       {Object.entries(preview.dependencies_by_patient ?? {}).map(([id, d]) => <section key={id}>
         <strong>{id === preview.source.id ? "Source" : "Canonical"}</strong>
         <p>Portal account: {d.portal_account ? "Present" : "None"}</p>
-        <p>Appointments: {Object.entries(d.appointments).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(", ") || "None"}</p>
-        <p>Consent: {d.consents.map(c => `${c.kind} (${c.withdrawn ? "withdrawn" : "active"})`).join(", ") || "None"}</p>
+        <p>Appointments: {Object.entries(d.appointments).filter(([, n]) => n > 0).map(([k, n]) => `${k.replaceAll("_", " ")}: ${n}`).join(", ") || "None"}</p>
+        <p>Consent: {d.consents.map(c => `${c.kind.replaceAll("_", " ")} (${c.withdrawn ? "withdrawn" : "active"})`).join(", ") || "None"}</p>
       </section>)}
-      {Object.entries(preview.counts).map(([k,v]) => <p key={k}>{k}: {v}</p>)}
+      {Object.entries(preview.counts).map(([k,v]) => <p key={k}>{countLabels[k] ?? k.replaceAll("_", " ")}: {v}</p>)}
       {preview.warnings.map(w => <p key={w}>{w}</p>)}{preview.blockers.map(w => <p role="alert" key={w}>{w}</p>)}
-      <form onSubmit={confirm}><label>Current password<input type="password" autoComplete="current-password" required
+      <form onSubmit={confirm}><label>Current password *<input type="password" autoComplete="current-password" required
         value={password} onChange={e => setPassword(e.target.value)}/></label>
-        <Button disabled={busy || !preview.confirmation || !password}>{approvalId ? "Approve merge" : "Submit for approval"}</Button>
-        <button type="button" disabled={busy} onClick={() => { setPreview(null); setPassword(""); }}>Cancel</button>
+        <div className="patient-profile-actions">
+          <Button disabled={busy || !preview.confirmation || !password}>{approvalId ? "Approve merge" : "Submit for approval"}</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={() => { setPreview(null); setPassword(""); setError(""); }}>Cancel</Button>
+        </div>
       </form></Card>}
     {canHistory && history.length > 0 && <Card><h2>Merge history</h2>{history.map(h => <div key={h.id}>
       <p>{h.source} → <Link to={`/patients/${h.canonical_id}`}>{h.canonical}</Link></p>
-      <p>{h.reason} · {h.requester} / {h.approver} · {new Date(h.merged_at).toLocaleString()}</p></div>)}</Card>}
+      <p>{h.reason} · {h.requester} / {h.approver} · {patientDateTime(h.merged_at)}</p></div>)}</Card>}
   </div>;
 }

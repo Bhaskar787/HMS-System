@@ -8,9 +8,10 @@ import { Button, Card, PageHeader } from "../../../shared/components/ui";
 import FeedbackMessage from "../../../shared/components/FeedbackMessage";
 import { accessDepartments, accessGrants, accessRequests, applyAccess, previewAccess,
   purposes, decisions, revocations, type AccessGrant, type AccessRequest, type DepartmentChoice } from "../accessApi";
+import { patientDateTime } from "../patientFormatting";
 
 type PendingAction = { title: string; resource: string; path: string; body: object; reason: string; options: { value: string; label: string }[]; dependencies: string[] };
-const dateText = (value: string) => new Date(value).toLocaleString();
+const dateText = (value: string) => patientDateTime(value);
 
 export default function PatientAccessPage() {
   const { user } = useAuth();
@@ -80,9 +81,12 @@ export default function PatientAccessPage() {
   }
   function decide(row: AccessRequest, action: "approve" | "reject") {
     const path = "/requests/" + row.id;
+    const effectiveReason = action === "approve"
+      ? "appropriate_access"
+      : (reason === "appropriate_access" ? (decisions.find(r => r.value !== "appropriate_access")?.value ?? reason) : reason);
     void prepare(action === "approve" ? "Approve access" : "Reject access", "Request " + row.id,
-      path + "/preview/", path + "/decide/", { action, reason }, decisions.filter(r => action === "approve"
-        ? r.value === "appropriate_access" : r.value !== "appropriate_access"), reason);
+      path + "/preview/", path + "/decide/", { action, reason: effectiveReason }, decisions.filter(r => action === "approve"
+        ? r.value === "appropriate_access" : r.value !== "appropriate_access"), effectiveReason);
   }
   function revoke(row: AccessGrant) {
     const path = "/grants/" + row.id;
@@ -91,11 +95,12 @@ export default function PatientAccessPage() {
   }
   if (!allowed || (loadResult?.key === loadKey && loadResult.state === "denied"))
     return <FeedbackMessage kind="error">Department access requires an active staff profile in this facility and the appropriate registration permissions. Contact your hospital administrator.</FeedbackMessage>;
-  if (!loadResult || loadResult.key !== loadKey)
+  if (!loadResult)
     return <p role="status">Loading department access…</p>;
   if (loadResult.state === "error")
     return <FeedbackMessage kind="error">Department access could not be loaded. <Button variant="secondary" onClick={() => setRevision(v => v + 1)}>Retry</Button></FeedbackMessage>;
   const departmentName = (id: number) => departments.find(d => d.id === id)?.name ?? "Department " + id;
+  const pageRefreshing = loadResult.key !== loadKey;
 
   return <div className="page-stack">
     <PageHeader eyebrow="Patient authorization" title="Department access" description="Request, independently approve and revoke time-limited access to patient records." />
@@ -103,15 +108,15 @@ export default function PatientAccessPage() {
     {notice && <FeedbackMessage kind="notice">{notice}</FeedbackMessage>}
     {canRequest && <Card><h2>Request access</h2><p>Use an already authorized patient reference. If you cannot find the patient, contact central registration.</p>
       <form className="form-grid" onSubmit={requestAccess}>
-        <label>Patient reference<input required value={patient} onChange={e => setPatient(e.target.value)} /></label>
-        <label>Department<select required value={department} onChange={e => setDepartment(e.target.value)}><option value="">Select department</option>
+        <label>Patient reference (UUID) *<input required value={patient} onChange={e => setPatient(e.target.value)} /></label>
+        <label>Department *<select required value={department} onChange={e => setDepartment(e.target.value)}><option value="">Select department</option>
           {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         <label>Purpose<select value={purpose} onChange={e => setPurpose(e.target.value)}>{purposes.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}</select></label>
-        <label>Access expires<input type="datetime-local" required value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
+        <label>Access expires *<input type="datetime-local" required value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
         <Button disabled={busy}>Review request</Button>
       </form></Card>}
-    <Card><h2>Access requests</h2>{canDecide && <label>Decision reason<select value={reason} onChange={e => setReason(e.target.value)}>
-      {decisions.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}</select></label>}
+    <Card><h2>Access requests</h2>{canDecide && <label>Rejection reason<select value={reason === "appropriate_access" ? (decisions.find(r => r.value !== "appropriate_access")?.value ?? "") : reason} onChange={e => setReason(e.target.value)}>
+      {decisions.filter(r => r.value !== "appropriate_access").map(r => <option key={r.value} value={r.value}>{r.label}</option>)}</select></label>}
       {!requests.length && <p>No visible requests.</p>}
       {requests.map(row => <div className="patient-section-help" key={row.id}>
         <p>{departmentName(row.department_id)} · {row.status} · {row.purpose.replaceAll("_", " ")}</p>
@@ -119,14 +124,11 @@ export default function PatientAccessPage() {
         <p>Requested by staff #{row.requester_id} · {dateText(row.created_at)}{row.decision_reason && ` · ${row.decision_reason.replaceAll("_", " ")}`}</p>
         {canDecide && row.status === "pending" && row.requester_id !== user?.id
           && user?.staff?.department !== departments.find(d => d.id === row.department_id)?.code && <div className="patient-profile-actions">
-          <Button disabled={busy || reason !== "appropriate_access"} onClick={() => decide(row, "approve")}>Approve</Button>
-          <Button variant="secondary" disabled={busy} onClick={() => {
-            if (reason === "appropriate_access") { setError("Select a rejection reason first."); return; }
-            decide(row, "reject");
-          }}>Reject</Button></div>}
+          <Button disabled={busy || pageRefreshing} onClick={() => decide(row, "approve")}>Approve</Button>
+          <Button variant="secondary" disabled={busy || pageRefreshing} onClick={() => decide(row, "reject")}>Reject</Button></div>}
       </div>)}
-      <div className="patient-profile-actions"><Button variant="secondary" disabled={requestPage === 1} onClick={() => setRequestPage(p => p - 1)}>Previous requests</Button>
-        <Button variant="secondary" disabled={!moreRequests} onClick={() => setRequestPage(p => p + 1)}>Next requests</Button></div></Card>
+      <div className="patient-profile-actions"><Button variant="secondary" disabled={pageRefreshing || requestPage === 1} onClick={() => setRequestPage(p => p - 1)}>Previous requests</Button>
+        <Button variant="secondary" disabled={pageRefreshing || !moreRequests} onClick={() => setRequestPage(p => p + 1)}>Next requests</Button></div></Card>
     <Card><h2>Grants and history</h2>{canRevoke && <label>Revocation reason<select value={revokeReason} onChange={e => setRevokeReason(e.target.value)}>
       {revocations.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}</select></label>}{!grants.length && <p>No visible grants.</p>}
       {grants.map(row => {

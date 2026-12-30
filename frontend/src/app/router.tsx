@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createBrowserRouter, useLocation, useNavigate } from "react-router-dom";
+import { createBrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense, useState } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
 import { AdminFeatureAccessRoute, AuthenticatedRoute, FacilityAuditRoute, ModuleRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
@@ -53,10 +53,13 @@ function LoginRoute() {
   const [facility, setFacility] = useState(savedFacility);
   const [error, setError] = useState<string | null>(null);
   const location = useLocation();
-  const [audience, setAudience] = useState<"staff" | "patient">(() => (location.state as { audience?: string } | null)?.audience === "patient" ? "patient" : "staff");
-  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
+  const requestedAudience = (location.state as { audience?: string } | null)?.audience === "patient" ? "patient" : "staff";
+  const [audienceChoice, setAudienceChoice] = useState<{ key: string; value: "staff" | "patient" } | null>(null);
+  const audience = audienceChoice?.key === location.key ? audienceChoice.value : requestedAudience;
+  const fromState = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
+  const from = fromState?.pathname ? `${fromState.pathname}${fromState.search ?? ""}${fromState.hash ?? ""}` : undefined;
   const navigate = useNavigate();
-  return <LoginPage facility={facility} audience={audience} onAudienceChange={next => { if (next === "staff" && user) navigate(routes.home, { replace: true }); else setAudience(next); }} externalError={error} onFacilityChange={setFacility} onSubmit={async (username, password) => { try { const setup = await signIn(username, password, facility); if (setup) { navigate(routes.setupPassword, { replace: true, state: { setupAuthorization: setup } }); return; } navigate(from ?? routes.home, { replace: true }); } catch (reason) { setError(reason instanceof Error ? reason.message : "Login failed"); throw reason; } }} />;
+  return <LoginPage facility={facility} audience={audience} onAudienceChange={next => { setError(null); if (next === "staff" && user) navigate(routes.home, { replace: true }); else setAudienceChoice({ key: location.key, value: next }); }} externalError={error} onFacilityChange={setFacility} onSubmit={async (username, password) => { setError(null); try { const setup = await signIn(username, password, facility); if (setup) { navigate(routes.setupPassword, { replace: true, state: { setupAuthorization: setup } }); return; } navigate(from ?? routes.home, { replace: true }); } catch (reason) { setError(reason instanceof Error ? reason.message : "Sign-in failed. Please try again."); throw reason; } }} />;
 }
 
 export const router = createBrowserRouter([
@@ -66,6 +69,7 @@ export const router = createBrowserRouter([
     { path: "appointments", element: <PortalAppointmentsPage /> },
     { path: "reports", element: <PortalReportsPage /> },
     { path: "reports/:versionId", element: <PortalReportsPage /> },
+    { path: "*", element: <section className="portal-panel"><h1>Page not found</h1><p className="portal-muted">We couldn’t find that patient portal page.</p><div className="portal-actions"><Link className="portal-secondary" to="/portal">Back to portal</Link></div></section> },
   ] },
   { path: routes.setupPassword, element: <PasswordSetupPage /> },
   { path: routes.legacySetupPassword, element: <PasswordSetupPage /> },
@@ -74,7 +78,7 @@ export const router = createBrowserRouter([
   { path: routes.ticketStatus, element: <PublicTicketPage /> },
   { element: <PublicOnlyRoute />, children: [{ path: routes.login, element: <LoginRoute /> }] },
   { element: <AuthenticatedRoute />, children: [{ element: <AuthenticatedLayout />, children: [
-    { index: true, element: <Suspense fallback={<main className="dashboard-route-loading" role="status">Loading your hospital workspace…</main>}><DashboardPage /></Suspense> },
+    { index: true, element: <Suspense fallback={<div className="dashboard-route-loading" role="status">Loading your hospital workspace…</div>}><DashboardPage /></Suspense> },
     { element: <SystemSuperuserRoute />, children: [{ path: routes.access, element: <AdministrationPage /> }] },
     { element: <SystemSuperuserRoute />, children: [{ path: routes.facilities, element: <FacilityManagementPage /> }] },
     { element: <ModuleRoute module="admin" />, children: [

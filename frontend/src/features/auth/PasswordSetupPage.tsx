@@ -10,18 +10,19 @@ function SetupField({ label, value, onChange }: {
   label: string; value: string; onChange: (value: string) => void;
 }) {
   const [visible, setVisible] = useState(false);
-  return <label className="auth-field">
-    <span>{label}</span>
+  const inputId = `setup-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  return <div className="auth-field">
+    <label htmlFor={inputId}>{label}</label>
     <span className="auth-input-wrap">
       <LockKeyhole aria-hidden="true" />
-      <input type={visible ? "text" : "password"} autoComplete="new-password" required
+      <input id={inputId} type={visible ? "text" : "password"} autoComplete="new-password" required aria-required="true"
         value={value} onChange={event => onChange(event.target.value)}
         placeholder={label === "New password" ? "Enter a new password" : "Re-enter your password"} />
       <button className="password-toggle" type="button" aria-pressed={visible}
         aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
         onClick={() => setVisible(!visible)}>{visible ? "Hide" : "Show"}</button>
     </span>
-  </label>;
+  </div>;
 }
 
 export function PasswordSetupPage() {

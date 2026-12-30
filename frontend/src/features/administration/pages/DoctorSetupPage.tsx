@@ -51,6 +51,7 @@ export default function DoctorSetupPage({ scope = "facility" }: { scope?: "facil
   const requestedStaffCode = new URLSearchParams(location.search).get("staffCode");
   const [doctors, setDoctors] = useState<DoctorSetup[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [schedules, setSchedules] = useState<ClinicalSchedule[]>([]);
   const [departments, setDepartments] = useState<DepartmentChoice[]>([]);
   const [staffCode, setStaffCode] = useState("");
@@ -81,6 +82,7 @@ export default function DoctorSetupPage({ scope = "facility" }: { scope?: "facil
   const scheduleDoctors = useMemo(() => doctors.filter((doctor) => doctor.practitioner_id && doctor.setup_state !== "registration_expired"), [doctors]);
 
   const load = useCallback(async () => {
+    setLoadError("");
     const [doctorRows, scheduleRows, departmentRows] = await Promise.all([
       fetchDoctorSetup(isSelf ? "self" : "facility"), fetchClinicalSchedules(isSelf ? "self" : "facility"), fetchClinicalDepartments(isSelf ? "self" : "facility"),
     ]);
@@ -92,7 +94,7 @@ export default function DoctorSetupPage({ scope = "facility" }: { scope?: "facil
     setScheduleStaffCode(scheduleDoctor?.staff_code ?? "");
     setDepartmentCode(departmentRows.find(d => d.code === scheduleDoctor?.department_code)?.code ?? (departmentRows.length === 1 ? departmentRows[0].code : ""));
   }, [isSelf, requestedStaffCode, workflow]);
-  useEffect(() => { void Promise.resolve().then(load).catch((reason: Error) => toast.error(reason.message)); }, [load]);
+  useEffect(() => { void Promise.resolve().then(load).catch((reason: Error) => { setLoadError(reason.message); toast.error(reason.message); }); }, [load]);
 
   async function savePractitioner(event: FormEvent) {
     event.preventDefault(); setBusy(true);
@@ -163,7 +165,7 @@ export default function DoctorSetupPage({ scope = "facility" }: { scope?: "facil
     />
     {isWorkflowPage && <Link className="button button-secondary doctor-workflow-back" to={isSelf ? routes.myClinicalSetup : routes.doctors}><span aria-hidden="true">←</span> Back to doctor setup</Link>}
     {workflow && !isWorkflowPage && <Card><h2>Setup page not found</h2><p className="lead">Choose registration or clinic hours from Doctor Setup.</p><Link className="button button-secondary" to={isSelf ? routes.myClinicalSetup : routes.doctors}>Back to Doctor Setup</Link></Card>}
-    {!loaded && <Card><p className="loading-state" role="status">Loading doctor setup…</p></Card>}
+    {!loaded && (loadError ? <Card><p role="alert">{loadError}</p><Button type="button" variant="secondary" onClick={() => void load().catch((reason: Error) => { setLoadError(reason.message); toast.error(reason.message); })}>Retry</Button></Card> : <Card><p className="loading-state" role="status">Loading doctor setup…</p></Card>)}
 
     {!isWorkflowPage && !workflow && (isSelf ? <Card className="clinical-setup-explainer"><h2>Your setup stays linked to your staff account</h2><p>Use your verified professional registration details, then set the clinic days and hours when appointments should be offered. Your facility and department come from your staff profile.</p></Card> : <Card className="clinical-setup-explainer"><h2>Three steps, one staff record</h2><ol><li><strong>Assign Doctor role</strong><span>In Staff assignments, give the staff member the Doctor role and select their department.</span></li><li><strong>Add practitioner registration</strong><span>Record the relevant council and registration number for that same staff member.</span></li><li><strong>Set weekly clinic hours</strong><span>Choose a department, weekday, session times and slot length. The system generates upcoming appointment slots.</span></li></ol><p>The role is for permissions; practitioner registration is clinical identity. No duplicate staff account is created here.</p></Card>)}
 

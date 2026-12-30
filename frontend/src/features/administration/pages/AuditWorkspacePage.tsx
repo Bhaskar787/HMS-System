@@ -4,8 +4,9 @@ import { useAuth } from "../../auth/AuthProvider";
 import { authorizationScope } from "../../auth/access";
 import { api, facilityApi } from "../../../shared/api/client";
 import { ApiError } from "../../../shared/api/session";
-import { PageHeader, Card } from "../../../shared/components/ui";
+import { Button, PageHeader, Card } from "../../../shared/components/ui";
 import { RBACWorkspaceTabs } from "../components/RBACWorkspaceTabs";
+import { safeEventMetadata } from "../rbacPresentation";
 
 type Kind = "history" | "events";
 type Row = {
@@ -75,19 +76,19 @@ function AuditTable({ kind }: { kind: Kind }) {
       {["date_from", "date_to"].map(key => <label key={key}>{key === "date_from" ? "From date" : "To date"}<input type="date" value={input[key] ?? ""} onChange={e => update(key, e.target.value)} /></label>)}
       <label>Sort<select value={input.sort} onChange={e => update("sort", e.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
       <label>Page size<select value={input.page_size} onChange={e => update("page_size", e.target.value)}>{[25, 50, 100].map(n => <option key={n}>{n}</option>)}</select></label>
-      <button type="button" onClick={() => { setSelected(null); setInput({ page_size: "25", sort: "newest" }); }}>Clear filters</button>
+      <Button type="button" variant="secondary" onClick={() => { setSelected(null); setInput({ page_size: "25", sort: "newest" }); }}>Clear filters</Button>
     </div>
-    {loading ? <p role="status">Loading audit records…</p> : error ? <p role="alert">{error}</p> :
+    {error ? <p role="alert">{error}</p> : !page && loading ? <p role="status">Loading audit records…</p> :
       !page?.results.length ? <p>No matching records.</p> : <div className="table-wrap"><table className="data-table">
-        <thead><tr>{(kind === "history" ? ["Role", "Changed by", "Scope", "Added", "Removed", "Time", "Details"] : ["Actor", "Action", "Resource", "Result", "Details", "Time", "View"]).map(h => <th key={h}>{h}</th>)}</tr></thead>
+        <thead><tr>{(kind === "history" ? ["Role", "Changed by", "Scope", "Added", "Removed", "Time", "Details"] : ["Actor", "Action", "Resource", "Result", "Details", "Time", "View"]).map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead>
         <tbody>{page.results.map(row => <tr key={row.id}>{kind === "history" ? <>
           <td>{row.role}</td><td>{row.changed_by}</td><td>{row.scope}</td><td>{row.added?.length}</td><td>{row.removed?.length}</td><td>{time(row.changed_at)}</td>
-        </> : <><td>{row.actor ?? "System"}</td><td>{row.action?.replace(/[._]/g, " ")}</td><td>{row.resource_type || "—"}{row.target_reference ? " · " + row.target_reference : ""}</td><td>{row.result}</td><td>{Object.entries(row.metadata ?? {}).map(([k, v]) => k + ": " + String(v)).join(" · ") || "—"}</td><td>{time(row.created_at)}</td></>}
-          <td><button type="button" onClick={event => { detailTrigger.current = event.currentTarget; setSelected(row); }}>View details</button></td></tr>)}</tbody>
+        </> : <><td>{row.actor ?? "System"}</td><td>{row.action?.replace(/[._]/g, " ")}</td><td>{row.resource_type?.replaceAll("_", " ") || "—"}{row.target_reference ? " · " + row.target_reference : ""}</td><td>{row.result}</td><td>{safeEventMetadata(row.metadata ?? {}).join(" · ") || "—"}</td><td>{time(row.created_at)}</td></>}
+          <td><Button type="button" variant="secondary" onClick={event => { detailTrigger.current = event.currentTarget; setSelected(row); }}>View details</Button></td></tr>)}</tbody>
       </table></div>}
     <div className="audit-pagination">
-      <button disabled={loading || !page?.previous} onClick={() => { setSelected(null); setCursor(page?.previous ?? ""); }}>Previous</button>
-      <button disabled={loading || !page?.next} onClick={() => { setSelected(null); setCursor(page?.next ?? ""); }}>Next</button>
+      <Button type="button" variant="secondary" disabled={loading || !page?.previous} onClick={() => { setSelected(null); setCursor(page?.previous ?? ""); }}>Previous</Button>
+      <Button type="button" variant="secondary" disabled={loading || !page?.next} onClick={() => { setSelected(null); setCursor(page?.next ?? ""); }}>Next</Button>
     </div>
     <Dialog.Root open={selected !== null} onOpenChange={open => { if (!open) setSelected(null); }}>
       <Dialog.Portal>
@@ -99,7 +100,7 @@ function AuditTable({ kind }: { kind: Kind }) {
               <Dialog.Title>{kind === "history" ? "Permission change details" : "Security event details"}</Dialog.Title>
               <Dialog.Description>Read-only audit record · Nepal time</Dialog.Description>
             </div>
-            <Dialog.Close asChild><button type="button" aria-label="Close details">Close</button></Dialog.Close>
+            <Dialog.Close asChild><Button type="button" variant="secondary" aria-label="Close details">Close</Button></Dialog.Close>
           </div>
           {selected && (kind === "history" ? <>
             <dl className="audit-detail-list">

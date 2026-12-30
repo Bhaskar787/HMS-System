@@ -62,7 +62,7 @@ function shortcutIcon(title: string) {
 function MetricCard({ label, value, hint, icon: Icon, tone, loading }: { label: string; value: number | null; hint: string; icon: typeof Activity; tone: string; loading: boolean }) {
   return <article className="hms-metric-card">
     <div className={`hms-metric-icon ${tone}`}><Icon size={19} strokeWidth={1.8}/></div>
-    <div className="hms-metric-label">{label}<span className="hms-metric-help" title={hint}>i</span></div>
+    <div className="hms-metric-label">{label}<button type="button" className="hms-metric-help" aria-label={`${label}: ${hint}`} title={hint}>i</button></div>
     <div className="hms-metric-value" aria-live="polite">{loading ? <span className="hms-value-skeleton"/> : value === null ? "—" : value.toLocaleString()}</div>
     <p>{hint}</p>
   </article>;
@@ -87,7 +87,7 @@ function DayPicker({ date, setDate, today }: { date: string; setDate: (value: st
       <Select.Portal><Select.Content className="hms-select-content" position="popper" sideOffset={6}><Select.Viewport>
         <Select.Item className="hms-select-item" value="today"><Select.ItemText>Today</Select.ItemText><Select.ItemIndicator><Check size={14}/></Select.ItemIndicator></Select.Item>
         <Select.Item className="hms-select-item" value="tomorrow"><Select.ItemText>Tomorrow</Select.ItemText><Select.ItemIndicator><Check size={14}/></Select.ItemIndicator></Select.Item>
-        <Select.Item className="hms-select-item" value="custom"><Select.ItemText>Selected date</Select.ItemText><Select.ItemIndicator><Check size={14}/></Select.ItemIndicator></Select.Item>
+        {preset === "custom" && <Select.Item className="hms-select-item" value="custom"><Select.ItemText>{shortDate(date)}</Select.ItemText><Select.ItemIndicator><Check size={14}/></Select.ItemIndicator></Select.Item>}
       </Select.Viewport></Select.Content></Select.Portal>
     </Select.Root>
     <Popover.Root>

@@ -38,6 +38,7 @@ export function useAdministration({ onError, onNotice, onAccessChanged }: UseAdm
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingPermissions, setSavingPermissions] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const [selectedRole, setSelectedRole] = useState("");
   const selectedRoleRef = useRef("");
   const [editedPermissions, setEditedPermissions] = useState<string[]>([]);
@@ -118,7 +119,9 @@ export function useAdministration({ onError, onNotice, onAccessChanged }: UseAdm
 
   async function onAssign(event: FormEvent) {
     event.preventDefault();
+    if (assigning) return;
     onError(null);
+    setAssigning(true);
     try {
       await assignRole({
         staff_code: staffCode,
@@ -130,9 +133,10 @@ export function useAdministration({ onError, onNotice, onAccessChanged }: UseAdm
       setAssignments(await fetchAssignments());
       await onAccessChanged?.();
       onNotice(`Assigned ${assignmentRole} to ${staff.find((row) => row.staff_code === staffCode)?.full_name ?? staffCode}.`);
+      setStaffCode(""); setAssignmentDepartment(""); setValidFrom(""); setValidTo("");
     } catch (reason) {
       onError(reason instanceof Error ? reason.message : "Could not assign role");
-    }
+    } finally { setAssigning(false); }
   }
 
   async function onRevoke(assignment: RoleAssignment) {
@@ -149,7 +153,7 @@ export function useAdministration({ onError, onNotice, onAccessChanged }: UseAdm
 
   return {
     modules, setModules, matrix, setMatrix, staff, departments, assignments, setAssignments, roles, permissionCodes,
-    loading, loadError, savingPermissions,
+    loading, loadError, savingPermissions, assigning,
     selectedRole, editedPermissions, staffCode, setStaffCode, assignmentRole, setAssignmentRole,
     assignmentDepartment, setAssignmentDepartment, validFrom, setValidFrom, validTo, setValidTo,
     load, onRoleSelect, toggleRolePermission, onSaveRolePermissions, onAssign, onRevoke,

@@ -1,4 +1,7 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { staffLifecycleMenu } from "../../../shared/components/lifecyclePresentation";
+import { assignmentStatus } from "../rbacPresentation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -30,12 +33,18 @@ function accountLabel(item: StaffAccount) {
 }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section className="dialog staff-modal" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="staff-modal-heading"><h2>{title}</h2><button className="staff-modal-close" type="button" aria-label="Close" onClick={onClose}>×</button></div>
-      {children}
-    </section>
-  </div>;
+  return <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="dialog-backdrop" />
+      <Dialog.Content className="dialog staff-modal" aria-describedby={undefined}>
+        <div className="staff-modal-heading">
+          <Dialog.Title asChild><h2>{title}</h2></Dialog.Title>
+          <Dialog.Close asChild><button className="staff-modal-close" type="button" aria-label="Close">×</button></Dialog.Close>
+        </div>
+        {children}
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
 }
 
 export function StaffAccountManagement({ admin }: Props) {
@@ -53,9 +62,8 @@ export function StaffAccountManagement({ admin }: Props) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [assignTarget, setAssignTarget] = useState<StaffAccount | null>(null);
-  const [menuTarget, setMenuTarget] = useState<StaffAccount | null>(null);
-  const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
   const [editTarget, setEditTarget] = useState<StaffAccount | null>(null);
+  const [editForm, setEditForm] = useState({ full_name: "", email: "", designation: "", phone: "" });
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [lifecycleTarget, setLifecycleTarget] = useState<LifecycleTarget | null>(null);
   const [resetTarget, setResetTarget] = useState<StaffAccount | null>(null);
@@ -115,25 +123,13 @@ export function StaffAccountManagement({ admin }: Props) {
   const staffAssignments = useMemo(() => admin.assignments.filter((item) => item.staff_code === staffCode), [admin.assignments, staffCode]);
   const isCreateRoute = location.pathname === routes.staffCreate;
 
-  function toggleRowMenu(item: StaffAccount, button: HTMLButtonElement) {
-    if (menuTarget?.staff_code === item.staff_code) { setMenuTarget(null); return; }
-    const rect = button.getBoundingClientRect();
-    const menuWidth = 195;
-    const leftOfButton = rect.left - menuWidth - 8;
-    setMenuPosition({
-      top: Math.max(8, Math.min(rect.top, window.innerHeight - 220)),
-      left: leftOfButton >= 8 ? leftOfButton : Math.min(rect.right + 8, window.innerWidth - menuWidth - 8),
-    });
-    setMenuTarget(item);
-  }
-
   async function createAccount(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
     try {
       const result = await createStaffAccount({ staff_code: staffCodeInput.trim(), username: username.trim(), email: email.trim(), email_confirmed: emailConfirmed, full_name: fullName.trim(), designation: designation.trim(), phone: phone.trim(), department, role });
 
       navigate(routes.staff, { replace: true });
-      setStaffCodeInput(""); setUsername(""); setEmail(""); setFullName(""); setDesignation(""); setPhone(""); setDepartment("");
+      setStaffCodeInput(""); setUsername(""); setEmail(""); setFullName(""); setDesignation(""); setPhone(""); setDepartment(managedDepartment ?? "");
       await load();
       setEmailConfirmed(false);
       if (result.delivery_status === "sent") toast.success("Staff account created and invitation sent");
@@ -145,7 +141,7 @@ export function StaffAccountManagement({ admin }: Props) {
   async function saveProfile(event: FormEvent) {
     event.preventDefault(); if (!editTarget) return; setBusy(true);
     try {
-      await updateStaffProfile(editTarget.staff_code, { full_name: fullName.trim(), email: email.trim(), phone: editTarget.phone, designation: designation.trim() });
+      await updateStaffProfile(editTarget.staff_code, { full_name: editForm.full_name.trim(), email: editForm.email.trim(), phone: editForm.phone.trim(), designation: editForm.designation.trim() });
       await load(); setEditTarget(null); toast.success("Staff profile updated");
     } catch (reason) { toast.error(reason instanceof Error ? reason.message : "Could not update staff profile"); }
     finally { setBusy(false); }
@@ -204,30 +200,64 @@ export function StaffAccountManagement({ admin }: Props) {
   }
 
   function openEdit(item: StaffAccount) {
-    setEditTarget(item); setFullName(item.full_name); setEmail(item.email); setDesignation(item.designation); setDepartment(item.department ?? "");
+    setEditTarget(item);
+    setEditForm({ full_name: item.full_name, email: item.email, designation: item.designation, phone: item.phone ?? "" });
   }
 
+  async function handleRevokeSessions(item: StaffAccount) {
+    setBusy(true);
+    try {
+      await revokeStaffSessions(item.staff_code);
+      toast.success("Sessions revoked");
+      setSessionTarget(null);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Could not revoke sessions");
+    } finally { setBusy(false); }
+  }
+
+  const sharedModals = <>
+    {assignTarget && <Modal title={`Assign role · ${assignTarget.full_name}`} onClose={() => setAssignTarget(null)}><p className="hint">This adds access to the existing staff account; it does not create another person or login.</p><form className="form-grid staff-modal-form" onSubmit={(event) => void submitRole(event)}><label>Role *<SelectInput required value={assignmentRole} onChange={(event) => setAssignmentRole(event.target.value)}>{roles.filter((item) => allowedRoles.includes(item.name)).map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</SelectInput></label><label>Department (optional)<SelectInput value={assignmentDepartment} onChange={(event) => setAssignmentDepartment(event.target.value)}>{!managedDepartment && <option value="">Facility-wide</option>}{departments.map((item) => <option key={item.code} value={item.code}>{item.name} · {item.code}</option>)}</SelectInput></label><label>Valid from<TextInput type="date" value={validFrom} onChange={(event) => setValidFrom(event.target.value)} /></label><label>Expiry date (optional)<TextInput type="date" min={validFrom || undefined} value={validTo} onChange={(event) => setValidTo(event.target.value)} /></label><div className="staff-modal-actions"><Button type="button" variant="secondary" onClick={() => setAssignTarget(null)}>Cancel</Button><Button disabled={busy}>{busy ? "Assigning…" : "Assign role"}</Button></div></form></Modal>}
+    {editTarget && <Modal title={`Edit profile · ${editTarget.full_name}`} onClose={() => setEditTarget(null)}><form className="form-grid staff-modal-form" onSubmit={(event) => void saveProfile(event)}><label>Full name *<TextInput required value={editForm.full_name} onChange={(event) => setEditForm((f) => ({ ...f, full_name: event.target.value }))} /></label><label>Email<TextInput type="email" value={editForm.email} onChange={(event) => setEditForm((f) => ({ ...f, email: event.target.value }))} /></label><label>Designation<TextInput value={editForm.designation} onChange={(event) => setEditForm((f) => ({ ...f, designation: event.target.value }))} /></label><label>Phone<TextInput type="tel" value={editForm.phone} onChange={(event) => setEditForm((f) => ({ ...f, phone: event.target.value }))} /></label><div className="staff-modal-actions"><Button type="button" variant="secondary" onClick={() => setEditTarget(null)}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save profile"}</Button></div></form></Modal>}
+    {lifecycleTarget && <LifecycleActionDialog target={lifecycleTarget} onClose={() => setLifecycleTarget(null)}
+      onComplete={async () => { await load(); admin.setAssignments(await fetchAssignments()); await admin.refreshAccess?.(); toast.success("Staff lifecycle updated"); }} />}
+    <ConfirmDialog open={Boolean(confirmAction)} title="Revoke this role assignment?" description={confirmAction ? `This ends ${confirmAction.assignment.role} access for ${confirmAction.assignment.staff_name}. The assignment remains in the audit history.` : undefined} confirmLabel={busy ? "Revoking…" : "Revoke role"} confirmDisabled={busy} onConfirm={() => void confirmSensitiveAction()} onCancel={() => { if (!busy) setConfirmAction(null); }} />
+    {resetTarget && <Modal title={needsReset(resetTarget) ? "Send password reset" : "Resend invitation"} onClose={() => setResetTarget(null)}>
+      <p>Send instructions to the confirmed work email for {resetTarget.full_name}.</p>
+      {waitSeconds > 0 && <p className="hint" role="status">A staff email was recently sent or attempted. Please wait {waitSeconds} seconds before sending again.</p>}
+      <label><input type="checkbox" checked={emailConfirmed} onChange={(event) => setEmailConfirmed(event.target.checked)} /> I confirmed the work email.</label>
+      {needsReset(resetTarget) && <label><input type="checkbox" checked={identityVerified} onChange={(event) => setIdentityVerified(event.target.checked)} /> I verified the staff member’s identity.</label>}
+      <div className="staff-modal-actions"><Button type="button" variant="secondary" onClick={() => setResetTarget(null)}>Cancel</Button>
+      <Button type="button" disabled={busy || waitSeconds > 0 || !emailConfirmed || (needsReset(resetTarget) && !identityVerified)} onClick={() => void issuePasswordLink(resetTarget)}>{busy ? "Sending…" : waitSeconds > 0 ? `Send in ${waitSeconds}s` : "Send email"}</Button></div>
+    </Modal>}
+    {sessionTarget && <Modal title="Revoke staff sessions" onClose={() => { if (!busy) setSessionTarget(null); }}>
+      <p>Sign {sessionTarget.full_name} out of all active sessions?</p>
+      <div className="staff-modal-actions"><Button type="button" variant="secondary" disabled={busy} onClick={() => setSessionTarget(null)}>Cancel</Button>
+      <Button type="button" variant="danger" disabled={busy} onClick={() => void handleRevokeSessions(sessionTarget)}>{busy ? "Revoking…" : "Revoke sessions"}</Button></div>
+    </Modal>}
+  </>;
+
   if (staffCode) {
-    if (loading) return <Card><p>Loading staff profile…</p></Card>;
+    if (loading) return <Card><p role="status">Loading staff profile…</p></Card>;
     if (!currentStaff) return <Card><h2>Staff profile not found</h2><p>This staff account is not available in the current facility.</p><Link to={routes.staff}>Back to staff</Link></Card>;
     return <div className="page-stack">
       <div className="staff-profile-back"><Link to={routes.staff}>← Back to staff list</Link></div>
       {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
       <Card className="staff-profile-card">
-        <div className="staff-profile-heading"><div className="staff-avatar">{currentStaff.full_name.slice(0, 1).toUpperCase()}</div><div><p className="page-eyebrow">STAFF PROFILE · {currentStaff.staff_code}</p><h2>{currentStaff.full_name}</h2><p>{currentStaff.designation || "Staff member"} · {currentStaff.department_name ?? currentStaff.department ?? "Facility-wide"}</p></div>{currentStaff.can_manage && <Button type="button" variant="secondary" onClick={() => openEdit(currentStaff)}>Edit profile</Button>}</div>
+        <div className="staff-profile-heading"><div className="staff-avatar">{currentStaff.full_name.slice(0, 1).toUpperCase()}</div><div><p className="page-eyebrow">STAFF PROFILE · {currentStaff.staff_code}</p><h2>{currentStaff.full_name}</h2><p>{currentStaff.designation || "Staff member"} · {currentStaff.department_name ?? currentStaff.department ?? "Facility-wide"}</p></div>
+        {currentStaff.can_manage && <div className="patient-profile-actions">
+          <Button type="button" variant="secondary" onClick={() => openEdit(currentStaff)}>Edit profile</Button>
+          {currentStaff.status === "active" && <Button type="button" variant="secondary" onClick={() => { setNow(Date.now()); setRetryUntil(currentStaff.resend_available_at ? Date.parse(currentStaff.resend_available_at) : 0); setResetTarget(currentStaff); setEmailConfirmed(false); setIdentityVerified(false); }}>{needsReset(currentStaff) ? "Send password reset" : "Resend invitation"}</Button>}
+          <Button type="button" variant="secondary" onClick={() => setSessionTarget(currentStaff)}>Revoke sessions</Button>
+          {staffLifecycleMenu(currentStaff.lifecycle_actions).map(action => <Button key={action} type="button" variant={action === "reactivate" ? "secondary" : "danger"} onClick={() => setLifecycleTarget({kind: "staff", id: currentStaff.staff_code, action, label: currentStaff.full_name})}>{action === "depart" ? "Record departure…" : action === "suspend" ? "Suspend access…" : "Reactivate access…"}</Button>)}
+        </div>}</div>
         <div className="staff-profile-details"><div><span>Username</span><strong>{currentStaff.username}</strong></div><div><span>Email</span><strong>{currentStaff.email || "Not recorded"}</strong></div><div><span>Phone</span><strong>{currentStaff.phone || "Not recorded"}</strong></div><div><span>Account</span><strong>{accountLabel(currentStaff)}</strong></div><div><span>Staff record</span><strong>{currentStaff.status.replaceAll("_", " ")}</strong></div></div>
       </Card>
       <Card>
         <div className="staff-section-heading"><div><h2>Facility roles</h2><p>Role assignments belong to this staff account and are facility-scoped.</p></div>{currentStaff.can_manage && currentStaff.status === "active" && <Button type="button" onClick={() => { setAssignTarget(currentStaff); setAssignmentDepartment(currentStaff.department ?? ""); }}>Assign role</Button>}</div>
-        {staffAssignments.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Role</th><th>Department</th><th>Valid from</th><th>Expires</th><th>Status</th><th>Action</th></tr></thead><tbody>{staffAssignments.map((item) => <tr key={item.id}><td>{item.role}</td><td>{item.department_code ?? "Facility-wide"}</td><td>{item.valid_from}</td><td>{item.valid_to ?? "No expiry"}</td><td>{item.revoked_at ? "Revoked" : "Active / scheduled"}</td><td>{currentStaff.can_manage && !item.revoked_at && <Button type="button" variant="danger" onClick={() => setConfirmAction({ kind: "revoke", assignment: item })}>Revoke</Button>}</td></tr>)}</tbody></table></div> : <p className="hint">No role assignment history is available for this staff account.</p>}
+        {staffAssignments.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th scope="col">Role</th><th scope="col">Department</th><th scope="col">Valid from</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead><tbody>{staffAssignments.map((item) => { const state = assignmentStatus(item); return <tr key={item.id}><td>{item.role}</td><td>{item.department_code ?? "Facility-wide"}</td><td>{item.valid_from}</td><td>{item.valid_to ?? "No expiry"}</td><td>{state.replaceAll("-", " ")}</td><td>{currentStaff.can_manage && state === "active" && <Button type="button" variant="danger" onClick={() => setConfirmAction({ kind: "revoke", assignment: item })}>Revoke</Button>}</td></tr>; })}</tbody></table></div> : <p className="hint">No role assignment history is available for this staff account.</p>}
       </Card>
       <Card><h2>Clinical setup</h2><p>A Doctor role provides access permissions. Appointment booking additionally requires professional registration and a clinic schedule.</p><Link to={routes.doctors}>Open doctor setup</Link></Card>
-      {assignTarget && <Modal title={`Assign a role · ${assignTarget.full_name}`} onClose={() => setAssignTarget(null)}><p className="hint">This creates a facility-scoped role assignment for the existing staff account. It does not create another person or login.</p><form className="form-grid staff-modal-form" onSubmit={(event) => void submitRole(event)}><label>Role<SelectInput required value={assignmentRole} onChange={(event) => setAssignmentRole(event.target.value)}>{roles.filter((item) => allowedRoles.includes(item.name)).map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</SelectInput></label><label>Department (optional)<SelectInput value={assignmentDepartment} onChange={(event) => setAssignmentDepartment(event.target.value)}>{!managedDepartment && <option value="">Facility-wide</option>}{departments.map((item) => <option key={item.code} value={item.code}>{item.name} · {item.code}</option>)}</SelectInput></label><label>Valid from<TextInput type="date" value={validFrom} onChange={(event) => setValidFrom(event.target.value)} /></label><label>Expiry date (optional)<TextInput type="date" value={validTo} onChange={(event) => setValidTo(event.target.value)} /></label><div className="staff-modal-actions"><Button type="button" variant="secondary" onClick={() => setAssignTarget(null)}>Cancel</Button><Button disabled={busy}>{busy ? "Assigning…" : "Assign role"}</Button></div></form></Modal>}
-      {editTarget && <Modal title={`Edit profile · ${editTarget.full_name}`} onClose={() => setEditTarget(null)}><form className="form-grid staff-modal-form" onSubmit={(event) => void saveProfile(event)}><label>Full name<TextInput required value={fullName} onChange={(event) => setFullName(event.target.value)} /></label><label>Email<TextInput type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label><label>Designation<TextInput value={designation} onChange={(event) => setDesignation(event.target.value)} /></label><div className="staff-modal-actions"><Button type="button" variant="secondary" onClick={() => setEditTarget(null)}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save profile"}</Button></div></form></Modal>}
-      {lifecycleTarget && <LifecycleActionDialog target={lifecycleTarget} onClose={() => setLifecycleTarget(null)}
-      onComplete={async () => { await load(); await admin.refreshAccess?.(); toast.success("Staff lifecycle updated"); }} />}
-    {user?.administration && !managedDepartment && !staffCode && <DepartmentLifecyclePanel />}
-    <ConfirmDialog open={Boolean(confirmAction)} title="Revoke this role assignment?" description={confirmAction ? `This ends ${confirmAction.assignment.role} access for ${confirmAction.assignment.staff_name}. The assignment remains in the audit history.` : undefined} confirmLabel="Revoke role" onConfirm={() => void confirmSensitiveAction()} onCancel={() => setConfirmAction(null)} />
+      {sharedModals}
     </div>;
   }
 
@@ -253,28 +283,24 @@ export function StaffAccountManagement({ admin }: Props) {
     <Card>
       <div className="staff-section-heading"><div><h2>Facility staff</h2><p>One row per staff login. Roles are grouped on the profile so a person is never repeated for each role.</p></div><Button type="button" onClick={() => navigate(routes.staffCreate)}>Add staff</Button></div>
       <div className="staff-list-toolbar"><label className="staff-search-label">Search staff<TextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, staff code, username, email" /></label><label>Staff status <SelectInput value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option><option value="on_leave">On leave</option><option value="left">Left</option></SelectInput></label><span>{visibleRows.length} {visibleRows.length === 1 ? "staff member" : "staff members"}</span></div>
-      {loading ? <p>Loading staff accounts…</p> : visibleRows.length ? <div className="table-wrap"><table className="data-table staff-list-table"><thead><tr><th>Staff</th><th>Login and contact</th><th>Roles</th><th>Account</th><th>Actions</th></tr></thead><tbody>{visibleRows.map((item) => <tr key={item.staff_code}><td><strong>{item.full_name}</strong><small>{item.designation || "Staff member"}</small><small>{item.department_name ?? item.department ?? "Facility-wide"} · {item.staff_code}</small></td><td><strong>{item.username}</strong><small>{item.email || "No email recorded"}</small><small>{item.phone || "No phone recorded"}</small></td><td>{item.roles.filter((assignedRole) => assignedRole.status !== "revoked").length ? item.roles.filter((assignedRole) => assignedRole.status !== "revoked").map((assignedRole, index) => <span className="staff-role-chip" key={`${assignedRole.name}-${assignedRole.department ?? "facility"}-${index}`}>{assignedRole.name}<small>{assignedRole.department ?? "Facility-wide"} · {assignedRole.status}</small></span>) : <span className="hint">No active roles</span>}</td><td><strong>{accountLabel(item)}</strong><small>Profile: {item.status.replaceAll("_", " ")}</small></td><td><button className="staff-action-trigger" type="button" aria-label={`Actions for ${item.full_name}`} aria-expanded={menuTarget?.staff_code === item.staff_code} onClick={(event) => toggleRowMenu(item, event.currentTarget)}>•••</button></td></tr>)}</tbody></table></div> : <div className="staff-empty-state"><h3>{query || statusFilter !== "all" ? "No staff match these filters" : "No staff accounts yet"}</h3><p>{query || statusFilter !== "all" ? "Change the search or status filter." : "Create a staff login to start assigning facility roles."}</p>{!query && statusFilter === "all" && <Button type="button" onClick={() => navigate(routes.staffCreate)}>Add first staff member</Button>}</div>}
+      {loading ? <p role="status">Loading staff accounts…</p> : visibleRows.length ? <div className="table-wrap"><table className="data-table staff-list-table"><thead><tr><th scope="col">Staff</th><th scope="col">Login and contact</th><th scope="col">Roles</th><th scope="col">Account</th><th scope="col">Actions</th></tr></thead><tbody>{visibleRows.map((item) => <tr key={item.staff_code}><td><strong>{item.full_name}</strong><small>{item.designation || "Staff member"}</small><small>{item.department_name ?? item.department ?? "Facility-wide"} · {item.staff_code}</small></td><td><strong>{item.username}</strong><small>{item.email || "No email recorded"}</small><small>{item.phone || "No phone recorded"}</small></td><td>{item.roles.filter((assignedRole) => assignedRole.status !== "revoked").length ? item.roles.filter((assignedRole) => assignedRole.status !== "revoked").map((assignedRole, index) => <span className="staff-role-chip" key={`${assignedRole.name}-${assignedRole.department ?? "facility"}-${index}`}>{assignedRole.name}<small>{assignedRole.department ?? "Facility-wide"} · {assignedRole.status}</small></span>) : <span className="hint">No active roles</span>}</td><td><strong>{accountLabel(item)}</strong><small>Profile: {item.status.replaceAll("_", " ")}</small></td><td>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild><button className="staff-action-trigger" type="button" aria-label={`Actions for ${item.full_name}`}>•••</button></DropdownMenu.Trigger>
+          <DropdownMenu.Portal><DropdownMenu.Content className="appointment-menu" align="end" sideOffset={5}>
+            <DropdownMenu.Label>{item.full_name}</DropdownMenu.Label>
+            <DropdownMenu.Item onSelect={() => navigate(`${routes.staff}/${encodeURIComponent(item.staff_code)}`)}>View profile</DropdownMenu.Item>
+            {item.can_manage && <>
+              {item.status === "active" && <DropdownMenu.Item onSelect={() => { setAssignTarget(item); setAssignmentDepartment(item.department ?? ""); }}>Assign role</DropdownMenu.Item>}
+              <DropdownMenu.Item onSelect={() => openEdit(item)}>Edit profile</DropdownMenu.Item>
+              {item.status === "active" && <DropdownMenu.Item onSelect={() => { setNow(Date.now()); setRetryUntil(item.resend_available_at ? Date.parse(item.resend_available_at) : 0); setResetTarget(item); setEmailConfirmed(false); setIdentityVerified(false); }}>{needsReset(item) ? "Send password reset" : "Resend invitation"}</DropdownMenu.Item>}
+              <DropdownMenu.Item onSelect={() => setSessionTarget(item)}>Revoke sessions</DropdownMenu.Item>
+              {staffLifecycleMenu(item.lifecycle_actions).map(action => <DropdownMenu.Item key={action} className={action === "reactivate" ? "" : "danger"} onSelect={() => setLifecycleTarget({kind: "staff", id: item.staff_code, action, label: item.full_name})}>{action === "depart" ? "Record departure…" : action === "suspend" ? "Suspend access…" : "Reactivate access…"}</DropdownMenu.Item>)}
+            </>}
+          </DropdownMenu.Content></DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      </td></tr>)}</tbody></table></div> : <div className="staff-empty-state"><h3>{query || statusFilter !== "all" ? "No staff match these filters" : "No staff accounts yet"}</h3><p>{query || statusFilter !== "all" ? "Change the search or status filter." : "Create a staff login to start assigning facility roles."}</p>{!query && statusFilter === "all" && <Button type="button" onClick={() => navigate(routes.staffCreate)}>Add first staff member</Button>}</div>}
     </Card>
-
-    {assignTarget && <Modal title={`Assign role · ${assignTarget.full_name}`} onClose={() => setAssignTarget(null)}><p className="hint">This adds access to the existing staff account; it does not create another person or login.</p><form className="form-grid staff-modal-form" onSubmit={(event) => void submitRole(event)}><label>Role<SelectInput required value={assignmentRole} onChange={(event) => setAssignmentRole(event.target.value)}>{roles.filter((item) => allowedRoles.includes(item.name)).map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</SelectInput></label><label>Department (optional)<SelectInput value={assignmentDepartment} onChange={(event) => setAssignmentDepartment(event.target.value)}>{!managedDepartment && <option value="">Facility-wide</option>}{departments.map((item) => <option key={item.code} value={item.code}>{item.name} · {item.code}</option>)}</SelectInput></label><label>Valid from<TextInput type="date" value={validFrom} onChange={(event) => setValidFrom(event.target.value)} /></label><label>Expiry date (optional)<TextInput type="date" value={validTo} onChange={(event) => setValidTo(event.target.value)} /></label><div className="staff-modal-actions"><Button type="button" variant="secondary" onClick={() => setAssignTarget(null)}>Cancel</Button><Button disabled={busy}>{busy ? "Assigning…" : "Assign role"}</Button></div></form></Modal>}
-    {menuTarget && <div className="staff-action-backdrop" onMouseDown={() => setMenuTarget(null)}><div className="staff-action-popover" style={{ top: menuPosition.top, left: menuPosition.left }} role="menu" aria-label={`Actions for ${menuTarget.full_name}`} onMouseDown={(event) => event.stopPropagation()}><div className="staff-action-popover-title">{menuTarget.full_name}</div><Link role="menuitem" to={`${routes.staff}/${encodeURIComponent(menuTarget.staff_code)}`} onClick={() => setMenuTarget(null)}>View profile</Link>{menuTarget.can_manage && <>{menuTarget.status === "active" && <button role="menuitem" type="button" onClick={() => { setAssignTarget(menuTarget); setAssignmentDepartment(menuTarget.department ?? ""); setMenuTarget(null); }}>Assign role</button>}<button role="menuitem" type="button" onClick={() => { openEdit(menuTarget); setMenuTarget(null); }}>Edit profile</button>{menuTarget.status === "active" && <button role="menuitem" type="button" onClick={() => { setNow(Date.now()); setRetryUntil(menuTarget.resend_available_at ? Date.parse(menuTarget.resend_available_at) : 0); setResetTarget(menuTarget); setEmailConfirmed(false); setIdentityVerified(false); setMenuTarget(null); }}>{needsReset(menuTarget) ? "Send password reset" : "Resend invitation"}</button>}<button role="menuitem" type="button" onClick={() => { setSessionTarget(menuTarget); setMenuTarget(null); }}>Revoke sessions</button>{staffLifecycleMenu(menuTarget.lifecycle_actions).map(action => <button key={action} role="menuitem" type="button" className={action === "reactivate" ? "" : "staff-action-danger"} onClick={() => { setLifecycleTarget({kind: "staff", id: menuTarget.staff_code, action, label: menuTarget.full_name}); setMenuTarget(null); }}>{action === "depart" ? "Record departure…" : action === "suspend" ? "Suspend access…" : "Reactivate access…"}</button>)}</>}</div></div>}
-    {editTarget && <Modal title={`Edit profile · ${editTarget.full_name}`} onClose={() => setEditTarget(null)}><form className="form-grid staff-modal-form" onSubmit={(event) => void saveProfile(event)}><label>Full name<TextInput required value={fullName} onChange={(event) => setFullName(event.target.value)} /></label><label>Email<TextInput type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label><label>Designation<TextInput value={designation} onChange={(event) => setDesignation(event.target.value)} /></label><label>Phone<TextInput value={editTarget.phone} onChange={(event) => setEditTarget({ ...editTarget, phone: event.target.value })} /></label><div className="staff-modal-actions"><Button type="button" variant="secondary" onClick={() => setEditTarget(null)}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save profile"}</Button></div></form></Modal>}
-    {lifecycleTarget && <LifecycleActionDialog target={lifecycleTarget} onClose={() => setLifecycleTarget(null)}
-      onComplete={async () => { await load(); await admin.refreshAccess?.(); toast.success("Staff lifecycle updated"); }} />}
-    {user?.administration && !managedDepartment && !staffCode && <DepartmentLifecyclePanel />}
-    <ConfirmDialog open={Boolean(confirmAction)} title="Revoke this role assignment?" description={confirmAction ? `This ends ${confirmAction.assignment.role} access for ${confirmAction.assignment.staff_name}. The assignment remains in the audit history.` : undefined} confirmLabel="Revoke role" onConfirm={() => void confirmSensitiveAction()} onCancel={() => setConfirmAction(null)} />
-    {resetTarget && <Modal title={needsReset(resetTarget) ? "Send password reset" : "Resend invitation"} onClose={() => setResetTarget(null)}>
-      <p>Send instructions to the confirmed work email for {resetTarget.full_name}.</p>
-      {waitSeconds > 0 && <p className="hint" role="status">A staff email was recently sent or attempted. Please wait {waitSeconds} seconds before sending again.</p>}
-      <label><input type="checkbox" checked={emailConfirmed} onChange={(event) => setEmailConfirmed(event.target.checked)} /> I confirmed the work email.</label>
-      {needsReset(resetTarget) && <label><input type="checkbox" checked={identityVerified} onChange={(event) => setIdentityVerified(event.target.checked)} /> I verified the staff member’s identity.</label>}
-      <div className="staff-modal-actions"><Button type="button" variant="secondary" onClick={() => setResetTarget(null)}>Cancel</Button>
-      <Button type="button" disabled={busy || waitSeconds > 0 || !emailConfirmed || (needsReset(resetTarget) && !identityVerified)} onClick={() => void issuePasswordLink(resetTarget)}>{busy ? "Sending…" : waitSeconds > 0 ? `Send in ${waitSeconds}s` : "Send email"}</Button></div>
-    </Modal>}
-    {sessionTarget && <Modal title="Revoke staff sessions" onClose={() => setSessionTarget(null)}>
-      <p>Sign {sessionTarget.full_name} out of all sessions?</p>
-      <div className="staff-modal-actions"><Button type="button" variant="secondary" onClick={() => setSessionTarget(null)}>Cancel</Button>
-      <Button type="button" onClick={() => { void revokeStaffSessions(sessionTarget.staff_code).then(() => toast.success("Sessions revoked")).catch((reason: unknown) => toast.error(reason instanceof Error ? reason.message : "Could not revoke sessions")); setSessionTarget(null); }}>Revoke sessions</Button></div>
-    </Modal>}
+    {user?.administration && !managedDepartment && <DepartmentLifecyclePanel />}
+    {sharedModals}
   </div>;
 }
