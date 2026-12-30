@@ -127,6 +127,37 @@ def register_patient(*, facility, data, registered_by):
     return patient
 
 
+UNKNOWN_NAME = "Unknown patient"
+
+
+@transaction.atomic
+def register_unknown_patient(*, facility, sex, estimated_age=None):
+    """An unidentified emergency patient. Each gets their own record, named after its UHID:
+    two unknown patients are never treated as duplicates of each other. Identification
+    later goes through the correction service, and a merge if they were already registered."""
+    facility = Facility.objects.select_for_update().get(pk=facility.pk)
+    if not facility.is_active:
+        raise DjangoValidationError("Registration is unavailable at this facility.")
+    uhid = generate_uhid(facility)
+    dob = None
+    if estimated_age is not None:
+        dob = timezone.localdate().replace(month=1, day=1)
+        dob = dob.replace(year=dob.year - estimated_age)
+    patient = Patient(
+        uhid=uhid, tenant=facility.tenant, registered_facility=facility, name=f"{UNKNOWN_NAME} {uhid}",
+        sex=sex, dob=dob, dob_is_estimated=dob is not None, status=Patient.Status.UNKNOWN,
+    )
+    patient.name_normalized = normalize_name(patient.name)
+    patient.full_clean()
+    patient.save()
+    return patient
+
+
+def is_identified(patient: Patient) -> bool:
+    """An unknown patient counts as identified once they have a real name and a date of birth."""
+    return patient.dob is not None and not normalize_name(patient.name).startswith("unknown")
+
+
 def generate_uhid(facility: Facility) -> str:
     """UHID numbering is shared by every branch of a facility group, so one
     person never gets two UHIDs.

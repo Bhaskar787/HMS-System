@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.queue",
     "apps.laboratory",
     "apps.emr",
+    "apps.emergency",
     "apps.stores",
     "apps.charges",
 ]

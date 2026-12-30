@@ -96,6 +96,11 @@ def set_module_enabled(facility: Facility, module_code: str, is_enabled: bool) -
         count = active_encounter_count(facility)
         if count:
             raise ModuleLockedError(f"EMR cannot be disabled while {count} encounters are active.")
+    if module_code == "emergency" and not is_enabled:
+        from apps.emergency.selectors import open_visit_count
+        count = open_visit_count(facility)
+        if count:
+            raise ModuleLockedError(f"Emergency cannot be disabled while {count} patients are still in the ER.")
     flag.is_enabled = is_enabled
     flag.save(update_fields=["is_enabled", "updated_at"])
     return flag

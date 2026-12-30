@@ -130,6 +130,11 @@ def inspect_pair(source, canonical, facility):
                                        .order_by("pk").values("id", "order_id", "revision"))
     deps["walk_in_tickets"] = list(WalkInTicket.objects.select_for_update(nowait=True)
         .filter(patient_id__in=ids).order_by("pk").values())
+    from apps.emergency.models import AdmissionRequest, EmergencyVisit
+    deps["emergency_visits"] = list(EmergencyVisit.objects.select_for_update(nowait=True)
+        .filter(patient_id__in=ids).order_by("pk").values("id", "patient_id", "status", "updated_at"))
+    deps["admission_requests"] = list(AdmissionRequest.objects.select_for_update(nowait=True)
+        .filter(visit__patient_id__in=ids).order_by("pk").values("id", "status", "updated_at"))
     from .models import PatientLegacyIdMap
     from apps.portal.models import SyntheticPortalProvenance
     deps["legacy"] = list(PatientLegacyIdMap.objects.filter(patient_id__in=ids).order_by("pk").values())
@@ -154,6 +159,10 @@ def inspect_pair(source, canonical, facility):
         blockers.append("Unresolved laboratory orders require separate resolution.")
     if deps["laboratory_specimens"]:
         blockers.append("Collected laboratory specimens require separate resolution.")
+    if any(r["status"] == EmergencyVisit.Status.OPEN for r in deps["emergency_visits"]):
+        blockers.append("An open emergency visit exists.")
+    if any(r["status"] == AdmissionRequest.Status.PENDING for r in deps["admission_requests"]):
+        blockers.append("A pending admission request exists.")
     active_ids = [r for r in deps["identifiers"] if r["is_active"]]
     for a in active_ids:
         for b in active_ids:

@@ -16,7 +16,7 @@ from apps.identity.sessions import revoke_user_sessions
 from .models import Patient, PatientAddress, PatientContact, PatientCorrectionHistory, PatientIdentifier
 from .normalize import normalize_contact
 from .selectors import visible_patient_queryset, patients_in_department
-from .services import add_identifier, DuplicateIdentifierError
+from .services import add_identifier, DuplicateIdentifierError, is_identified
 
 SENSITIVE = {"name", "name_local", "sex", "dob", "dob_is_estimated", "contact", "identifier"}
 IDENTITY = {"name", "name_local", "sex", "dob", "dob_is_estimated"}
@@ -101,7 +101,9 @@ def _policy(changes, reason):
                  "changes": _hash(changes), "reason": _hash(reason)}
         return {"state": _hash(state), "dependencies": [
             "Patient identity and historical appointments remain linked.",
-            *(['Contact changes may revoke portal verification and sessions.'] if "contact" in fields else [])],
+            *(['Contact changes may revoke portal verification and sessions.'] if "contact" in fields else []),
+            *(['This unknown patient counts as identified once a real name and a date of birth are recorded.']
+              if patient.status == Patient.Status.UNKNOWN and IDENTITY.intersection(fields) else [])],
             "blockers": []}
     return LifecyclePolicy(model=Patient, permission="", scope_resolver=scope,
         authorize=lambda *args: None, inspect_locked=inspect, audit_action="patient.correction")
@@ -235,6 +237,10 @@ def apply(request, patient_id, changes, reason, confirmation=None, password=None
         else:
             evidence[field] = {"previous": _serializable(getattr(patient, field)), "corrected": _serializable(value)}
             setattr(patient, field, value)
+    if patient.status == Patient.Status.UNKNOWN and IDENTITY.intersection(changes) and is_identified(patient):
+        from apps.emergency.selectors import died_in_emergency
+        patient.status = Patient.Status.DECEASED if died_in_emergency(patient) else Patient.Status.ACTIVE
+        evidence["status"] = {"previous": Patient.Status.UNKNOWN, "corrected": patient.status}
     patient.full_clean()
     patient.save()
     version = (patient.correction_history.order_by("-version").values_list("version", flat=True).first() or 0) + 1
