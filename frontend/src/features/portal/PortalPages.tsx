@@ -49,8 +49,6 @@ function HoldCountdown({ expiresAt, onExpire }: { expiresAt: string; onExpire?: 
   return <p className={remaining ? "portal-callout" : "portal-callout portal-callout-expired"} role="timer">{remaining ? `Please confirm within ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}.` : "This reservation time has expired. Choose another time or check your appointments."}</p>;
 }
 
-export { PortalAuthPage } from "./PortalAuthForm";
-
 export function PortalGuard() {
   const { patient, loading, capabilities, signOut, status, reload } = usePortalAuth();
   const location = useLocation();

@@ -19,9 +19,10 @@ test("invitation exchange does not create a normal staff session", async () => {
   globalThis.window = new EventTarget();
   const { login, staffSession } = await importTs("../src/shared/api/client.ts");
   globalThis.fetch = async () => Response.json({ setup_authorization: "setup.test", expires_in: 900 });
-  assert.equal(await login("staff", "invite.test", "A01"), "setup.test");
+  assert.equal(await login("staff", "invite.test"), "setup.test");
   assert.equal(staffSession.hasSession(), false);
-  globalThis.fetch = async () => Response.json({ access: "access", refresh: "refresh" });
-  assert.equal(await login("staff", "normal", "A01"), null);
+  globalThis.fetch = async url => Response.json(String(url).endsWith("/auth/me/")
+    ? { facility: "B02" } : { access: "access", refresh: "refresh" });
+  assert.equal(await login("staff", "normal"), null);
   assert.equal(staffSession.hasSession(), true);
 });

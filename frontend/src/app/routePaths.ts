@@ -38,3 +38,10 @@ export const routes = {
   unauthorized: "/unauthorized",
   notFound: "*",
 } as const;
+
+/** The staff page that sent someone to sign in, or home. Patient returns are plain strings and never match. */
+export function staffReturnPath(state: unknown): string {
+  const from = (state as { from?: { pathname?: string; search?: string; hash?: string } | string } | null)?.from;
+  return typeof from === "object" && from?.pathname
+    ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}` : routes.home;
+}

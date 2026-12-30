@@ -46,6 +46,11 @@ export function defaultStaffDepartment(user: Me | null): string | null {
   return user.roles.find(role => role.facility === user.facility && role.department)?.department ?? null;
 }
 
+/** Offer the department menu only when there is more than one scope to pick from. */
+export function hasDepartmentChoice(user: Me | null): boolean {
+  return (user?.operational_departments?.length ?? 0) + (user?.facility_wide_scope ? 1 : 0) > 1;
+}
+
 export function canManageFacilityScheduleLifecycle(user: Me | null): boolean {
   return isModuleEnabled(user, "appointments") &&
     hasFacilityPermission(user, "appointments.manage_schedule_lifecycle");
