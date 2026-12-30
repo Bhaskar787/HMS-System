@@ -142,7 +142,6 @@ class Settlement:
 
 def settlements(facility, admissions) -> dict:
     """admission id -> Settlement."""
-    from apps.core.modules import is_module_enabled
     admissions = list(admissions)
     approved = {row.pk for row in admissions if getattr(row, "clearance", None) is not None}
     if not is_module_enabled(facility, "billing"):

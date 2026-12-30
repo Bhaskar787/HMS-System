@@ -78,5 +78,5 @@ test("a second nurse's password is typed fresh and never stored", async () => {
 
 test("the gate pass is offered only after clearance", async () => {
   const panel = await readFile(new URL("../src/features/ipd/LeavingPanel.tsx", import.meta.url), "utf8");
-  assert.match(panel, /row\.clearance && hasPermission\(user, "ipd\.gate_pass"\)/);
+  assert.match(panel, /row\.settlement\.is_clear && hasPermission\(user, "ipd\.gate_pass"\)/);
 });

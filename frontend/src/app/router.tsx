@@ -50,6 +50,10 @@ const LabAnalyzerInbox = lazy(() => import("../features/laboratory/AnalyzerInbox
 const LabReview = lazy(() => import("../features/laboratory/Review"));
 const LabCritical = lazy(() => import("../features/laboratory/Critical"));
 const LabReports = lazy(() => import("../features/laboratory/Reports"));
+const BillingPage = lazy(() => import("../features/billing/BillingPage"));
+const BillingAccountPage = lazy(() => import("../features/billing/AccountPage"));
+const BillingInvoicePage = lazy(() => import("../features/billing/InvoicePage"));
+const CashierPage = lazy(() => import("../features/cashier/CashierPage"));
 const StoresWorkspacePage = lazy(() => import("../features/stores/StoresWorkspacePage"));
 const PharmacyWorkspacePage = lazy(() => import("../features/pharmacy/PharmacyWorkspacePage"));
 const NarcoticsPage = lazy(() => import("../features/pharmacy/NarcoticsPage"));
@@ -148,6 +152,16 @@ export const router = createBrowserRouter([
       { element: <PermissionRoute permission="ipd.read" />, children: [{ path: routes.admission, element: <AdmissionPage /> }] },
     ] },
     { element: <NursingRoute />, children: [{ path: routes.nursing, element: <NursingPage /> }] },
+    { element: <ModuleRoute module="billing" />, children: [
+      { element: <PermissionRoute permission="billing.read" />, children: [
+        { path: routes.billing, element: <BillingPage /> },
+        { path: routes.billingAccount, element: <BillingAccountPage /> },
+        { path: routes.billingInvoice, element: <BillingInvoicePage /> },
+      ] },
+    ] },
+    { element: <ModuleRoute module="cashier" />, children: [
+      { element: <PermissionRoute permission="cashier.read" />, children: [{ path: routes.cashier, element: <CashierPage /> }] },
+    ] },
     { element: <ModuleRoute module="stores" />, children: [
       { element: <PermissionRoute permission="stores.read" />, children: [{ path: routes.stores, element: <StoresWorkspacePage /> }] },
     ] },

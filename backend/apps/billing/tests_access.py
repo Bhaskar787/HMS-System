@@ -82,7 +82,7 @@ class IsolationTests(BillingBase, TestCase):
     def fill(self):
         """At least one row in every billing table."""
         scope = {"facility": self.facility}
-        payer = pricing.save_payer(code="SYN", name="Synthetic payer", kind="company", user=self.admin, **scope)
+        payer = pricing.save_payer(code="SYN", name="Synthetic payer", kind="corporate", user=self.admin, **scope)
         tax = pricing.add_tax(name="VAT", rate=D("13"), is_inclusive=False, user=self.admin, **scope)
         package = self.service("PACK", price="10", head="package", tax=tax)
         pricing.set_package(service_id=package.pk, items=[{"service_id": self.xray.pk, "quantity": D("1")}], user=self.admin, **scope)
