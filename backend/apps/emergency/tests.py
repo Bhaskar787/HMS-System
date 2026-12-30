@@ -269,6 +269,17 @@ class CareTests(EmergencyBase, TestCase):
         encounter = doctor.get(f"/api/v1/emr/encounters/{visit.encounter_id}/").data
         self.assertEqual((encounter["source"], encounter["status"]), ("emergency", "in_consultation"))
 
+    def test_the_emr_record_opens_only_for_the_doctor_who_took_the_visit(self):
+        visit = self.visit()
+        path = f"/api/v1/emr/encounters/{visit.encounter_id}/"
+        for user in (self.nurse, self.doctor):
+            self.assertIn(self.client_for(user).get(path).status_code, (403, 404))
+        services.take_patient(facility=self.facility, visit_id=visit.pk, user=self.doctor)
+        response = self.client_for(self.doctor).get(path)
+        self.assertEqual((response.status_code, response.data["is_my_visit"]), (200, True))
+        for user in (self.nurse, self.other_doctor):
+            self.assertIn(self.client_for(user).get(path).status_code, (403, 404))
+
     def test_handover_needs_a_reason_and_moves_the_clinical_record(self):
         visit = self.visit()
         path, base = f"visits/{visit.pk}/doctor/", f"/api/v1/emr/encounters/{visit.encounter_id}/"

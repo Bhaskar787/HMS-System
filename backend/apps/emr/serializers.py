@@ -49,7 +49,8 @@ class EncounterSerializer(serializers.ModelSerializer):
     def get_is_my_visit(self, encounter) -> bool:
         """True when the signed-in user is this visit's doctor: the screen then shows the
         note, diagnosis and prescription tools (the backend checks again on every save)."""
-        return encounter.practitioner_id == self.context.get("my_practitioner_id")
+        mine = self.context.get("my_practitioner_id")
+        return mine is not None and encounter.practitioner_id == mine  # an ER visit may have no doctor yet
 
 
 class EncounterListQuerySerializer(serializers.Serializer):
