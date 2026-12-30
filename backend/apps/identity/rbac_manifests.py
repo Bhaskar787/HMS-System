@@ -330,6 +330,17 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
             "Storekeeper / purchase": "read",
             "Insurance officer": "read",
         },
+        extra_actions=("override_safety", "configure_safety", "record_allergy"),
+        extra_grants={
+            "Pharmacist": ("override_safety", "configure_safety", "record_allergy"),
+            "Doctor": ("record_allergy",),
+            "Nurse": ("record_allergy",),
+        },
+        permission_names={
+            "pharmacy.override_safety": "Dispense despite a safety alert, with a reason",
+            "pharmacy.configure_safety": "Enter and retire medicine safety rules",
+            "pharmacy.record_allergy": "Record patient allergies",
+        },
     ),
     ModuleRBACManifest(
         module="stores",
@@ -347,6 +358,19 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
         role_levels={
             "Pharmacist": "write",
             "Storekeeper / purchase": "read",
+            "Hospital administrator": "read",
+        },
+        extra_actions=("witness", "adjust"),
+        extra_grants={
+            # One pharmacist per shift is common, so a nurse or doctor may be the second person.
+            "Pharmacist": ("witness",),
+            "Nurse": ("witness",),
+            "Doctor": ("witness",),
+            "Hospital administrator": ("adjust",),
+        },
+        permission_names={
+            "narcotics.witness": "Witness controlled drug entries as the second person",
+            "narcotics.adjust": "Correct controlled drug stock, with a witness",
         },
     ),
     ModuleRBACManifest(

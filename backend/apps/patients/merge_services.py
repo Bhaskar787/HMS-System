@@ -130,6 +130,8 @@ def inspect_pair(source, canonical, facility):
                                        .order_by("pk").values("id", "order_id", "revision"))
     deps["walk_in_tickets"] = list(WalkInTicket.objects.select_for_update(nowait=True)
         .filter(patient_id__in=ids).order_by("pk").values())
+    from apps.pharmacy.selectors import unresolved_prescriptions
+    deps["prescriptions_to_dispense"] = list(unresolved_prescriptions(ids).order_by("pk").values("id", "status"))
     from .models import PatientLegacyIdMap
     from apps.portal.models import SyntheticPortalProvenance
     deps["legacy"] = list(PatientLegacyIdMap.objects.filter(patient_id__in=ids).order_by("pk").values())
@@ -154,6 +156,8 @@ def inspect_pair(source, canonical, facility):
         blockers.append("Unresolved laboratory orders require separate resolution.")
     if deps["laboratory_specimens"]:
         blockers.append("Collected laboratory specimens require separate resolution.")
+    if deps["prescriptions_to_dispense"]:
+        blockers.append("Prescriptions are waiting at the pharmacy. Dispense or close them first.")
     active_ids = [r for r in deps["identifiers"] if r["is_active"]]
     for a in active_ids:
         for b in active_ids:

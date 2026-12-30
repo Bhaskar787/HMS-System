@@ -46,6 +46,8 @@ const LabReview = lazy(() => import("../features/laboratory/Review"));
 const LabCritical = lazy(() => import("../features/laboratory/Critical"));
 const LabReports = lazy(() => import("../features/laboratory/Reports"));
 const StoresWorkspacePage = lazy(() => import("../features/stores/StoresWorkspacePage"));
+const PharmacyWorkspacePage = lazy(() => import("../features/pharmacy/PharmacyWorkspacePage"));
+const NarcoticsPage = lazy(() => import("../features/pharmacy/NarcoticsPage"));
 
 const DashboardPage = lazy(() => import("./DashboardPage"));
 
@@ -131,6 +133,12 @@ export const router = createBrowserRouter([
     ] },
     { element: <ModuleRoute module="stores" />, children: [
       { element: <PermissionRoute permission="stores.read" />, children: [{ path: routes.stores, element: <StoresWorkspacePage /> }] },
+    ] },
+    { element: <ModuleRoute module="pharmacy" />, children: [
+      { element: <PermissionRoute permission="pharmacy.read" />, children: [{ path: routes.pharmacy, element: <PharmacyWorkspacePage /> }] },
+    ] },
+    { element: <ModuleRoute module="narcotics" />, children: [
+      { element: <PermissionRoute permission="narcotics.read" />, children: [{ path: routes.narcotics, element: <NarcoticsPage /> }] },
     ] },
     { element: <OwnPractitionerSetupRoute />, children: [
       { path: routes.myClinicalSetup, element: <DoctorSetupPage scope="self" /> },
