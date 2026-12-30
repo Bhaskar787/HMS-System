@@ -2,7 +2,7 @@
 import { createBrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
-import { AdminFeatureAccessRoute, AuthenticatedRoute, EmergencyRoute, FacilityAuditRoute, InpatientsRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute } from "./RouteGuards";
+import { AdminFeatureAccessRoute, AuthenticatedRoute, EmergencyRoute, FacilityAuditRoute, IcuRoute, InpatientsRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute, TheatreRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
 import { routes, staffReturnPath } from "./routePaths";
 
@@ -29,6 +29,10 @@ const EmergencyVisitPage = lazy(() => import("../features/emergency/EmergencyVis
 const InpatientsPage = lazy(() => import("../features/ipd/InpatientsPage"));
 const AdmissionPage = lazy(() => import("../features/ipd/AdmissionPage"));
 const NursingPage = lazy(() => import("../features/nursing/NursingPage"));
+const TheatrePage = lazy(() => import("../features/theatre/TheatrePage"));
+const OperationPage = lazy(() => import("../features/theatre/OperationPage"));
+const IcuPage = lazy(() => import("../features/icu/IcuPage"));
+const FlowsheetPage = lazy(() => import("../features/icu/FlowsheetPage"));
 const PublicTicketPage = lazy(() => import("../features/queue/PublicTicketPage"));
 const BoardsAdminPage = lazy(() => import("../features/queue/BoardsAdminPage"));
 const FacilityManagementPage = lazy(() => import("../features/administration/pages/FacilityManagementPage"));
@@ -148,6 +152,14 @@ export const router = createBrowserRouter([
       { element: <PermissionRoute permission="ipd.read" />, children: [{ path: routes.admission, element: <AdmissionPage /> }] },
     ] },
     { element: <NursingRoute />, children: [{ path: routes.nursing, element: <NursingPage /> }] },
+    { element: <TheatreRoute />, children: [
+      { path: routes.theatre, element: <TheatrePage /> },
+      { element: <PermissionRoute permission="ot.read" />, children: [{ path: routes.operation, element: <OperationPage /> }] },
+    ] },
+    { element: <IcuRoute />, children: [
+      { path: routes.icu, element: <IcuPage /> },
+      { element: <PermissionRoute permission="icu.read" />, children: [{ path: routes.icuFlowsheet, element: <FlowsheetPage /> }] },
+    ] },
     { element: <ModuleRoute module="stores" />, children: [
       { element: <PermissionRoute permission="stores.read" />, children: [{ path: routes.stores, element: <StoresWorkspacePage /> }] },
     ] },

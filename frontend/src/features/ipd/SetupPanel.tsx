@@ -40,15 +40,15 @@ export default function SetupPanel() {
   </div>;
 }
 
-function Section({ title, empty, rows, form }: { title: string; empty: string; rows: ReactNode[]; form: ReactNode }) {
+export function Section({ title, empty, rows, form }: { title: string; empty: string; rows: ReactNode[]; form: ReactNode }) {
   return <Card className="er-stack"><h2>{title}</h2>{rows.length ? <ul className="er-results">{rows}</ul> : <p className="field-help">{empty}</p>}{form}</Card>;
 }
 
-function Row({ name, detail, active, children }: { name: string; detail: string; active: boolean; children?: ReactNode }) {
+export function Row({ name, detail, active, children }: { name: string; detail: string; active: boolean; children?: ReactNode }) {
   return <li><span><strong>{name}</strong> {detail}</span><span className="ipd-actions">{!active && <Badge>Out of use</Badge>}{children}</span></li>;
 }
 
-function AddForm({ action, fields, choices = [], busy, onAdd }: {
+export function AddForm({ action, fields, choices = [], busy, onAdd }: {
   action: string; fields: [string, string][]; choices?: { name: string; label: string; options: [string, string][] }[];
   busy: boolean; onAdd: (body: Record<string, unknown>) => Promise<boolean>;
 }) {

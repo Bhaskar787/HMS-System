@@ -24,6 +24,15 @@ export function canOpenNursing(user: Me | null): boolean {
   return isModuleEnabled(user, "ipd") && isModuleEnabled(user, "nursing") && hasPermission(user, "nursing.read");
 }
 
+/** Theatre staff read and book, administrators configure and search implants for a recall. */
+export function canOpenTheatre(user: Me | null): boolean {
+  return isModuleEnabled(user, "ot") && ["read", "book", "recall", "configure"].some((action) => hasPermission(user, `ot.${action}`));
+}
+
+export function canOpenIcu(user: Me | null): boolean {
+  return isModuleEnabled(user, "ipd") && isModuleEnabled(user, "icu") && ["read", "configure"].some((action) => hasPermission(user, `icu.${action}`));
+}
+
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
     user

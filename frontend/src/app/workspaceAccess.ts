@@ -1,4 +1,4 @@
-import { canOpenEmergency, canOpenInpatients, canOpenNursing, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
+import { canOpenEmergency, canOpenInpatients, canOpenNursing, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -46,6 +46,8 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (canOpenEmergency(user)) shortcuts.push({ title: "Emergency", description: "Register arrivals, triage and follow patients in the ER.", to: routes.emergency, icon: "patients", label: "Patient care" });
   if (canOpenInpatients(user)) shortcuts.push({ title: "Inpatients", description: "See the bed board, admit patients and follow them to discharge.", to: routes.inpatients, icon: "patients", label: "Patient care" });
   if (canOpenNursing(user)) shortcuts.push({ title: "Nursing", description: "Doses waiting, charts and shift handover for each ward.", to: routes.nursing, icon: "patients", label: "Patient care" });
+  if (canOpenTheatre(user)) shortcuts.push({ title: "Operating theatre", description: "Operation list, safety checklists, implants and recovery.", to: routes.theatre, icon: "patients", label: "Patient care" });
+  if (canOpenIcu(user)) shortcuts.push({ title: "Intensive care", description: "Hourly charts, fluid balance and scores for ICU and HDU.", to: routes.icu, icon: "patients", label: "Patient care" });
   if (hasOwnWalkInQueue(user)) shortcuts.push({ title: "My walk-in queue", description: "Call your next walk-in patient, start and complete visits.", to: routes.myQueue, icon: "patients", label: "Queue" });
 
   if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.write")) {
@@ -112,6 +114,8 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   if (canOpenEmergency(user)) care.push({ label: "Emergency", to: routes.emergency, icon: "patients" });
   if (canOpenInpatients(user)) care.push({ label: "Inpatients", to: routes.inpatients, icon: "patients" });
   if (canOpenNursing(user)) care.push({ label: "Nursing", to: routes.nursing, icon: "patients" });
+  if (canOpenTheatre(user)) care.push({ label: "Operating theatre", to: routes.theatre, icon: "patients" });
+  if (canOpenIcu(user)) care.push({ label: "Intensive care", to: routes.icu, icon: "patients" });
   const own: NavigationItem[] = [];
   if (canViewOwnClinicSessions(user)) own.push({ label: "My clinic hours", to: routes.myClinicSessions, icon: "calendar" });
   if (canAccessOwnPractitionerSetup(user)) own.push({ label: "My practitioner setup", to: routes.myClinicalSetup, icon: "settings" });

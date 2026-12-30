@@ -62,12 +62,13 @@ export default function AuthenticatedLayout() {
     [routes.appointments]: "Appointments", [routes.appointmentBook]: "Book appointment",
     [routes.emergency]: "Emergency",
     [routes.inpatients]: "Inpatients", [routes.nursing]: "Nursing",
+    [routes.theatre]: "Operating theatre", [routes.icu]: "Intensive care",
     [routes.stores]: "Stores & procurement", [routes.pharmacy]: "Pharmacy", [routes.narcotics]: "Controlled drugs",
     [routes.unauthorized]: "Access restricted",
     [routes.changePassword]: "Password update required",
     [routes.facilities]: "Hospital facilities",
   };
-  const currentPage = pageNames[location.pathname] ?? (location.pathname.startsWith("/laboratory") ? "Laboratory" : location.pathname.startsWith("/emergency/") ? "Emergency visit" : location.pathname.startsWith("/inpatients/") ? "Admission" : location.pathname.startsWith(`${routes.doctors}/`) || location.pathname.startsWith(`${routes.myClinicalSetup}/`) ? "Doctor setup" : location.pathname.startsWith("/patients/") ? "Patient profile" : location.pathname === routes.staffCreate ? "Add staff member" : location.pathname.startsWith(`${routes.staff}/`) ? "Staff profile" : "Workspace");
+  const currentPage = pageNames[location.pathname] ?? (location.pathname.startsWith("/laboratory") ? "Laboratory" : location.pathname.startsWith("/emergency/") ? "Emergency visit" : location.pathname.startsWith("/inpatients/") ? "Admission" : location.pathname.startsWith("/theatre/") ? "Operation" : location.pathname.startsWith("/icu/") ? "ICU flowsheet" : location.pathname.startsWith(`${routes.doctors}/`) || location.pathname.startsWith(`${routes.myClinicalSetup}/`) ? "Doctor setup" : location.pathname.startsWith("/patients/") ? "Patient profile" : location.pathname === routes.staffCreate ? "Add staff member" : location.pathname.startsWith(`${routes.staff}/`) ? "Staff profile" : "Workspace");
   const department = selectedDepartment;
   const facilityName = user.facility_name ?? user.facility ?? facility;
   const departmentName = user.operational_departments?.find(item => item.code === department)?.name ?? department;
