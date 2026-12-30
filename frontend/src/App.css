@@ -1068,6 +1068,16 @@ label { color: #3d506a; }
 .appointment-list .table-wrap { border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; }
 .appointment-list .data-table td { vertical-align: middle; border-bottom: 1px solid #e3e8ef; }
 .appointment-list-note { padding: 20px; color: #64748b; }
+.appointment-list-empty { display: grid; justify-items: center; gap: 4px; padding: 8px 20px 28px; }
+.appointment-day-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.appointment-day-header h2 { font-size: calc(19px * var(--hms-text-scale, 1)); }
+.appointment-day-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.appointment-day-nav input { width: 158px; min-height: 40px; }
+.appointment-day-nav .button { min-width: 40px; min-height: 40px; }
+.appointment-filters .appointment-patient-filter { grid-column: span 2; }
+.appointment-patient-filter > span { display: flex; gap: 8px; }
+.appointment-filters .appointment-cancelled-toggle { display: flex; align-items: center; gap: 8px; min-height: 40px; white-space: nowrap; }
+.appointment-cancelled-toggle input { width: 18px; min-height: 18px; height: 18px; padding: 0; accent-color: #285fa9; }
 .appointment-status {
   display: inline-flex; align-items: center; padding: 4px 9px; border: 1px solid #cbd5e1;
   border-radius: 6px; color: #475569; background: #f8fafc; font-size: calc(9px * var(--hms-text-scale, 1)); font-weight: 600;
@@ -1113,18 +1123,25 @@ label { color: #3d506a; }
   .appointment-list .data-table, .appointment-list .data-table tbody { display: block; min-width: 0; width: 100%; }
   .appointment-list .data-table thead { display: none; }
   .appointment-list .data-table tbody { display: grid; gap: 10px; }
+  /* One compact card per visit: time, patient and menu on top; status and the rest underneath. */
   .appointment-list .data-table tr {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px;
+    display: grid; grid-template-columns: 74px minmax(0, 1fr) 40px; gap: 6px 10px; align-items: start;
     padding: 12px; border: 1px solid #dce3ec; border-radius: 9px; background: white;
   }
-  .appointment-list .data-table td, .appointment-list .data-table td:first-child {
-    display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere;
+  .appointment-list .data-table tbody td, .appointment-list .data-table tbody td:first-child {
+    display: block; grid-column: 2 / -1; width: auto; min-width: 0; min-height: 0; padding: 0; border: 0; overflow-wrap: anywhere;
   }
-  .appointment-list .data-table td::before {
-    content: attr(data-label); display: block; margin-bottom: 3px;
-    color: #64748b; font-size: calc(9px * var(--hms-text-scale, 1)); font-weight: 600;
-  }
-  .appointment-list .data-table td:last-child { justify-self: end; }
+  .appointment-list .data-table tbody td::before { content: none; }
+  .appointment-list .data-table tbody td[data-label="Time"] { grid-area: 1 / 1; }
+  .appointment-list .data-table tbody td[data-label="Patient"] { grid-area: 1 / 2; }
+  .appointment-list .data-table tbody td[data-label="Actions"] { grid-area: 1 / 3; justify-self: end; }
+  .appointment-list .data-table tbody td[data-label="Booked by"] { color: #64748b; }
+  .appointment-list .data-table tbody td[data-label="Booked by"]::before { content: "Booked by: "; display: inline; margin: 0; font-size: inherit; font-weight: 400; }
+  .appointment-list .data-table tbody td[data-label="Date and time"] { grid-area: 1 / 1 / 2 / 3; }
+  .appointment-list .data-table tbody td[data-label="Date and time"] ~ td:not([data-label="Actions"]) { grid-row: auto; grid-column: 1 / -1; }
+  .appointment-day-nav { width: 100%; }
+  .appointment-day-nav label { flex: 1 1 130px; }
+  .appointment-day-nav input { width: 100%; }
 }
 
 /* Patient directory and profile */

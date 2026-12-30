@@ -221,6 +221,9 @@ class AppointmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         appointment_status = validated_filters.get("status")
         if appointment_status:
             qs = qs.filter(status=appointment_status)
+        elif validated_filters.get("hide_cancelled"):
+            qs = qs.exclude(status__in=[
+                Appointment.Status.CANCELLED, Appointment.Status.EXPIRED, Appointment.Status.RESCHEDULED])
         patient_q = validated_filters.get("patient_q", "")
         if patient_q:
             qs = qs.filter(Q(patient__name__icontains=patient_q) | Q(patient__uhid__icontains=patient_q))

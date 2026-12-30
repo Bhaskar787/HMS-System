@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowLeft, CalendarPlus, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, CalendarPlus, ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import {
   bookAppointment, cancelAppointment, checkInAppointment, completeAppointment,
@@ -12,7 +12,7 @@ import {
   rescheduleAppointment, searchPractitioners, startConsultation,
   type Appointment, type FreeSlot, type PractitionerChoice, type SchedulingDepartment,
 } from "./api";
-import { appointmentActions } from "./appointmentPresentation";
+import { appointmentActions, appointmentStatusLabel, appointmentStatusLabels } from "./appointmentPresentation";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
 import { useAuth } from "../auth/AuthProvider";
 import { hasPermission, isModuleEnabled } from "../auth/access";
@@ -42,7 +42,13 @@ function dayLabel(date: string) {
   }).format(new Date(`${date}T12:00:00+05:45`));
 }
 
-const statuses = ["held", "booked", "checked_in", "in_consultation", "completed", "cancelled", "no_show", "expired", "rescheduled"];
+const statuses = Object.keys(appointmentStatusLabels);
+const noFilters = { department: "", doctor: "", status: "", patient: "", showCancelled: false };
+type ListResult = { view: string; request: string; rows: Appointment[]; total: number; hasNext: boolean; error: string };
+const bookedBy: Record<string, string> = { online: "Patient, online", counter: "Front desk", phone: "Phone", walk_in: "Walk-in" };
+function shortDay(date: string) {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kathmandu", weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(`${date}T12:00:00+05:45`));
+}
 const label = (value: string) => value.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
 const errorMessage = (reason: unknown) => reason instanceof Error ? reason.message : "Something went wrong. Please try again.";
 
@@ -55,7 +61,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
   const { user, facility } = useAuth();
   const navigate = useNavigate();
   const bookingScope = JSON.stringify(["staff", user?.username, facility]);
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const rescheduleId = params.get("reschedule");
   const validReschedule = !rescheduleId || /^\d+$/.test(rescheduleId);
   const canBook = hasPermission(user, "appointments.write");
@@ -65,16 +71,26 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
   const [departments, setDepartments] = useState<SchedulingDepartment[]>([]);
   const [doctors, setDoctors] = useState<PractitionerChoice[]>([]);
   const [historyDoctors, setHistoryDoctors] = useState<{ id: number; name: string; department_id: number }[]>([]);
-  const appliedFilters = useRef({ date: "", department: "", doctor: "", status: "", patient: "" });
-  const listVersion = useRef(0);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [hasNext, setHasNext] = useState(false);
+  // The day lives in the address, so Back, refresh and links from other pages keep it. No date means today.
+  const today = nepalDate();
+  const asked = params.get("date") ?? "";
+  const allDays = asked === "all";
+  const day = allDays ? "" : /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : today;
+  const showDay = (next: string) => setParams(next === today ? {} : { date: next }, { replace: true });
+  const [filters, setFilters] = useState(noFilters);
+  const [patientText, setPatientText] = useState("");
+  const [paging, setPaging] = useState({ view: "", page: 1 });
+  const [revision, setRevision] = useState(0);
+  const [list, setList] = useState<ListResult | null>(null);
+  const filterKey = JSON.stringify([day, filters]);
+  const page = paging.view === filterKey ? paging.page : 1;
+  const view = `${filterKey}:${page}`;
+  const request = `${view}:${revision}`;
+  const shown = list?.view === view ? list : null;      // a refresh keeps the rows on screen
+  const refreshing = list?.request !== request;
+  const appointments = shown?.rows ?? [];
   const intent = useRef<{ payload: string; key: string; data: { patient_id: string; slot_id: number; channel: "counter" } } | null>(null);
   const [uncertain, setUncertain] = useState(false);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [filters, setFilters] = useState({ date: "", department: "", doctor: "", status: "", patient: "" });
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [detail, setDetail] = useState<Appointment | null>(null);
@@ -116,15 +132,15 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
   useEffect(() => {
     if (mode !== "list") return;
     let active = true;
-    const version = ++listVersion.current;
-    const f = appliedFilters.current;
-    void fetchAppointmentPage({ page, date: f.date, department_code: f.department,
-      practitioner_id: f.doctor, status: f.status, patient_q: f.patient }).then((result) => {
-      if (active && version === listVersion.current) { setAppointments(result.results); setTotal(result.count); setHasNext(Boolean(result.next)); setError(""); }
-    }).catch((err: unknown) => { if (active && version === listVersion.current) setError(errorMessage(err)); })
-      .finally(() => { if (active && version === listVersion.current) { setLoading(false); setBusy(false); } });
+    void fetchAppointmentPage({ page, date: day, department_code: filters.department, practitioner_id: filters.doctor,
+      status: filters.status, patient_q: filters.patient, order: day ? "time" : "newest", hide_cancelled: !filters.showCancelled,
+    }).then((result) => {
+      if (active) setList({ view, request, rows: result.results, total: result.count, hasNext: Boolean(result.next), error: "" });
+    }).catch((err: unknown) => {
+      if (active) setList({ view, request, rows: [], total: 0, hasNext: false, error: errorMessage(err) });
+    });
     return () => { active = false; };
-  }, [mode, page]);
+  }, [mode, page, day, filters, view, request]);
 
   useEffect(() => {
     if (mode !== "book" || (!doctorQuery.trim() && !department)) return;
@@ -147,8 +163,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
       if (item.status !== "booked") { setError("This appointment can no longer be rescheduled."); return; }
       setTarget(item); setSlotLoading(true); setDoctor(String(item.practitioner_id));
       setDate(item.appointment_date < nepalDate() ? nepalDate() : item.appointment_date);
-    }).catch((err: unknown) => { if (active) setError(errorMessage(err)); })
-      .finally(() => { if (active) setLoading(false); });
+    }).catch((err: unknown) => { if (active) setError(errorMessage(err)); });
     return () => { active = false; };
   }, [mode, rescheduleId, validReschedule]);
 
@@ -185,21 +200,10 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
   function clearUncertainIntent() {
     setUncertain(false); intent.current = null;
   }
-  async function reload(next = filters, targetPage = page) {
-    appliedFilters.current = next;
-    const version = ++listVersion.current;
-    setBusy(true); setError("");
-    try {
-      const result = await fetchAppointmentPage({ page: targetPage,
-        date: next.date, department_code: next.department, practitioner_id: next.doctor,
-        status: next.status, patient_q: next.patient,
-      });
-      if (version === listVersion.current) { setAppointments(result.results); setTotal(result.count); setHasNext(Boolean(result.next)); }
-    } catch (err) { if (version === listVersion.current) setError(errorMessage(err)); }
-    finally { if (version === listVersion.current) setBusy(false); }
-  }
+  const reload = () => setRevision((value) => value + 1);
+  const goToPage = (next: number) => setPaging({ view: filterKey, page: next });
 
-    /** Open the visit record (EMR) that check-in opened for this appointment. */
+  /** Open the visit record (EMR) that check-in opened for this appointment. */
   async function openVisit(appointmentId: number) {
     try {
       const encounter = await findEncounter({ appointment: appointmentId });
@@ -212,7 +216,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
     if (mutationInFlight.current) return;
     mutationInFlight.current = true;
     setBusy(true);
-    try { await fn(item.id); toast.success(message); await reload(); }
+    try { await fn(item.id); toast.success(message); reload(); }
     catch (err) { toast.error(errorMessage(err)); }
     finally { mutationInFlight.current = false; setBusy(false); }
   }
@@ -227,7 +231,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
     setBusy(true);
     try {
       await cancelAppointment(cancelTarget.id, reason.trim()); setCancelTarget(null); setReason("");
-      toast.success("Appointment cancelled."); await reload();
+      toast.success("Appointment cancelled."); reload();
     } catch (err) { toast.error(errorMessage(err)); }
     finally { mutationInFlight.current = false; setBusy(false); }
   }
@@ -254,7 +258,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
         intent.current = null;
       }
       toast.success(target ? "Appointment rescheduled." : "Appointment booked.");
-      navigate(routes.appointments);
+      navigate(`${routes.appointments}?date=${nepalDate(selectedSlot.start_at)}`);
     } catch (err) {
       if (!target && intent.current) setUncertain(!(err instanceof ApiError) || err.status >= 500);
       toast.error(errorMessage(err)); resetSlots();
@@ -338,48 +342,68 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
       await bookAppointment(pending.data, pending.key);
       await clearBookingKey(bookingScope, pending.data);
       intent.current = null; setUncertain(false);
-      toast.success("Appointment booked."); navigate(routes.appointments);
+      toast.success("Appointment booked.");
+      const slot = slots.find((item) => item.id === pending.data.slot_id);
+      navigate(slot ? `${routes.appointments}?date=${nepalDate(slot.start_at)}` : routes.appointments);
     } catch (err) {
       if (err instanceof ApiError && err.status < 500) setUncertain(false);
       toast.error(errorMessage(err));
     } finally { mutationInFlight.current = false; setBusy(false); }
   }
+  const doctorChoices = historyDoctors.filter((item) => !filters.department ||
+    departments.find((dep) => dep.code === filters.department)?.id === item.department_id)
+    .filter((item, index, rows) => rows.findIndex((row) => row.id === item.id) === index);
+  // A doctor only ever sees their own visits, so their name and department would repeat on every row.
+  const manyDoctors = new Set(historyDoctors.map((item) => item.id)).size > 1;
+  const filtered = Boolean(filters.department || filters.doctor || filters.status || filters.patient);
+  const clearFilters = () => { setFilters(noFilters); setPatientText(""); };
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care · Scheduling" title="Appointments" description="Review and manage appointments at your facility." />
-    <div className="appointment-page-tools">
-      {canBook && <Link className="appointment-primary-link" to={routes.appointmentBook}><CalendarPlus size={17}/> Find appointment time</Link>}
-    </div>
+    <PageHeader eyebrow="Patient care · Scheduling" title="Appointments" />
+    {canBook && <div className="appointment-page-tools">
+      <Link className="appointment-primary-link" to={routes.appointmentBook}><CalendarPlus size={17}/> Find appointment time</Link>
+    </div>}
     {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
-    <section className="card appointment-list">
-      <div className="appointment-list-header"><div><p className="page-eyebrow">Facility schedule</p><h2>Appointment list</h2><p>Recently created bookings appear first.</p></div></div>
-      <form className="appointment-filters" onSubmit={(event) => { event.preventDefault(); if (page !== 1) { appliedFilters.current = filters; setPage(1); } else void reload(); }}>
-        <label>Date<input type="date" value={filters.date} onChange={(event) => setFilters({ ...filters, date: event.target.value })}/></label>
-        <label>Department<select value={filters.department} onChange={(event) => setFilters({ ...filters, department: event.target.value, doctor: "" })}>
-          <option value="">All departments</option>{departments.map((item) => <option key={item.id} value={item.code}>{item.name}</option>)}</select></label>
-        <label>Doctor<select value={filters.doctor} onChange={(event) => setFilters({ ...filters, doctor: event.target.value })}>
-          <option value="">All doctors</option>{historyDoctors.filter(item => !filters.department ||
-            departments.find(dep => dep.code === filters.department)?.id === item.department_id)
-            .filter((item, index, rows) => rows.findIndex(row => row.id === item.id) === index)
-            .map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    <section className="card appointment-list" aria-labelledby="appointment-list-title">
+      <div className="appointment-list-header appointment-day-header">
+        <div><h2 id="appointment-list-title">{allDays ? "All days" : `${day === today ? "Today, " : ""}${dayLabel(day)}`}</h2>
+          <p role="status">{!shown ? "Loading appointments…" : shown.error ? "Not loaded" : `${shown.total} ${shown.total === 1 ? "appointment" : "appointments"}${allDays ? ", newest booking first" : ""}`}</p></div>
+        <div className="appointment-day-nav">
+          {!allDays && <Button type="button" variant="secondary" aria-label="Previous day" onClick={() => showDay(addDays(day, -1))}><ChevronLeft size={18}/></Button>}
+          <label><span className="sr-only">Date</span><input type="date" value={day} onChange={(event) => { if (event.target.value) showDay(event.target.value); }}/></label>
+          {!allDays && <Button type="button" variant="secondary" aria-label="Next day" onClick={() => showDay(addDays(day, 1))}><ChevronRight size={18}/></Button>}
+          {day !== today && <Button type="button" variant="secondary" onClick={() => showDay(today)}>Today</Button>}
+          {!allDays && <Button type="button" variant="secondary" onClick={() => showDay("all")}>All days</Button>}
+        </div>
+      </div>
+      <form className="appointment-filters" onSubmit={(event) => { event.preventDefault(); setFilters({ ...filters, patient: patientText.trim() }); }}>
+        <label className="appointment-patient-filter">Patient<span><TextInput type="search" value={patientText} placeholder="Name or patient number" onChange={(event) => {
+          setPatientText(event.target.value); if (!event.target.value) setFilters({ ...filters, patient: "" });
+        }}/><Button variant="secondary">Search</Button></span></label>
+        {departments.length > 1 && <label>Department<select value={filters.department} onChange={(event) => setFilters({ ...filters, department: event.target.value, doctor: "" })}>
+          <option value="">All departments</option>{departments.map((item) => <option key={item.id} value={item.code}>{item.name}</option>)}</select></label>}
+        {manyDoctors && <label>Doctor<select value={filters.doctor} onChange={(event) => setFilters({ ...filters, doctor: event.target.value })}>
+          <option value="">All doctors</option>{doctorChoices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
         <label>Status<select value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })}>
-          <option value="">All statuses</option>{statuses.map((item) => <option key={item} value={item}>{label(item)}</option>)}</select></label>
-        <label>Patient<TextInput value={filters.patient} onChange={(event) => setFilters({ ...filters, patient: event.target.value })} placeholder="Name or UHID"/></label>
-        <Button variant="secondary" disabled={busy}>Apply filters</Button>
-        <Button type="button" variant="quiet" disabled={busy} onClick={() => {
-          const clear = { date: "", department: "", doctor: "", status: "", patient: "" }; setFilters(clear); appliedFilters.current = clear;
-          if (page !== 1) setPage(1); else void reload(clear, 1);
-        }}>Clear</Button>
+          <option value="">Any status</option>{statuses.map((item) => <option key={item} value={item}>{appointmentStatusLabel(item)}</option>)}</select></label>
+        <label className="appointment-cancelled-toggle"><input type="checkbox" checked={filters.showCancelled || ["cancelled", "expired", "rescheduled"].includes(filters.status)}
+          disabled={Boolean(filters.status)} onChange={(event) => setFilters({ ...filters, showCancelled: event.target.checked })}/> Show cancelled</label>
+        {filtered && <Button type="button" variant="quiet" onClick={clearFilters}>Clear filters</Button>}
       </form>
-      {loading ? <p className="appointment-list-note" role="status">Loading appointments…</p> : !appointments.length
-        ? <EmptyState title="No appointments found" description="Change the filters or book an appointment." />
-        : <DataTable><thead><tr><th scope="col">Date / time</th><th scope="col">Patient</th><th scope="col">Doctor</th><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Channel</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+      {!shown ? <p className="appointment-list-note">Loading appointments…</p>
+        : shown.error ? <div className="appointment-list-note"><FeedbackMessage kind="error">{shown.error}</FeedbackMessage>
+            <Button type="button" variant="secondary" disabled={refreshing} onClick={reload}>Try again</Button></div>
+        : !appointments.length ? <div className="appointment-list-empty">
+            <EmptyState title={filtered ? "No matching appointments" : allDays ? "No appointments yet" : "No appointments on this day"}
+              description={filtered && !allDays ? "Only this day was searched." : filtered ? "Try different filters." : "Choose another day to see more."} />
+            {filtered && !allDays && <Button type="button" variant="secondary" onClick={() => showDay("all")}>Search all days</Button>}</div>
+        : <DataTable><thead><tr><th scope="col">{allDays ? "Date and time" : "Time"}</th><th scope="col">Patient</th>{manyDoctors && <th scope="col">Doctor</th>}<th scope="col">Status</th><th scope="col">Booked by</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{appointments.map((item) => {
             const actions = appointmentActions(item, canBook, canTreat);
             return <tr key={item.id}>
-            <td data-label="Date / time"><strong>{item.appointment_date}</strong><span className="table-subtitle">{formatHospitalTime(item.start_at)} – {formatHospitalTime(item.end_at)}</span></td>
+            <td data-label={allDays ? "Date and time" : "Time"}><strong>{allDays ? shortDay(item.appointment_date) : formatHospitalTime(item.start_at)}</strong><span className="table-subtitle">{allDays ? `${formatHospitalTime(item.start_at)} – ${formatHospitalTime(item.end_at)}` : `to ${formatHospitalTime(item.end_at)}`}</span></td>
             <td data-label="Patient"><strong>{item.patient_name}</strong><span className="table-subtitle">{item.patient_uhid}</span></td>
-            <td data-label="Doctor">{item.practitioner_name}</td><td data-label="Department">{item.department_name}</td>
-            <td data-label="Status"><span className={`appointment-status status-${item.status}`}>{label(item.status)}</span></td><td data-label="Channel">{label(item.channel)}</td>
+            {manyDoctors && <td data-label="Doctor">{item.practitioner_name}<span className="table-subtitle">{item.department_name}</span></td>}
+            <td data-label="Status"><span className={`appointment-status status-${item.status}`}>{appointmentStatusLabel(item.status)}</span></td><td data-label="Booked by">{bookedBy[item.channel] ?? label(item.channel)}</td>
             <td data-label="Actions"><DropdownMenu.Root><DropdownMenu.Trigger asChild><button type="button" className="appointment-menu-trigger" aria-label={`Actions for ${item.patient_name}`}><MoreHorizontal size={20}/></button></DropdownMenu.Trigger>
               <DropdownMenu.Portal><DropdownMenu.Content className="appointment-menu" align="end" sideOffset={5}>
                 <DropdownMenu.Item onSelect={() => setDetail(item)}>View details</DropdownMenu.Item>
@@ -395,7 +419,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
             </DropdownMenu.Root></td>
           </tr>; })}</tbody></DataTable>}
     </section>
-    {mode === "list" && <div className="appointment-page-tools"><span>Page {page} · {total} appointments</span><Button variant="secondary" disabled={page <= 1 || busy} onClick={() => { setBusy(true); setError(""); setPage(p => p - 1); }}>Previous</Button><Button variant="secondary" disabled={!hasNext || busy} onClick={() => { setBusy(true); setError(""); setPage(p => p + 1); }}>Next</Button></div>}
+    {shown && (page > 1 || shown.hasNext) && <div className="appointment-page-tools"><span>Page {page}</span><Button variant="secondary" disabled={page <= 1 || refreshing} onClick={() => goToPage(page - 1)}>Previous</Button><Button variant="secondary" disabled={!shown.hasNext || refreshing} onClick={() => goToPage(page + 1)}>Next</Button></div>}
     <Dialog.Root open={Boolean(detail)} onOpenChange={(next) => { if (!next) setDetail(null); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-backdrop" />
@@ -405,14 +429,14 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
             <Dialog.Description asChild><p>Reference #{detail.id}</p></Dialog.Description>
             <dl>{[["Patient", `${detail.patient_name} · ${detail.patient_uhid}`], ["Doctor", detail.practitioner_name], ["Department", detail.department_name],
               ["Date and time", `${formatHospitalDateTime(detail.start_at)} – ${formatHospitalTime(detail.end_at)}`], ["Facility", facility],
-              ["Status", label(detail.status)], ["Channel", label(detail.channel)], ...(detail.cancel_reason ? [["Cancellation reason", detail.cancel_reason]] : [])]
+              ["Status", appointmentStatusLabel(detail.status)], ["Booked by", bookedBy[detail.channel] ?? label(detail.channel)], ...(detail.cancel_reason ? [["Cancellation reason", detail.cancel_reason]] : [])]
               .map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
           </>}
           <div className="dialog-actions"><Button variant="secondary" type="button" onClick={() => setDetail(null)}>Close</Button></div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
-    <ConfirmDialog open={Boolean(cancelTarget)} title="Cancel appointment" description="This frees up the appointment time so another patient can book it." confirmLabel={busy ? "Cancelling…" : "Cancel appointment"} confirmDisabled={busy} onCancel={() => { if (!busy) { setCancelTarget(null); setCancelError(""); } }} onConfirm={() => void cancel()}>
+    <ConfirmDialog open={Boolean(cancelTarget)} title="Cancel appointment" description="This frees up the appointment time so another patient can book it." cancelLabel="Keep appointment" confirmLabel={busy ? "Cancelling…" : "Yes, cancel appointment"} confirmDisabled={busy} onCancel={() => { if (!busy) { setCancelTarget(null); setCancelError(""); } }} onConfirm={() => void cancel()}>
       <label className="dialog-field">Reason for cancellation *<TextInput maxLength={200} required value={reason} onChange={(event) => { setReason(event.target.value); if (cancelError) setCancelError(""); }} placeholder="Enter a brief reason"/></label>
       {cancelError && <FeedbackMessage kind="error">{cancelError}</FeedbackMessage>}
     </ConfirmDialog>

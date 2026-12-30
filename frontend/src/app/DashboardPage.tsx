@@ -5,6 +5,7 @@ import { useAuth } from "../features/auth/AuthProvider";
 import { authorizationScope, canUseQueue, hasPermission, isModuleEnabled } from "../features/auth/access";
 import { fetchPatientDirectory } from "../features/patients/api";
 import { fetchAppointmentPage, type Appointment } from "../features/scheduling/api";
+import { appointmentStatusLabel } from "../features/scheduling/appointmentPresentation";
 import QueueDashboardPanel from "../features/queue/QueueDashboardPanel";
 import HmsCommandDialog from "../shared/components/HmsCommandDialog";
 import { formatHospitalTime } from "../shared/formatting";
@@ -14,7 +15,6 @@ import { routes } from "./routePaths";
 
 const TIME_ZONE = "Asia/Kathmandu";
 const ACTIVE = ["held", "booked", "checked_in", "in_consultation"] as const;
-const STATUS: Record<string, string> = { held: "Awaiting payment", booked: "Booked", checked_in: "Arrived", in_consultation: "With doctor" };
 const SHOWN = 6;
 
 function kathmanduToday() {
@@ -54,7 +54,7 @@ function AppointmentsPanel({ date, today, ownName }: { date: string; today: stri
   const data = result?.key === key ? result.data : undefined;
   const failed = result?.key === key && result.error;
   return <section className="home-panel" aria-labelledby="home-appointments">
-    <header><h2 id="home-appointments">{date === today ? "Next appointments" : "Appointments"}</h2><Link to={routes.appointments}>See all</Link></header>
+    <header><h2 id="home-appointments">{date === today ? "Next appointments" : "Appointments"}</h2><Link to={date === today ? routes.appointments : `${routes.appointments}?date=${date}`}>See all</Link></header>
     {failed ? <p className="home-note" role="alert">Appointments could not be loaded.{" "}
         <button type="button" className="home-link" onClick={() => setRevision(n => n + 1)}>Try again</button></p>
       : !data ? <p className="home-note" role="status">Loading appointments…</p>
@@ -62,7 +62,7 @@ function AppointmentsPanel({ date, today, ownName }: { date: string; today: stri
         {data.next.length > 0 ? <ul className="home-list">{data.next.map(item => <li key={item.id}>
             <time dateTime={item.start_at}>{formatHospitalTime(item.start_at)}</time>
             <span><strong>{item.patient_name}</strong>{item.practitioner_name !== ownName && <small>{item.practitioner_name}</small>}</span>
-            <span className={`home-status is-${item.status}`}>{STATUS[item.status] ?? item.status}</span>
+            <span className={`home-status is-${item.status}`}>{appointmentStatusLabel(item.status)}</span>
           </li>)}</ul>
           : <p className="home-note">{data.completed ? "Every appointment for this day is finished." : "No appointments for this day."}</p>}
         {(data.active > 0 || data.completed > 0) && <p className="home-note home-total">
