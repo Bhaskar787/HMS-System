@@ -180,7 +180,6 @@ export const router = createBrowserRouter([
     { element: <ModuleRoute module="call_centre" />, children: [
       { element: <PermissionRoute permission="call_centre.read" />, children: [{ path: routes.callCentre, element: <CallCentrePage /> }] },
     ] },
-    ] },
     { element: <ModuleRoute module="stores" />, children: [
       { element: <PermissionRoute permission="stores.read" />, children: [{ path: routes.stores, element: <StoresWorkspacePage /> }] },
     ] },

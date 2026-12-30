@@ -38,7 +38,6 @@ export function canOpenMicrobiology(user: Me | null): boolean {
   return isModuleEnabled(user, "microbiology")
     && ["write", "approve", "configure", "antibiogram"].some((action) => hasPermission(user, `microbiology.${action}`));
 }
-}
 
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
