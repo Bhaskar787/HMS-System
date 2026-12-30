@@ -62,9 +62,9 @@ export const searchPractitioners = (query = "", departmentCode = "") => {
 
 export const fetchFreeSlots = (practitionerId: number, date: string) =>
   api<FreeSlot[]>(`/api/v1/scheduling/slots/free/?practitioner_id=${practitionerId}&date=${encodeURIComponent(date)}`);
-export const fetchAppointmentPage = (filters: { patient_id?: string; date?: string; practitioner_id?: string; department_code?: string; status?: string; patient_q?: string; page?: number } = {}) => {
+export const fetchAppointmentPage = (filters: { patient_id?: string; date?: string; practitioner_id?: string; department_code?: string; status?: string; patient_q?: string; order?: "newest" | "time"; page?: number } = {}) => {
   const params = new URLSearchParams();
-  for (const key of ["patient_id", "date", "practitioner_id", "department_code", "status", "patient_q"] as const) {
+  for (const key of ["patient_id", "date", "practitioner_id", "department_code", "status", "patient_q", "order"] as const) {
     const value = filters[key]?.trim();
     if (value) params.set(key, value);
   }

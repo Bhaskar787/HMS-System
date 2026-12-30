@@ -114,6 +114,7 @@ class FreeSlotQuerySerializer(serializers.Serializer):
 
 
 class AppointmentFilterSerializer(serializers.Serializer):
+    order = serializers.ChoiceField(choices=["newest", "time"], default="newest", required=False)
     date = serializers.DateField(required=False)
     practitioner_id = serializers.IntegerField(min_value=1, required=False)
     department_code = serializers.CharField(required=False, allow_blank=True, max_length=20)

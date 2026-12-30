@@ -283,6 +283,7 @@ def me_access_payload(request):
         "queue_permissions": queue_permissions,
         "administration": administration,
         "facility": facility.code if facility else None,
+        "facility_name": facility.name if facility else None,
         "permissions": permissions,
         "facility_permissions": sorted(p for p in effective_permission_codes(request.user, facility=facility)
             if p in explicit_wide or (not p.startswith("laboratory.") and

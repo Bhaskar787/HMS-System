@@ -775,6 +775,15 @@ class AppointmentApiTests(TestCase):
         response = self.client.get("/api/v1/scheduling/appointments/", {"patient_id": self.p1})
         self.assertEqual(len(response.json()["results"]), 1)
 
+    def test_list_in_time_order_starts_with_the_earliest_visit(self):
+        self.book(self.p1, self.slots[3])
+        self.book(self.p2, self.slots[1])
+        url = "/api/v1/scheduling/appointments/"
+        slots = lambda **query: [row["slot"] for row in self.client.get(url, query).json()["results"]]  # noqa: E731
+        earlier, later = self.slots[1].pk, self.slots[3].pk
+        self.assertEqual(slots(order="time"), [earlier, later])
+        self.assertEqual(self.client.get(url, {"order": "random"}).status_code, 400)
+
     def test_list_with_bad_patient_id_is_empty_not_error(self):
         self.book(self.p1, self.slots[0])
         response = self.client.get("/api/v1/scheduling/appointments/", {"patient_id": "123"})
