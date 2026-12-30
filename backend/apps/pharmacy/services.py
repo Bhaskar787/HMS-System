@@ -80,6 +80,10 @@ def build_plans(*, facility, store, prescription, lines):
         if covers > remaining:
             raise ValidationError(
                 f"{rx_item.drug_name}: {covers.normalize():f} is more than the {remaining.normalize():f} left on the prescription.")
+        if (rx_item.controlled or item.is_narcotic) and line["prescribed_units_each"] < 1:
+            # Otherwise "each tablet covers 0.1" would release ten times what the doctor prescribed.
+            raise ValidationError(
+                f"{rx_item.drug_name}: for a controlled drug one {item.issue_unit} must cover at least 1 of the prescribed quantity.")
         batch = None
         if line.get("batch_id"):
             batch = StockBatch.objects.filter(pk=line["batch_id"], facility=facility, item=item).first()
@@ -108,6 +112,10 @@ def _notices(plan) -> list[str]:
     rx_item, item, notes = plan["rx_item"], plan["item"], []
     if rx_item.strength and safety.normalize(rx_item.strength) not in safety.normalize(item.name):
         notes.append(f"Prescribed strength is {rx_item.strength}. The catalogue name '{item.name}' does not show it: check the pack.")
+    if plan["prescribed_units_each"] < 1:
+        covers = plan["quantity"] * plan["prescribed_units_each"]
+        notes.append(f"You are giving {plan['quantity'].normalize():f} {item.issue_unit}, which covers only {covers.normalize():f} "
+                     "of the prescribed quantity. Check this is right.")
     course_end = timezone.localdate() + timedelta(days=rx_item.duration_days)
     remaining = plan["quantity"]
     for batch, balance in ([row for row in plan["available"] if plan["batch"] is None or row[0].pk == plan["batch"].pk]):

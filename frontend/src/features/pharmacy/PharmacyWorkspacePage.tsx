@@ -72,6 +72,7 @@ function DispenseTab() {
             <td><Button type="button" variant="secondary" aria-label={`Open prescription of ${row.patient.name}`} onClick={() => setSelected(row.id)}>Open</Button></td>
           </tr>)}</tbody>
         </DataTable>}
+      {rows?.length === 100 && <p className="hint" role="status">Only the newest 100 are shown. Scan the UHID to find an older one.</p>}
     </Card>
   </>;
 }

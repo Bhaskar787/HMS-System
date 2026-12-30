@@ -123,6 +123,12 @@ class PharmacyBase(PharmacyFixture, WalkInEncounterBase):
 
 
 class DispenseTests(PharmacyBase):
+    def test_a_small_covers_number_is_pointed_out(self):
+        rx = self.prescribe()
+        notices = self.check(rx, self.line(rx, quantity="20", prescribed_units_each="0.5")).data["lines"][0]["notices"]
+        self.assertTrue(any("20 Tab" in note and "10" in note for note in notices), notices)
+        self.assertFalse(any("covers" in note for note in self.check(rx, self.line(rx)).data["lines"][0]["notices"]))
+
     def test_fefo_split_prices_and_charges(self):
         rx = self.prescribe()
         response = self.dispense(rx, self.line(rx, quantity="15"))

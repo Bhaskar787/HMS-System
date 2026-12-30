@@ -321,7 +321,7 @@ def issue_indent(*, facility, indent_id, actor, request=None) -> StoreIndent:
     if indent.status != StoreIndent.Status.REQUESTED:
         raise ValidationError("Only requested indents can be issued.")
     lines = list(indent.lines.select_related("item").order_by("item_id"))
-    if actor is not None and indent.created_by_id == actor.pk and any(line.item.is_narcotic for line in lines):
+    if (actor is None or indent.created_by_id in (None, actor.pk)) and any(line.item.is_narcotic for line in lines):
         raise ValidationError("Controlled drugs need two people: someone other than the requester must issue this indent.")
     for line in lines:
         transfers = fefo_deduct(

@@ -15,7 +15,7 @@ from apps.core.tenants import onboard_tenant
 from apps.identity.models import RoleAssignment, StaffProfile, User
 from apps.identity.rbac import sync_rbac
 
-from .models import InventoryItem, StockBatch, StockLedger, Store, Vendor
+from .models import GoodsReceiptNote, InventoryItem, StockBatch, StockLedger, Store, Vendor
 from .services import approve_purchase_order, create_purchase_order, receive_grn
 
 
@@ -220,6 +220,23 @@ class ReceivingTests(TestCase):
         batch = StockBatch.objects.get()
         self.assertEqual((batch.mrp, batch.unit_cost, batch.expiry_date), (Decimal("1.33"), Decimal("1.00"), date(2030, 1, 31)))
         self.assertEqual(sum(StockLedger.objects.values_list("qty_delta", flat=True)), 60)
+
+    def test_a_failed_quality_check_sent_as_text_adds_no_stock(self):
+        sync_rbac()
+        keeper = User.objects.create_user("keeper", "k@s.local", "Pass12345!")
+        StaffProfile.objects.create(staff_code="K-1", full_name="Keeper", user=keeper, facility=self.facility)
+        RoleAssignment.objects.create(user=keeper, group=Group.objects.get(name="Storekeeper / purchase"),
+                                      facility=self.facility, valid_from=timezone.localdate())
+        client = APIClient()
+        client.force_authenticate(keeper)
+        client.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+        body = {"store_id": str(self.store.pk), "vendor_id": str(self.vendor.pk), "qc_passed": "false", "lines": [
+            {"item_id": str(self.item.pk), "batch_no": "QC1", "qty_received": "1", "unit_cost": "1", "mrp": "2"}]}
+        response = client.post("/api/v1/stores/grns/", body, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertFalse(GoodsReceiptNote.objects.get().qc_passed)
+        self.assertFalse(StockLedger.objects.exists())
+        self.assertEqual(client.post("/api/v1/stores/grns/", {**body, "qc_passed": "maybe"}, format="json").status_code, 400)
 
     def test_part_delivery_keeps_the_order_open(self):
         po = create_purchase_order(facility=self.facility, store=self.store, vendor=self.vendor, actor=None,

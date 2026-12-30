@@ -272,7 +272,7 @@ def grns(request):
             actor=request.user,
             purchase_order_id=request.data.get("purchase_order_id") or None,
             invoice_no=request.data.get("invoice_no") or "",
-            qc_passed=bool(request.data.get("qc_passed", True)),
+            qc_passed=serializers.BooleanField().run_validation(request.data.get("qc_passed", True)),
             request=request,
         )
     except (DjangoValidationError, PurchaseOrder.DoesNotExist, InventoryItem.DoesNotExist, KeyError, TypeError, ValueError) as exc:

@@ -56,6 +56,14 @@ class ControlledDispenseTests(NarcoticsBase):
         self.assertFalse(Dispense.objects.exists())
         self.assertEqual(SecurityAuditEvent.objects.filter(action="narcotics.witness.verified", result="failure").count(), 4)
 
+    def test_a_small_covers_number_cannot_release_more_than_prescribed(self):
+        rx = self.prescribe_controlled(quantity=5)
+        # 40 tablets, each said to cover a tenth of a prescribed tablet, would pass as "4 of 5".
+        line = self.line(rx, item=self.drug, quantity="40", prescribed_units_each="0.1")
+        self.assertRefused(self.check(rx, line), "at least 1")
+        self.assertRefused(self.dispense(rx, line, witness=self.signed()), "at least 1")
+        self.assertEqual(self.balances(), [("grn", 50, 50)])
+
     def test_password_guessing_is_limited(self):
         rx = self.prescribe_controlled()
         codes = [self.dispense(rx, self.line(rx, item=self.drug), witness={"username": "pharma-2", "password": f"guess{n}"}).status_code
@@ -121,6 +129,11 @@ class RegisterTests(NarcoticsBase):
         type(indent).objects.filter(pk=indent.pk).update(created_by=self.pharmacist)
         with self.assertRaisesMessage(Exception, "someone other than the requester"):
             issue_indent(facility=self.facility, indent_id=indent.pk, actor=self.pharmacist)
+        # Nobody on record as the requester: two people cannot be shown, so it is refused.
+        type(indent).objects.filter(pk=indent.pk).update(created_by=None)
+        with self.assertRaisesMessage(Exception, "someone other than the requester"):
+            issue_indent(facility=self.facility, indent_id=indent.pk, actor=self.second)
+        type(indent).objects.filter(pk=indent.pk).update(created_by=self.pharmacist)
         issue_indent(facility=self.facility, indent_id=indent.pk, actor=self.second)
         self.assertEqual(self.balances()[-1], ("transfer_out", -20, 30))
         self.assertEqual(ControlledDrugRegister.objects.get(store=ward).balance_after, 20)
