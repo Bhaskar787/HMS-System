@@ -45,6 +45,7 @@ const LabAnalyzerInbox = lazy(() => import("../features/laboratory/AnalyzerInbox
 const LabReview = lazy(() => import("../features/laboratory/Review"));
 const LabCritical = lazy(() => import("../features/laboratory/Critical"));
 const LabReports = lazy(() => import("../features/laboratory/Reports"));
+const StoresWorkspacePage = lazy(() => import("../features/stores/StoresWorkspacePage"));
 
 const DashboardPage = lazy(() => import("./DashboardPage"));
 
@@ -127,6 +128,9 @@ export const router = createBrowserRouter([
     ] },
     { element: <ModuleRoute module="emr" />, children: [
       { element: <PermissionRoute permission="emr.read" />, children: [{ path: routes.visit, element: <VisitPage /> }] },
+    ] },
+    { element: <ModuleRoute module="stores" />, children: [
+      { element: <PermissionRoute permission="stores.read" />, children: [{ path: routes.stores, element: <StoresWorkspacePage /> }] },
     ] },
     { element: <OwnPractitionerSetupRoute />, children: [
       { path: routes.myClinicalSetup, element: <DoctorSetupPage scope="self" /> },

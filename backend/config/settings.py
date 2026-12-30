@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.queue",
     "apps.laboratory",
     "apps.emr",
+    "apps.stores",
 ]
 
 MIDDLEWARE = [

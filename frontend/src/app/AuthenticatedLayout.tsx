@@ -60,6 +60,7 @@ export default function AuthenticatedLayout() {
     [routes.myClinicalSetup]: "My practitioner setup",
     [routes.myClinicSessions]: "My clinic sessions",
     [routes.appointments]: "Appointments", [routes.appointmentBook]: "Book appointment",
+    [routes.stores]: "Stores & procurement",
     [routes.unauthorized]: "Access restricted",
     [routes.changePassword]: "Password update required",
     [routes.facilities]: "Hospital facilities",
