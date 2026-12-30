@@ -1,11 +1,14 @@
 import { Button, Card } from "../../shared/components/ui";
 import { formatHospitalDateTime } from "../../shared/formatting";
+import { useAuth } from "../auth/AuthProvider";
 import type { Receipt } from "../billing/api";
 import { isZero, METHODS, RECEIPT_TITLES, rupees } from "../billing/presentation";
 
 /** The paper for the patient. Printing it prints nothing else on the page. */
 export function ReceiptSlip({ receipt, onClose }: { receipt: Receipt; onClose: () => void }) {
+  const { user } = useAuth();
   return <Card className="er-stack bill-print" aria-label={RECEIPT_TITLES[receipt.kind]}>
+    <p className="bill-only-print bill-total">{user?.facility_name}</p>
     <h2>{RECEIPT_TITLES[receipt.kind]} {receipt.number}</h2>
     <dl className="er-facts er-facts-row">
       <div><dt>Patient</dt><dd>{receipt.patient_name}, {receipt.patient_uhid}</dd></div>

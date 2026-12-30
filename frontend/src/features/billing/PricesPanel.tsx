@@ -32,15 +32,15 @@ export default function PricesPanel({ canChange }: { canChange: boolean }) {
     {unpriced && unpriced.length > 0 && <Card className="er-stack"><h2>Waiting for a price or tax choice</h2>
       <p className="field-help">These were done and wait to be billed. Nothing is billed at zero because a price is missing.</p>
       <ul className="er-results">{unpriced.map((row) => <li key={row.code}><span><strong>{row.description}</strong> {row.code} · {row.waiting} waiting<span className="field-help">{row.problem}</span></span>
-        {canChange && <Button type="button" variant="secondary" className="button-sm" onClick={() => price(row.code, row.description, row.has_price)}>{row.has_price ? "Set tax" : "Set price"}</Button>}</li>)}</ul></Card>}
+        {canChange && row.source_module !== "pharmacy" && <Button type="button" variant="secondary" className="button-sm" onClick={() => price(row.code, row.description, row.has_price)}>{row.has_price ? "Set tax" : "Set price"}</Button>}</li>)}</ul></Card>}
     <form className="er-search" onSubmit={(event) => { event.preventDefault(); setQuery(text.trim()); }}>
       <label>Find by name or code<TextInput value={text} onChange={(event) => { setText(event.target.value); if (!event.target.value) setQuery(""); }} /></label>
       <Button type="submit" variant="secondary">Search</Button></form>
     {services && setup && (services.length === 0 ? <EmptyState title={query ? "No matching service" : "The price list is empty"} description="Add the services this hospital charges for, with its own prices." />
-      : <ul className="er-results">{services.map((row) => <li key={row.id}><span><strong>{row.name}</strong> {row.code} · {HEADS[row.head]} · {row.tax_name || "not taxed"}
+      : <ul className="bill-services">{services.map((row) => <li key={row.id}><div className="ipd-bar"><span><strong>{row.name}</strong> {row.code} · {HEADS[row.head]} · {row.tax_name || "not taxed"}
         {row.package_items.length > 0 && <span className="field-help">Includes {row.package_items.map((item) => `${item.name} × ${Number(item.quantity)}`).join(", ")}</span>}</span>
         <span className="ipd-actions">{!row.is_active && <Badge>Not offered at the desk</Badge>}<strong>{row.price === null ? "No general price" : rupees(row.price)}</strong>
-          <Button type="button" variant="quiet" className="button-sm" aria-expanded={open === row.id} onClick={() => setOpen(open === row.id ? "" : row.id)}>{open === row.id ? "Close" : canChange ? "Prices and details" : "Prices"}</Button></span>
+          <Button type="button" variant="quiet" className="button-sm" aria-expanded={open === row.id} onClick={() => setOpen(open === row.id ? "" : row.id)}>{open === row.id ? "Close" : canChange ? "Prices and details" : "Prices"}</Button></span></div>
         {open === row.id && <ServiceDetail service={row} setup={setup} canChange={canChange} onChange={reload} />}</li>)}</ul>)}
     {services && services.length >= 200 && <p className="field-help">The first 200 are shown. Search to find others.</p>}
   </div>;
