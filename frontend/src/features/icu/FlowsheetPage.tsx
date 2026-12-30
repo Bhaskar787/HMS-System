@@ -62,11 +62,11 @@ function Sheet({ id }: { id: string }) {
 }
 
 function Hours({ sheet, canCorrect, onCorrect }: { sheet: Flowsheet; canCorrect: boolean; onCorrect: (entry: Entry) => void }) {
-  return <DataTable><table className="icu-sheet"><thead><tr><th scope="col">Hour</th><th scope="col">Vitals</th><th scope="col">Ventilator, GCS and notes</th>
+  return <DataTable className="icu-sheet"><thead><tr><th scope="col">Hour</th><th scope="col">Vitals</th><th scope="col">Ventilator, GCS and notes</th>
     <th scope="col" className="icu-number">In (ml)</th><th scope="col" className="icu-number">Out (ml)</th></tr></thead>
     <tbody>{sheet.hours.map((row) => <HourRow key={row.hour} row={row} now={sheet.now} canCorrect={canCorrect} onCorrect={onCorrect} />)}</tbody>
     <tfoot><tr><th scope="row" colSpan={3}>Whole day, balance {signed(sheet.day_total.balance)} ml</th><td className="icu-number">{sheet.day_total.intake}</td><td className="icu-number">{sheet.day_total.output}</td></tr></tfoot>
-  </table></DataTable>;
+  </DataTable>;
 }
 
 function HourRow({ row, now, canCorrect, onCorrect }: { row: Hour; now: string; canCorrect: boolean; onCorrect: (entry: Entry) => void }) {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { importTs } from "./load-ts.mjs";
 
@@ -87,4 +88,8 @@ test("correcting an entry starts from the vitals that count now", () => {
   const sheet = { hours: [{ vitals: [{ id: 1, corrects_id: null }, { id: 2, corrects_id: 1 }] }, { vitals: [{ id: 3, corrects_id: 2 }] }] };
   assert.equal(icu.currentVitals(sheet, 1).id, 3);
   assert.equal(icu.currentVitals(sheet, null), null);
+});
+
+test("the flowsheet is one table: DataTable already brings the table element", async () => {
+  assert.doesNotMatch(await readFile(new URL("../src/features/icu/FlowsheetPage.tsx", import.meta.url), "utf8"), /<table/);
 });

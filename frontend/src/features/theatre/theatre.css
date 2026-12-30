@@ -10,7 +10,7 @@
 .ot-line .ipd-actions label { display: flex; gap: 8px; align-items: center; min-height: 42px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .ot-line .ipd-actions label:has(input:checked) { border-color: #1565c0; background: #f0f5fb; }
 .ot-line input[type="radio"] { width: 18px; height: 18px; min-height: 0; margin: 0; flex: none; }
-.ot-readings { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.ot-readings { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; align-items: end; }
 .ot-readings label { display: grid; gap: 6px; min-width: 0; }
 .ot-readings input { width: 100%; min-width: 0; }
 
