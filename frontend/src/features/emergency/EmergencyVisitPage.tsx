@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "../auth/AuthProvider";
 import { hasPermission, isModuleEnabled } from "../auth/access";
@@ -11,6 +11,7 @@ import VitalsPanel from "../emr/VitalsPanel";
 import "../emr/emr.css";
 import { patientSexLabel } from "../patients/patientFormatting";
 import { assignBed, fetchBeds, fetchVisit, releaseBed, takePatient, triageVisit, vitalsPath, type Bed, type VisitDetail } from "./api";
+import CancelVisit from "./CancelVisit";
 import MedicoLegalPanel from "./MedicoLegalPanel";
 import OutcomePanel from "./OutcomePanel";
 import { ageText, ARRIVAL_MODES, levelLabel, LEVELS, waitState } from "./presentation";
@@ -20,6 +21,7 @@ import "./emergency.css";
 export default function EmergencyVisitPage() {
   const { visitId = "" } = useParams();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [visit, setVisit] = useState<VisitDetail | null>(null);
   const [now, setNow] = useState(0);
   const [problem, setProblem] = useState("");
@@ -49,7 +51,7 @@ export default function EmergencyVisitPage() {
 
     <div className="er-summary">
       <span className={`er-level er-level-${visit.level ?? 0}`}>{levelLabel(visit.level)}</span>
-      <span>{open ? wait.seen ? `Seen after ${wait.waiting}` : `Waiting ${wait.waiting}` : "Visit closed"}</span>
+      <span>{open ? wait.seen ? `Seen after ${wait.waiting}` : `Waiting ${wait.waiting}` : visit.status === "cancelled" ? `Registered by mistake: ${visit.cancel_reason}` : "Visit closed"}</span>
       {wait.target && <span className={wait.breached ? "er-over" : ""}>{wait.target}</span>}
       {visit.is_unknown && <Badge tone="warning">Unidentified</Badge>}
     </div>
@@ -73,6 +75,8 @@ export default function EmergencyVisitPage() {
         <TriageCard key={`triage-${visit.triage_history.length}`} visit={visit} canWrite={canWrite} onChange={setVisit} />
         <DoctorCard key={`doctor-${visit.doctor_id}`} visit={visit} canTake={canWrite && isDoctor} onChange={setVisit} />
         <BedCard visit={visit} canWrite={canWrite} onChange={setVisit} />
+        {open && visit.level === null && !visit.doctor_id && !visit.bed && hasPermission(user, "emergency.register")
+          && <CancelVisit visitId={visit.id} onCancelled={() => { toast.success("Visit cancelled."); void navigate("/emergency"); }} />}
       </div>
     </div>
   </div>;
