@@ -52,6 +52,9 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (canAccessOwnPractitionerSetup(user)) {
     shortcuts.push({ title: "My practitioner setup", description: "Maintain your own professional registration and clinic schedule.", to: routes.myClinicalSetup, icon: "calendar", label: "Clinical setup" });
   }
+  if (isModuleEnabled(user, "stores") && hasPermission(user, "stores.read")) {
+    shortcuts.push({ title: "Stores & procurement", description: "Manage store stock batches, POs, GRNs, indents, and ledger.", to: routes.stores, icon: "settings", label: "Pharmacy & supply" });
+  }
 
   if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.read")) {
     shortcuts.push({ title: "Roles and permissions", description: "Review role grants and the access configured for this facility.", to: routes.matrix, icon: "shield", label: "Administration" });
@@ -90,12 +93,17 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
 
 
   const labs = visibleLabSections(user);
+  const supply: NavigationItem[] = [];
+  if (isModuleEnabled(user, "stores") && hasPermission(user, "stores.read")) {
+    supply.push({ label: "Stores & stock", to: routes.stores, icon: "settings" });
+  }
   const groups: NavigationGroup[] = [
     { title: "Workspace", items: [
       { label: "Overview", to: routes.home, icon: "home", end: true },
       ...(user.is_superuser ? [{ label: "My access", to: routes.access, icon: "shield" as const }] : []),
     ] },
     ...(care.length ? [{ title: "Patient care", items: care }] : []),
+    ...(supply.length ? [{ title: "Pharmacy & supply", items: supply }] : []),
     ...(labs.length ? [{ title: "Laboratory", items: [{ label: "Lab overview", to: "/laboratory", icon: "settings" as const, end: true }] }] : []),
     ...(administration.length ? [{ title: "Administration", items: administration }] : []),
     ...(user.is_superuser ? [{ title: "System", items: [{ label: "Hospital facilities", to: routes.facilities, icon: "settings" as const }] }] : []),

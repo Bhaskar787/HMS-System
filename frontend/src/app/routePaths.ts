@@ -30,6 +30,7 @@ export const routes = {
   patientProfile: "/patients/:patientId",
   appointments: "/appointments",
   appointmentBook: "/appointments/book",
+  stores: "/stores",
   changePassword: "/change-password",
   setupPassword: "/login/setup-password",
   legacySetupPassword: "/setup-password",
