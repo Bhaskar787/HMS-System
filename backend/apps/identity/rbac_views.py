@@ -7,13 +7,21 @@ from rest_framework.response import Response
 
 from apps.core.errors import ModuleLockedError
 from apps.core.audit import record_security_event
-from apps.core.models import FacilityModule
+from apps.core.models import FacilityModule, TenantModuleEntitlement
 from apps.core.modules import ensure_facility_modules, is_module_enabled, set_module_enabled
+from apps.core.tenants import active_tenant_from_context
 
 from .delegation import management_scope, is_system_admin, role_is_delegatable
 from rest_framework.exceptions import PermissionDenied
-from .access import department_for_request, department_scope_is_valid, effective_permission_codes, facility_for_request
-from .models import RolePermission
+from django.contrib.auth.models import Group
+from .access import (
+    department_for_request,
+    department_scope_is_valid,
+    effective_permission_codes,
+    facility_for_request,
+    resolve_group_permission_codes,
+)
+from .models import ModulePermission, RolePermission
 from .permissions import require_module, require_permission
 from .rbac_catalog import ROLES
 
@@ -101,16 +109,60 @@ def toggle_module(request, code):
 @api_view(["GET"])
 @permission_classes([require_module("admin"), require_permission("admin.read")])
 def role_matrix(request):
-    """Current role → permission grants (section 7.3), including any later edits."""
+    """Current role → permission grants (section 7.3), including tenant overrides."""
+    facility = facility_for_request(request)
+    tenant = facility.tenant if facility is not None and facility.tenant_id else (
+        getattr(request, "tenant", None) or active_tenant_from_context()
+    )
+    tenant_id = tenant.pk if tenant is not None else None
+    groups_by_name = {g.name: g.pk for g in Group.objects.filter(name__in=ROLES)}
     rows = []
     for name in ROLES:
-        codes = list(
-            RolePermission.objects.filter(group__name=name)
-            .values_list("permission__code", flat=True)
-            .order_by("permission__code")
-        )
+        gid = groups_by_name.get(name)
+        codes = sorted(resolve_group_permission_codes([gid], tenant_id=tenant_id)) if gid else []
         rows.append({"role": name, "permissions": codes})
     return Response(RoleGrantSerializer(rows, many=True).data)
+
+
+@api_view(["GET"])
+@permission_classes([require_module("admin"), require_permission("admin.read")])
+def module_rbac_matrix(request):
+    """Module-first RBAC view: each module with its actions and per-role grants."""
+    from apps.core.models import Module
+    from apps.core.tenants import is_tenant_entitled
+
+    facility = facility_for_request(request)
+    tenant = facility.tenant if facility is not None and facility.tenant_id else (
+        getattr(request, "tenant", None) or active_tenant_from_context()
+    )
+    tenant_id = tenant.pk if tenant is not None else None
+    groups_by_name = {g.name: g.pk for g in Group.objects.filter(name__in=ROLES)}
+    role_codes = {
+        name: resolve_group_permission_codes([groups_by_name[name]], tenant_id=tenant_id)
+        if name in groups_by_name else set()
+        for name in ROLES
+    }
+    perms_by_module: dict[str, list[dict]] = {}
+    for perm in ModulePermission.objects.all().order_by("code"):
+        perms_by_module.setdefault(perm.module_id, []).append(
+            {"code": perm.code, "action": perm.action, "name": perm.name}
+        )
+    modules_out = []
+    for mod in Module.objects.all().order_by("sort_order"):
+        actions = perms_by_module.get(mod.code, [])
+        action_codes = {item["code"] for item in actions}
+        modules_out.append({
+            "code": mod.code,
+            "name": mod.name,
+            "domain": mod.domain,
+            "phase": mod.phase,
+            "is_entitled": is_tenant_entitled(tenant, mod.code) if tenant else True,
+            "permissions": actions,
+            "role_grants": {
+                role: sorted(role_codes[role] & action_codes) for role in ROLES
+            },
+        })
+    return Response(modules_out)
 
 
 @extend_schema(
@@ -208,7 +260,24 @@ def me_access_payload(request):
     ) if (facility and staff and staff.facility_id == facility.pk and
           staff.status == "active" and is_module_enabled(facility, "queue") and
           department_scope_is_valid(request)) else []
+    tenant = facility.tenant if facility is not None and facility.tenant_id else (
+        getattr(request, "tenant", None) or active_tenant_from_context()
+    )
+    tenant_payload = None
+    if tenant is not None:
+        tenant_payload = {
+            "slug": tenant.slug,
+            "name": tenant.name,
+            "plan": tenant.plan.code if tenant.plan_id else None,
+            "status": tenant.status,
+            "entitled_modules": list(
+                TenantModuleEntitlement.objects.filter(tenant=tenant, is_entitled=True)
+                .values_list("module_id", flat=True)
+                .order_by("module__sort_order")
+            ),
+        }
     return {
+        "tenant": tenant_payload,
         "facility_wide_scope": facility_wide,
         "operational_departments": list(departments.order_by("name").values("code", "name")),
         "queue_permissions": queue_permissions,

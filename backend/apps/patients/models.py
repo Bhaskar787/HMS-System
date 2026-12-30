@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from apps.core.errors import AppendOnlyError
 from apps.core.models import AuditedModel, District, Facility, LocalLevel, Province
+from apps.core.tenant_context import TenantScopedManagerMixin
 
 from .normalize import normalize_contact, normalize_name
 from .uhid import validate_uhid
@@ -46,6 +47,8 @@ class PatientQuerySet(models.QuerySet):
         objs = list(objs)
         for obj in objs:
             obj.name_normalized = normalize_name(obj.name)
+            if obj.registered_facility_id and obj.tenant_id is None:
+                obj.tenant_id = obj.registered_facility.tenant_id
         created = super().bulk_create(objs, *args, **kwargs)
         for obj in created:
             obj._loaded_pk = obj.pk
@@ -76,6 +79,10 @@ class PatientQuerySet(models.QuerySet):
         return super().update(**kwargs)
 
 
+class TenantPatientManager(TenantScopedManagerMixin, models.Manager.from_queryset(PatientQuerySet)):
+    pass
+
+
 class Patient(AuditedModel):
     """Master patient index entry. The internal id is the primary key; the
     UHID is a unique business identifier. This keeps merge and unmerge safe."""
@@ -95,6 +102,7 @@ class Patient(AuditedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, db_default=RandomUUID(), editable=False)
 
     uhid = models.CharField(max_length=20, unique=True, editable=False, validators=[validate_uhid])
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.PROTECT, related_name="patients")
     registered_facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="+")
     name = models.CharField(max_length=200)
     name_local = models.CharField(max_length=200, blank=True)
@@ -107,7 +115,8 @@ class Patient(AuditedModel):
     merged_into = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="merged_records")
     is_restricted = models.BooleanField(default=False, help_text="VIP, staff, HIV, psychiatry, MLC: visible to named roles only")
 
-    objects = PatientQuerySet.as_manager()
+    objects = TenantPatientManager()
+    unscoped = PatientQuerySet.as_manager()
 
     @classmethod
     def from_db(cls, db, field_names, values):
@@ -187,6 +196,8 @@ class Patient(AuditedModel):
         if not self._state.adding:
             previous = Patient.objects.select_for_update().filter(pk=self.pk).values("is_restricted", "status").first()
         self.name_normalized = normalize_name(self.name)
+        if self.registered_facility_id and self.tenant_id is None:
+            self.tenant_id = self.registered_facility.tenant_id
         if update_fields is not None and "name" in update_fields:
             kwargs["update_fields"] = {*update_fields, "name_normalized"}
         self._check_merge_target()

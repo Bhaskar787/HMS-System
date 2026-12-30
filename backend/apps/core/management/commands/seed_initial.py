@@ -5,6 +5,7 @@ from django.contrib.auth.models import Group
 from django.core.management.base import BaseCommand
 
 from apps.core.models import Facility, Province
+from apps.core.tenants import get_default_tenant
 from apps.identity.models import RoleAssignment, StaffProfile, User
 from apps.identity.rbac import sync_rbac
 
@@ -29,8 +30,9 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         demo_password = os.environ.get("HMS_DEMO_PASSWORD")
+        default_tenant = get_default_tenant()
         Facility.objects.get_or_create(
-            code="A01", defaults={"name": "Main Hospital", "group_code": "A01"}
+            code="A01", defaults={"tenant": default_tenant, "name": "Main Hospital", "group_code": "A01"}
         )
         for name, local in PROVINCES:
             Province.objects.get_or_create(name=name, defaults={"name_local": local})
