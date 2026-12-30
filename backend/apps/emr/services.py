@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from django.db import transaction
 from django.utils import timezone
 
+from apps.charges.services import capture_charge, release_source
 from apps.core.models import Facility, FacilityModule
 from apps.core.modules import is_module_enabled
 from apps.core.services import next_number
@@ -51,6 +52,7 @@ class Visit:
     practitioner_id: int
     appointment_id: int | None = None
     walk_in_ticket_id: int | None = None
+    fee_collected: bool = False   # the consultation was already paid where it was booked
 
     def source(self):
         return _source(self.appointment_id, self.walk_in_ticket_id)
@@ -109,12 +111,24 @@ def open_encounter(visit: Visit, now=None):
     now = now or timezone.now()
     year = bs_year(now)
     sequence = next_number(scope=facility.code, series_type=f"ENC-{Encounter.Type.OPD}-{year}")
-    return Encounter.objects.create(
+    encounter = Encounter.objects.create(
         facility=facility, department_id=visit.department_id, patient_id=visit.patient_id,
         practitioner_id=visit.practitioner_id, encounter_type=Encounter.Type.OPD,
         number=encounter_number(year, sequence), bs_year=year,
         status=Encounter.Status.OPEN, opened_at=now, **source,
     )
+    if not visit.fee_collected:
+        department = encounter.department
+        capture_charge(
+            facility=facility, patient=encounter.patient, source_module=MODULE, source_type="encounter", source_id=encounter.pk,
+            charge_key="consultation", service_code=f"OPD-CONSULT-{department.code}",
+            description=f"Consultation, {department.name}", occurred_at=now)
+    return encounter
+
+
+def _release_consultation(encounter, reason):
+    release_source(facility=encounter.facility, source_module=MODULE, source_type="encounter", source_id=encounter.pk,
+                   reason=reason or "Visit cancelled")
 
 
 @transaction.atomic
@@ -176,6 +190,7 @@ def cancel(*, appointment_id=None, walk_in_ticket_id=None, reason="", now=None):
     encounter.cancelled_at = now or timezone.now()
     encounter.cancel_reason = reason[:200]
     encounter.save(update_fields=["status", "cancelled_at", "cancel_reason"])
+    _release_consultation(encounter, reason)
     return encounter
 
 
@@ -183,9 +198,10 @@ def cancel(*, appointment_id=None, walk_in_ticket_id=None, reason="", now=None):
 def cancel_open_for_walk_in_tickets(ticket_ids, reason, now=None) -> int:
     """Nightly no-show run: cancel the still-open encounters of these tickets.
     Returns how many were cancelled."""
-    return Encounter.objects.filter(
-        walk_in_ticket_id__in=list(ticket_ids), status=Encounter.Status.OPEN
-    ).update(status=Encounter.Status.CANCELLED, cancelled_at=now or timezone.now(), cancel_reason=reason[:200],
+    rows = Encounter.objects.filter(walk_in_ticket_id__in=list(ticket_ids), status=Encounter.Status.OPEN)
+    for encounter in rows.select_for_update(of=("self",)).select_related("facility"):
+        _release_consultation(encounter, reason)
+    return rows.update(status=Encounter.Status.CANCELLED, cancelled_at=now or timezone.now(), cancel_reason=reason[:200],
              updated_at=timezone.now())
 
 

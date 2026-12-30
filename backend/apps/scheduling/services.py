@@ -459,6 +459,7 @@ def _emr(action, appt):
     visit = emr.Visit(
         facility_id=appt.slot.facility_id, department_id=appt.slot.department_id,
         patient_id=appt.patient_id, practitioner_id=appt.practitioner_id, appointment_id=appt.pk,
+        fee_collected=appt.channel == Appointment.Channel.ONLINE,  # paid (or demo-confirmed) when booked in the portal
     )
     try:
         return action(visit)
