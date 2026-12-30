@@ -313,7 +313,7 @@ def close_prescription(*, facility, prescription_id, reason: str, actor, request
 
 @transaction.atomic
 def return_line(*, facility, line_id, request_id, quantity: Decimal, is_resaleable: bool, dispense_again: bool, reason: str,
-                actor, witness=None, can_handle_controlled=False, request=None) -> DispenseReturn:
+                actor, witness=None, can_handle_controlled=False, can_credit=False, request=None) -> DispenseReturn:
     if not reason.strip():
         raise ValidationError("Give a reason for the return.")
     line = DispenseLine.objects.select_related("dispense__store", "item", "batch").get(pk=line_id, facility=facility)
@@ -339,7 +339,9 @@ def return_line(*, facility, line_id, request_id, quantity: Decimal, is_resaleab
     # The line's live charge is the last replacement, or the original.
     charge_id = earlier[-1].replacement_charge_id if earlier else line.charge_id
     charge = PendingCharge.objects.select_for_update().get(pk=charge_id, facility=facility)
-    if charge.status == PendingCharge.Status.BILLED:
+    while (again := PendingCharge.objects.select_for_update().filter(replaces=charge).first()) is not None:
+        charge = again  # its invoice was cancelled and it was billed again
+    if charge.status == PendingCharge.Status.BILLED and not can_credit:
         raise ValidationError(f"This medicine is already billed ({charge.billed_reference}). Billing must refund it.")
     number = next_doc_number(facility, "RTN")
     replacement = None
@@ -352,8 +354,13 @@ def return_line(*, facility, line_id, request_id, quantity: Decimal, is_resaleab
                 description=charge.description, quantity=kept - quantity, unit_price=charge.unit_price,
                 occurred_at=charge.occurred_at,
             )
-    elif kept > quantity:
-        replacement = charge  # cancelled elsewhere on purpose: keep pointing at it, charge nothing new
+    else:
+        if charge.status == PendingCharge.Status.BILLED:
+            from apps.billing.invoices import credit_returned_charge
+            credit_returned_charge(facility=facility, charge=charge, quantity=quantity, reason=f"Medicine returned ({number})",
+                                   user=actor, request=request)
+        if kept > quantity:
+            replacement = charge  # the same charge stays, credited or cancelled: charge nothing new
     row = DispenseReturn.objects.create(
         facility=facility, number=number, request_id=request_id, dispense_line=line, quantity=quantity,
         is_resaleable=is_resaleable, dispense_again=dispense_again, reason=reason.strip(), witness=witness,

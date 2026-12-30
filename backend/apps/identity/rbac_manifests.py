@@ -212,13 +212,12 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
             "Front office": ("admit", "gate_pass"),
             "Doctor": ("admit",),
             "Nurse": ("admit", "gate_pass"),
-            "Cashier / billing": ("clear_settlement",),
             "Hospital administrator": ("configure", "clear_settlement"),
         },
         permission_names={
             "ipd.admit": "Admit patients, reserve beds and record attendant, consent and estimate",
             "ipd.configure": "Configure wards, beds, bed charging and the discharge checklist",
-            "ipd.clear_settlement": "Approve that a patient's bill is settled",
+            "ipd.clear_settlement": "Let a patient leave with an unsettled bill (exception)",
             "ipd.gate_pass": "Issue gate passes",
         },
     ),
@@ -410,12 +409,23 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
             "Accounts manager": "approve",
             "Hospital administrator": "approve",
         },
+        extra_actions=("configure", "credit_note"),
+        extra_grants={
+            "Accounts manager": ("configure", "credit_note"),
+            "Hospital administrator": ("configure", "credit_note"),
+        },
+        permission_names={
+            "billing.approve": "Approve discounts, refunds and credit, and cancel waiting charges",
+            "billing.configure": "Set prices, taxes, payers and billing rules",
+            "billing.credit_note": "Correct a finalised invoice with a credit note",
+        },
     ),
     ModuleRBACManifest(
         module="deposits",
         role_levels={
             "Cashier / billing": "write",
             "Accounts manager": "approve",
+            "Hospital administrator": "approve",
         },
     ),
     ModuleRBACManifest(
@@ -434,7 +444,11 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
             "Front office": "write",
             "Cashier / billing": "write",
             "Accounts manager": "read",
+            "Hospital administrator": "read",
         },
+        extra_actions=("oversee",),
+        extra_grants={"Accounts manager": ("oversee",), "Hospital administrator": ("oversee",)},
+        permission_names={"cashier.oversee": "See every cashier's shift, close one left open and receive handovers"},
     ),
     ModuleRBACManifest(
         module="finance",

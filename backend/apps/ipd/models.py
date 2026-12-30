@@ -550,7 +550,7 @@ class Discharge(AppendOnlyRecord):
 
 
 class SettlementClearance(AppendOnlyRecord):
-    """A named person's approval that the patient may leave. Billing will replace it."""
+    """The exception: a named person let the patient leave before the bill was settled."""
 
     admission = models.OneToOneField(Admission, on_delete=models.PROTECT, related_name="clearance")
     reason = models.CharField(max_length=300)

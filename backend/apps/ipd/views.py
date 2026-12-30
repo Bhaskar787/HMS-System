@@ -498,7 +498,7 @@ class SummaryAddendumView(SummaryView):
         return self.answer(admission)
 
 
-LEAVING = ("ipd.clear_settlement", "ipd.gate_pass", "ipd.read")
+LEAVING = ("ipd.clear_settlement", "ipd.gate_pass", "cashier.write", "ipd.read")
 
 
 class LeavingView(FacilityView):

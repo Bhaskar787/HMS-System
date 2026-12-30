@@ -106,6 +106,11 @@ def set_module_enabled(facility: Facility, module_code: str, is_enabled: bool) -
         blocker = module_blocker(facility, module_code)
         if blocker:
             raise ModuleLockedError(blocker)
+    if module_code in ("billing", "cashier", "deposits") and not is_enabled:
+        from apps.billing.selectors import module_blocker as money_blocker
+        blocker = money_blocker(facility, module_code)
+        if blocker:
+            raise ModuleLockedError(blocker)
     flag.is_enabled = is_enabled
     flag.save(update_fields=["is_enabled", "updated_at"])
     return flag

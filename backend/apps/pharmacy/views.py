@@ -263,7 +263,8 @@ def dispense_line_return(request, line_id):
     witness = narcotics.verify_witness(request, facility, data.pop("witness", None))
     services.return_line(
         facility=facility, line_id=line.pk, actor=request.user, witness=witness, request=request,
-        can_handle_controlled=may(request, facility, "narcotics.write"), **data,
+        can_handle_controlled=may(request, facility, "narcotics.write"),
+        can_credit=may(request, facility, "billing.write"), **data,
     )
     return Response(_detail(_prescription(request, facility, prescription_id)), status=201)
 
