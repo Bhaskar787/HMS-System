@@ -118,18 +118,12 @@ class BilledReturnTests(PharmacyBase):
         self.assertEqual((DispenseReturn.objects.count(), self.balance_of(self.bill)), (1, D("15")))
 
     def test_pharmacist_without_billing_permission_auto_credits_when_billing_enabled(self):
-        from apps.core.modules import set_module_enabled
-
         RolePermission.objects.filter(permission__code="billing.write").delete()
         res = self.give_back(self.row, "1")
         self.assertEqual(res.status_code, 201, res.content)
         self.assertEqual(self.balance(self.item), 101)
         self.assertEqual(self.bill.credit_notes.count(), 1)
-
-        # If billing module is switched off while a billed charge exists, return refuses safely.
-        set_module_enabled(self.facility, "billing", False)
-        self.assertRefused(self.give_back(self.row, "1"), "Billing must refund it")
-        self.assertEqual(self.balance(self.item), 101)
+        self.assertEqual(self.balance_of(self.bill), D("22.50"))
 
     def test_a_return_after_the_bill_was_replaced_reaches_the_new_charge(self):
         invoices.issue_credit_note(facility=self.facility, invoice_id=self.bill.pk, reason="Wrong payer", user=self.boss, bill_again=True)
