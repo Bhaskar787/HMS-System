@@ -39,6 +39,21 @@ export function canOpenMicrobiology(user: Me | null): boolean {
     && ["write", "approve", "configure", "antibiogram"].some((action) => hasPermission(user, `microbiology.${action}`));
 }
 
+export function canOpenClaims(user: Me | null): boolean {
+  return isModuleEnabled(user, "claims")
+    && ["read", "write", "approve", "configure"].some((action) => hasPermission(user, `claims.${action}`));
+}
+
+export function canOpenFinance(user: Me | null): boolean {
+  return isModuleEnabled(user, "finance")
+    && ["read", "write", "configure", "close_period", "approve_payout"].some((action) => hasPermission(user, `finance.${action}`));
+}
+
+export function canOpenReports(user: Me | null): boolean {
+  return isModuleEnabled(user, "reports")
+    && ["read", "export", "configure"].some((action) => hasPermission(user, `reports.${action}`));
+}
+
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
     user
