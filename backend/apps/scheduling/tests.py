@@ -775,6 +775,25 @@ class AppointmentApiTests(TestCase):
         response = self.client.get("/api/v1/scheduling/appointments/", {"patient_id": self.p1})
         self.assertEqual(len(response.json()["results"]), 1)
 
+    def test_list_in_time_order_starts_with_the_earliest_visit(self):
+        self.book(self.p1, self.slots[3])
+        self.book(self.p2, self.slots[1])
+        url = "/api/v1/scheduling/appointments/"
+        slots = lambda **query: [row["slot"] for row in self.client.get(url, query).json()["results"]]  # noqa: E731
+        earlier, later = self.slots[1].pk, self.slots[3].pk
+        self.assertEqual(slots(order="time"), [earlier, later])
+        self.assertEqual(self.client.get(url, {"order": "random"}).status_code, 400)
+
+    def test_list_can_leave_out_cancelled_visits(self):
+        kept = self.book(self.p1, self.slots[0]).json()["id"]
+        gone = self.book(self.p2, self.slots[1]).json()["id"]
+        Appointment.objects.filter(pk=gone).update(status="cancelled", cancelled_at=timezone.now(), cancel_reason="test")
+        ids = lambda **query: {row["id"] for row in self.client.get(  # noqa: E731
+            "/api/v1/scheduling/appointments/", query).json()["results"]}
+        self.assertEqual(ids(), {kept, gone})
+        self.assertEqual(ids(hide_cancelled="true"), {kept})
+        self.assertEqual(ids(hide_cancelled="true", status="cancelled"), {gone})    # asked for by name
+
     def test_list_with_bad_patient_id_is_empty_not_error(self):
         self.book(self.p1, self.slots[0])
         response = self.client.get("/api/v1/scheduling/appointments/", {"patient_id": "123"})

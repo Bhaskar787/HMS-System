@@ -62,7 +62,8 @@ test("OTP requests and verification omit stored bearer credentials", async () =>
 test("patient form supports accessible OTP entry and guarded submissions", async () => {
   const form = await readFile(new URL("../src/features/portal/PortalAuthForm.tsx", import.meta.url), "utf8");
   assert.match(form, /autoComplete="one-time-code"/);
-  assert.match(form, /inFlight\.current/);
+  const exchange = await readFile(new URL("../src/features/portal/usePatientOtp.ts", import.meta.url), "utf8");
+  assert.match(exchange, /inFlight\.current/);
   assert.match(form, /role="alert"/);
   assert.doesNotMatch(form, /type="password"/);
   const staff = await readFile(new URL("../src/features/auth/LoginPage.tsx", import.meta.url), "utf8");

@@ -55,6 +55,9 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (canAccessOwnPractitionerSetup(user)) {
     shortcuts.push({ title: "My practitioner setup", description: "Maintain your own professional registration and clinic schedule.", to: routes.myClinicalSetup, icon: "calendar", label: "Clinical setup" });
   }
+  if (isModuleEnabled(user, "pharmacy") && hasPermission(user, "pharmacy.write")) {
+    shortcuts.push({ title: "Dispense medicines", description: "Find a prescription by UHID, check it and hand it over.", to: routes.pharmacy, icon: "search", label: "Pharmacy & supply" });
+  }
   if (isModuleEnabled(user, "stores") && hasPermission(user, "stores.read")) {
     shortcuts.push({ title: "Stores & procurement", description: "Manage store stock batches, POs, GRNs, indents, and ledger.", to: routes.stores, icon: "settings", label: "Pharmacy & supply" });
   }
@@ -69,6 +72,30 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   return shortcuts;
 }
 
+export type HomeAction = { label: string; to: string };
+
+/** The few things this person most likely came to do, most important first. The menu holds the rest. */
+export function homeActions(user: Me | null): HomeAction[] {
+  if (!user) return [];
+  const can = (module: string, permission: string) => isModuleEnabled(user, module) && hasPermission(user, permission);
+  const lab = visibleLabSections(user).length > 0 && { label: "Laboratory", to: "/laboratory" };
+  const doctor = user.roles.some((role) => role.role === "Doctor" && role.facility === user.facility);
+  const all: (HomeAction | false)[] = [
+    hasOwnWalkInQueue(user) && { label: "Call next walk-in", to: routes.myQueue },
+    can("admin", "admin.write") && { label: "Staff directory", to: routes.staff },
+    can("admin", "admin.write") && { label: "Doctor setup", to: routes.doctors },
+    can("registration", "registration.read") && can("registration", "registration.write") && { label: "Register patient", to: routes.patientRegister },
+    can("appointments", "appointments.read") && can("appointments", "appointments.write") && { label: "Book appointment", to: routes.appointmentBook },
+    canUseQueue(user, "queue.write") && { label: "Walk-in ticket", to: routes.walkIn },
+    !doctor && lab,
+    can("registration", "registration.read") && { label: "Find patient", to: routes.patientDirectory },
+    can("stores", "stores.read") && { label: "Stores & stock", to: routes.stores },
+    doctor && lab,
+    user.is_superuser && { label: "Hospital facilities", to: routes.facilities },
+  ];
+  return all.filter((item): item is HomeAction => Boolean(item)).slice(0, 4);
+}
+
 export function sidebarGroups(user: Me | null): NavigationGroup[] {
   if (!user) return [];
   const care: NavigationItem[] = [];
@@ -78,14 +105,17 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
     care.push({ label: "Department access", to: routes.patientAccess, icon: "shield" });
   if (canReadRegistration) care.push({ label: "Patients", to: routes.patientDirectory, icon: "search", end: true });
   if (isModuleEnabled(user, "appointments") && hasPermission(user, "appointments.read")) care.push({ label: "Appointments", to: routes.appointments, icon: "calendar" });
-  if (canViewOwnClinicSessions(user)) care.push({ label: "My clinic sessions", to: routes.myClinicSessions, icon: "calendar" });
-  if (canUseQueue(user, "queue.read")) care.push({ label: "Walk-in tickets", to: routes.walkIn, icon: "calendar" });
+  // A doctor calls patients from their own queue; tickets are printed at the front desk.
+  if (hasOwnWalkInQueue(user)) care.unshift({ label: "My walk-in queue", to: routes.myQueue, icon: "patients" });
+  if (canUseQueue(user, "queue.read") && (canUseQueue(user, "queue.write") || !hasOwnWalkInQueue(user)))
+    care.push({ label: "Walk-in tickets", to: routes.walkIn, icon: "calendar" });
   if (canOpenEmergency(user)) care.push({ label: "Emergency", to: routes.emergency, icon: "patients" });
   if (canOpenInpatients(user)) care.push({ label: "Inpatients", to: routes.inpatients, icon: "patients" });
   if (canOpenNursing(user)) care.push({ label: "Nursing", to: routes.nursing, icon: "patients" });
-  if (hasOwnWalkInQueue(user)) care.push({ label: "My walk-in queue", to: routes.myQueue, icon: "patients" });
-  if (canAccessOwnPractitionerSetup(user)) care.push({ label: "My practitioner setup", to: routes.myClinicalSetup, icon: "calendar" });
-  
+  const own: NavigationItem[] = [];
+  if (canViewOwnClinicSessions(user)) own.push({ label: "My clinic hours", to: routes.myClinicSessions, icon: "calendar" });
+  if (canAccessOwnPractitionerSetup(user)) own.push({ label: "My practitioner setup", to: routes.myClinicalSetup, icon: "settings" });
+
   const administration: NavigationItem[] = [];
   if (canAccessAdminFeatures(user)) {
     administration.push({ label: "Feature modules", to: routes.modules, icon: "settings" });
@@ -100,17 +130,20 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
 
   const labs = visibleLabSections(user);
   const supply: NavigationItem[] = [];
+  if (isModuleEnabled(user, "pharmacy") && hasPermission(user, "pharmacy.read")) supply.push({ label: "Pharmacy", to: routes.pharmacy, icon: "patients" });
+  if (isModuleEnabled(user, "narcotics") && hasPermission(user, "narcotics.read")) supply.push({ label: "Controlled drugs", to: routes.narcotics, icon: "shield" });
   if (isModuleEnabled(user, "stores") && hasPermission(user, "stores.read")) {
     supply.push({ label: "Stores & stock", to: routes.stores, icon: "settings" });
   }
   const groups: NavigationGroup[] = [
-    { title: "Workspace", items: [
-      { label: "Overview", to: routes.home, icon: "home", end: true },
+    { title: "", items: [
+      { label: "Home", to: routes.home, icon: "home", end: true },
       ...(user.is_superuser ? [{ label: "My access", to: routes.access, icon: "shield" as const }] : []),
     ] },
     ...(care.length ? [{ title: "Patient care", items: care }] : []),
     ...(supply.length ? [{ title: "Pharmacy & supply", items: supply }] : []),
-    ...(labs.length ? [{ title: "Laboratory", items: [{ label: "Lab overview", to: "/laboratory", icon: "settings" as const, end: true }] }] : []),
+    ...(labs.length ? [{ title: "Laboratory", items: [{ label: "Laboratory", to: "/laboratory", icon: "settings" as const, end: true }] }] : []),
+    ...(own.length ? [{ title: "My setup", items: own }] : []),
     ...(administration.length ? [{ title: "Administration", items: administration }] : []),
     ...(user.is_superuser ? [{ title: "System", items: [{ label: "Hospital facilities", to: routes.facilities, icon: "settings" as const }] }] : []),
   ];

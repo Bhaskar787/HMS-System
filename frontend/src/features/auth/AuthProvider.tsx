@@ -13,7 +13,7 @@ type AuthContextValue = {
   department: string | null;
   switchDepartment: (department: string | null) => Promise<void>;
   switchFacility: (facility: string) => Promise<void>;
-  signIn: (username: string, password: string, facility: string) => Promise<string | null>;
+  signIn: (username: string, password: string) => Promise<string | null>;
   completePasswordSetup: (token: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   reloadUser: () => Promise<Me>;
@@ -131,11 +131,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [status, reloadUser, applyUser]);
 
-  const signIn = useCallback(async (username: string, password: string, facilityCode: string) => {
-    const setupAuthorization = await login(username, password, facilityCode);
+  const signIn = useCallback(async (username: string, password: string) => {
+    // Status stays unchanged until the profile loads, so the form can show a failure.
+    const setupAuthorization = await login(username, password);
     if (setupAuthorization) return setupAuthorization;
     const version = staffSession.version();
-    setFacility(getFacility()); setStatus("loading");
+    setFacility(getFacility());
     try { await reloadUser(); }
     catch (error) {
       if (version === staffSession.version()) {
