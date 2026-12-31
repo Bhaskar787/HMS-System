@@ -5,8 +5,14 @@ class AppStrings {
 
   static const Map<String, Map<AppLocale, String>> _values = {
     'appTitle': {AppLocale.en: 'HMS Mobile', AppLocale.ne: 'अस्पताल मोबाइल'},
-    'patientPortal': {AppLocale.en: 'Patient Portal', AppLocale.ne: 'बिरामी पोर्टल'},
-    'clinicalRounds': {AppLocale.en: 'Doctor / Nurse Rounds', AppLocale.ne: 'डाक्टर / नर्स राउन्ड'},
+    'patientPortal': {AppLocale.en: 'Patient', AppLocale.ne: 'बिरामी'},
+    'clinicalRounds': {AppLocale.en: 'Doctor / Nurse', AppLocale.ne: 'डाक्टर / नर्स'},
+    'hospitalAdmin': {AppLocale.en: 'Hospital Admin', AppLocale.ne: 'अस्पताल प्रशासन'},
+    'executiveSummary': {AppLocale.en: 'Summary', AppLocale.ne: 'सारांश'},
+    'approvals': {AppLocale.en: 'Approvals', AppLocale.ne: 'स्वीकृति'},
+    'modules': {AppLocale.en: 'Modules & Ops', AppLocale.ne: 'मोड्युल र अप्स'},
+    'approve': {AppLocale.en: 'Approve', AppLocale.ne: 'स्वीकृत गर्नुहोस्'},
+    'reject': {AppLocale.en: 'Reject', AppLocale.ne: 'अस्वीकार गर्नुहोस्'},
     'baseUrl': {AppLocale.en: 'Server Base URL', AppLocale.ne: 'सर्भर URL'},
     'facilityCode': {AppLocale.en: 'Facility Code', AppLocale.ne: 'शाखा कोड'},
     'phone': {AppLocale.en: 'Mobile Number', AppLocale.ne: 'मोबाइल नम्बर'},
