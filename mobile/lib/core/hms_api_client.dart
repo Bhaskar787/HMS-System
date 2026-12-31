@@ -24,13 +24,16 @@ class IoHttpTransport implements HttpTransport {
     required Map<String, String> headers,
     String? body,
   }) async {
-    final client = HttpClient();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final request = await client.openUrl(method, uri);
       headers.forEach(request.headers.set);
       if (body != null) {
+        // With its length: without one the body goes out in chunks, which some servers read as empty.
+        final bytes = utf8.encode(body);
         request.headers.contentType = ContentType.json;
-        request.write(body);
+        request.contentLength = bytes.length;
+        request.add(bytes);
       }
       final response = await request.close();
       final text = await response.transform(utf8.decoder).join();
@@ -66,22 +69,68 @@ class HmsApiClient {
   String? refreshToken;
   final HttpTransport _transport;
 
+  /// Called when new tokens arrive, so that they can be saved.
+  Future<void> Function()? onTokensChanged;
+
+  /// Called when the server no longer accepts this sign-in.
+  void Function()? onSessionEnded;
+
+  Future<bool>? _renewing;
+
+  /// Swaps the refresh token for new tokens. The server accepts each refresh token once, so
+  /// requests that fail together share one renewal. False when the sign-in is over.
+  Future<bool> renewSession() => _renewing ??= _renew().whenComplete(() => _renewing = null);
+
+  Future<bool> _renew() async {
+    final refresh = refreshToken;
+    if (refresh == null || refresh.isEmpty) return false;
+    try {
+      final res = await requestJson('POST', '/api/v1/auth/refresh/', body: {'refresh': refresh}, authenticated: false);
+      if (refreshToken != refresh) return false; // signed out, or in as someone else, meanwhile
+      final map = res as Map;
+      accessToken = map['access'].toString();
+      refreshToken = map['refresh']?.toString() ?? refresh;
+      await onTokensChanged?.call();
+      return true;
+    } on ApiException catch (e) {
+      if (e.statusCode != 401 && e.statusCode != 403) rethrow;
+      if (refreshToken == refresh) onSessionEnded?.call();
+      return false;
+    }
+  }
+
+  /// Tells the server to end the sign-in. Best effort: the phone has already forgotten it.
+  Future<void> endSession(String refresh) async {
+    try {
+      await requestJson('POST', '/api/v1/auth/logout/', body: {'refresh': refresh}, authenticated: false);
+    } catch (_) {}
+  }
+
   Uri _uri(String path) {
     final normalizedBase = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
     final normalizedPath = path.startsWith('/') ? path : '/$path';
     return Uri.parse('$normalizedBase$normalizedPath');
   }
 
-  Future<dynamic> requestJson(String method, String path, {Object? body, bool authenticated = true}) async {
+  Future<dynamic> requestJson(
+    String method,
+    String path, {
+    Object? body,
+    bool authenticated = true,
+    Map<String, String>? extraHeaders,
+    bool renew = true,
+  }) async {
     final headers = <String, String>{
       'Accept': 'application/json',
       'X-Facility-Code': facilityCode,
+      ...?extraHeaders,
     };
     if (departmentCode != null && departmentCode!.isNotEmpty) {
       headers['X-Department-Code'] = departmentCode!;
     }
-    if (authenticated && accessToken != null && accessToken!.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $accessToken';
+    final sentToken = accessToken;
+    if (authenticated && sentToken != null && sentToken.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $sentToken';
     }
     final response = await _transport.send(
       method: method,
@@ -89,34 +138,49 @@ class HmsApiClient {
       headers: headers,
       body: body != null ? jsonEncode(body) : null,
     );
+    // A 401 means nothing was done, so it is safe to send the same request once more.
+    if (response.statusCode == 401 && authenticated && renew && refreshToken != null) {
+      if (accessToken != sentToken || await renewSession()) {
+        return requestJson(method, path, body: body, extraHeaders: extraHeaders, renew: false);
+      }
+    }
     final decoded = response.body.trim().isEmpty ? null : jsonDecode(response.body);
     if (response.statusCode >= 400) {
-      var detail = 'Request failed (${response.statusCode})';
-      if (decoded is Map && decoded['detail'] != null) {
-        detail = decoded['detail'].toString();
-      }
-      throw ApiException(response.statusCode, detail);
+      throw ApiException(response.statusCode, _reason(decoded) ?? 'Request failed (${response.statusCode})');
     }
     return decoded;
   }
 
+  /// The server's own words: `detail`, or the first message about a field.
+  static String? _reason(dynamic body) => switch (body) {
+        String text when text.isNotEmpty => text,
+        List items when items.isNotEmpty => _reason(items.first),
+        {'detail': final detail?} => _reason(detail),
+        Map fields when fields.isNotEmpty => _reason(fields.values.first),
+        _ => null,
+      };
+
   // ---- Patient Portal (/api/v1/portal/) ----
 
-  Future<Map<String, dynamic>> portalLogin({required String phone, required String password}) async {
+  Future<Map<String, dynamic>> portalLogin({required String phone}) async {
     final res = await requestJson(
       'POST',
       '/api/v1/portal/login/',
-      body: {'phone': phone, 'password': password, 'facility': facilityCode},
+      body: {'phone': phone},
       authenticated: false,
     );
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> portalVerifyOtp({required String challengeId, required String code}) async {
+  Future<Map<String, dynamic>> portalVerifyOtp({
+    required String challengeId,
+    required String code,
+    String purpose = 'login',
+  }) async {
     final res = await requestJson(
       'POST',
       '/api/v1/portal/otp/verify/',
-      body: {'challenge_id': challengeId, 'code': code},
+      body: {'challenge_id': challengeId, 'purpose': purpose, 'code': code},
       authenticated: false,
     );
     final map = Map<String, dynamic>.from(res as Map);
@@ -143,14 +207,21 @@ class HmsApiClient {
   Future<Map<String, dynamic>> fetchPortalBilling() async =>
       Map<String, dynamic>.from(await requestJson('GET', '/api/v1/portal/billing/') as Map);
 
-  Future<Map<String, dynamic>> initiatePortalInvoicePay(String invoiceId, String gateway) async =>
-      Map<String, dynamic>.from(
-        await requestJson(
-          'POST',
-          '/api/v1/portal/billing/invoices/$invoiceId/pay/',
-          body: {'gateway': gateway},
-        ) as Map,
-      );
+  Future<Map<String, dynamic>> initiatePortalInvoicePay(
+    String invoiceId,
+    String gateway, {
+    required String amount,
+    required String idempotencyKey,
+  }) async {
+    return Map<String, dynamic>.from(
+      await requestJson(
+        'POST',
+        '/api/v1/portal/billing/invoices/$invoiceId/pay/',
+        body: {'gateway': gateway, 'amount': amount},
+        extraHeaders: {'Idempotency-Key': idempotencyKey},
+      ) as Map,
+    );
+  }
 
   Future<List<Map<String, dynamic>>> fetchPortalLabReports() async {
     final res = await requestJson('GET', '/api/v1/portal/lab-reports/');
@@ -197,9 +268,24 @@ class HmsApiClient {
 
   Future<List<Map<String, dynamic>>> fetchDoctorQueue() async {
     final res = await requestJson('GET', '/api/v1/queue/doctor/today/');
-    final list = res is List
-        ? res
-        : (res as Map)['tickets'] as List? ?? res['results'] as List? ?? [];
+    if (res is List) {
+      return res.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    final map = Map<String, dynamic>.from(res as Map);
+    if (map['now_serving'] != null || map['waiting'] is List) {
+      final rows = <Map<String, dynamic>>[];
+      if (map['now_serving'] is Map) {
+        rows.add({
+          ...Map<String, dynamic>.from(map['now_serving'] as Map),
+          '_now_serving': true,
+        });
+      }
+      for (final item in (map['waiting'] as List? ?? const [])) {
+        rows.add(Map<String, dynamic>.from(item as Map));
+      }
+      return rows;
+    }
+    final list = map['tickets'] as List? ?? map['results'] as List? ?? const [];
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
@@ -207,28 +293,46 @@ class HmsApiClient {
       Map<String, dynamic>.from(await requestJson('POST', '/api/v1/queue/doctor/call-next/', body: {}) as Map);
 
   Future<List<Map<String, dynamic>>> fetchAdmissions() async {
-    final res = await requestJson('GET', '/api/v1/ipd/admissions/');
+    final res = await requestJson('GET', '/api/v1/ipd/admissions/?status=admitted');
     final list = res is List ? res : (res as Map)['results'] as List? ?? [];
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
   Future<List<Map<String, dynamic>>> fetchNursingWorklist() async {
     final res = await requestJson('GET', '/api/v1/nursing/worklist/');
-    final list = res is List
-        ? res
-        : (res as Map)['items'] as List? ?? res['results'] as List? ?? [];
+    if (res is List) {
+      return res.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    final map = Map<String, dynamic>.from(res as Map);
+    final list = map['patients'] as List? ?? map['items'] as List? ?? map['results'] as List? ?? const [];
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
+
+  Future<Map<String, dynamic>> fetchAdmissionMar(String admissionId) async =>
+      Map<String, dynamic>.from(await requestJson('GET', '/api/v1/nursing/admissions/$admissionId/mar/') as Map);
 
   Future<void> recordVitals(String admissionId, Map<String, dynamic> payload) async {
     await requestJson('POST', '/api/v1/nursing/admissions/$admissionId/vitals/', body: payload);
   }
 
-  Future<void> recordMarDose(String orderId, {required String outcome, String note = ''}) async {
+  Future<void> recordMarDose(
+    String orderId, {
+    required String outcome,
+    required int seenRecords,
+    String? scheduledFor,
+    String doseGiven = '',
+    String reason = '',
+  }) async {
     await requestJson(
       'POST',
       '/api/v1/nursing/orders/$orderId/doses/',
-      body: {'outcome': outcome, 'note': note},
+      body: {
+        'outcome': outcome,
+        'seen_records': seenRecords,
+        'scheduled_for': ?scheduledFor,
+        'dose_given': doseGiven,
+        'reason': reason,
+      },
     );
   }
 

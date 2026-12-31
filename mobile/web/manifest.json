@@ -1,6 +1,6 @@
 {
-    "name": "hms_mobile",
-    "short_name": "hms_mobile",
+    "name": "HMS",
+    "short_name": "HMS",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

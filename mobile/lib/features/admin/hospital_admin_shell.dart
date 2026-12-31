@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/bikram_sambat.dart';
 import '../../core/localization.dart';
+import '../../core/ui.dart';
 import '../auth/auth_controller.dart';
 
 class HospitalAdminShell extends StatefulWidget {
@@ -32,66 +33,83 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
     _load();
   }
 
+  /// Why a section is missing, by name. A failed total must not read as zero.
+  final Map<String, String> _failed = {};
+
+  Future<T> _fetch<T>(String name, Future<T> request, T empty) async {
+    try {
+      final result = await request;
+      _failed.remove(name);
+      return result;
+    } catch (e) {
+      _failed[name] = errorText(e);
+      return empty;
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _notice = null;
     });
     final c = widget.auth.client;
+    const none = <String, dynamic>{};
+    const noRows = <Map<String, dynamic>>[];
+    await Future.wait([
+      _fetch('census', c.fetchAdminCensus(), none).then((v) => _census = v),
+      _fetch('collections', c.fetchAdminCollections(), none).then((v) => _collections = v),
+      _fetch('unbilled', c.fetchAdminUnbilled(), none).then((v) => _unbilled = v),
+      _fetch('stock', c.fetchAdminStockAlerts(), none).then((v) => _stockAlerts = v),
+      _fetch('corrections', c.fetchBatchCorrections(), noRows).then((v) => _batchCorrections = v),
+      _fetch('orders', c.fetchPurchaseOrders(), noRows).then((v) => _purchaseOrders = v),
+      _fetch('refunds', c.fetchBillingApprovals(), none).then((v) => _billingApprovals = v),
+      _fetch('modules', c.fetchFeatureModules(), noRows).then((v) => _modules = v),
+      _fetch('events', c.fetchOutboxEvents(), noRows).then((v) => _outboxEvents = v),
+    ]);
+    if (mounted) setState(() => _loading = false);
+  }
+
+  bool _busy = false;
+
+  /// With [ask], the person confirms first: these decisions move money or switch parts of the hospital off.
+  Future<void> _run(Future<void> Function() task, String okMsg, {String? ask, String? action}) async {
+    if (_busy) return;
+    _busy = true;
     try {
-      final results = await Future.wait([
-        c.fetchAdminCensus().catchError((_) => <String, dynamic>{}),
-        c.fetchAdminCollections().catchError((_) => <String, dynamic>{}),
-        c.fetchAdminUnbilled().catchError((_) => <String, dynamic>{}),
-        c.fetchAdminStockAlerts().catchError((_) => <String, dynamic>{}),
-        c.fetchBatchCorrections().catchError((_) => <Map<String, dynamic>>[]),
-        c.fetchPurchaseOrders().catchError((_) => <Map<String, dynamic>>[]),
-        c.fetchBillingApprovals().catchError((_) => <String, dynamic>{}),
-        c.fetchFeatureModules().catchError((_) => <Map<String, dynamic>>[]),
-        c.fetchOutboxEvents().catchError((_) => <Map<String, dynamic>>[]),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _census = results[0] as Map<String, dynamic>;
-        _collections = results[1] as Map<String, dynamic>;
-        _unbilled = results[2] as Map<String, dynamic>;
-        _stockAlerts = results[3] as Map<String, dynamic>;
-        _batchCorrections = results[4] as List<Map<String, dynamic>>;
-        _purchaseOrders = results[5] as List<Map<String, dynamic>>;
-        _billingApprovals = results[6] as Map<String, dynamic>;
-        _modules = results[7] as List<Map<String, dynamic>>;
-        _outboxEvents = results[8] as List<Map<String, dynamic>>;
-      });
+      final yes = action ?? AppStrings.get(widget.auth.locale, 'approve');
+      if (ask != null && !await confirmAction(context, title: '$yes?', message: ask, action: yes)) return;
+      await task();
+      await _load();
+      if (mounted) setState(() => _notice = okMsg);
     } catch (e) {
-      if (mounted) setState(() => _notice = e.toString());
+      if (mounted) setState(() => _notice = errorText(e));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      _busy = false;
     }
   }
 
-  Future<void> _run(Future<void> Function() task, String okMsg) async {
-    try {
-      await task();
-      if (mounted) setState(() => _notice = okMsg);
-      await _load();
-    } catch (e) {
-      if (mounted) setState(() => _notice = e.toString());
-    }
+  /// A rejection always carries the approver's own reason.
+  Future<void> _reject(String question, Future<void> Function(String reason) task, String okMsg) async {
+    final reason = await askReason(context, question: question, action: AppStrings.get(widget.auth.locale, 'reject'));
+    if (reason != null) await _run(() => task(reason), okMsg);
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = widget.auth.locale;
     final nep = loc == AppLocale.ne;
-    final adminName = widget.auth.profile?['username']?.toString() ?? 'Admin';
+    final staff = widget.auth.profile?['staff'];
+    final adminName = (staff is Map ? staff['full_name'] : null)?.toString() ??
+        widget.auth.profile?['username']?.toString() ??
+        'Admin';
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('${AppStrings.get(loc, 'hospitalAdmin')} · $adminName'),
+        title: Text('${AppStrings.get(loc, 'hospitalAdmin')} · $adminName', overflow: TextOverflow.ellipsis),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(icon: const Icon(Icons.refresh), tooltip: tr('Refresh'), onPressed: _load),
           TextButton(onPressed: widget.auth.toggleLocale, child: Text(nep ? 'EN' : 'नेपाली')),
-          IconButton(icon: const Icon(Icons.logout), onPressed: widget.auth.signOut),
+          IconButton(icon: const Icon(Icons.logout), tooltip: AppStrings.get(loc, 'signOut'), onPressed: widget.auth.signOut),
         ],
       ),
       body: _loading
@@ -102,7 +120,15 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   if (_notice != null)
-                    Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_notice!)),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: MaterialBanner(
+                        content: Text(_notice!),
+                        actions: [
+                          TextButton(onPressed: () => setState(() => _notice = null), child: Text(tr('OK'))),
+                        ],
+                      ),
+                    ),
                   if (_tab == 0) _buildSummary(nep),
                   if (_tab == 1) _buildApprovals(loc),
                   if (_tab == 2) _buildModulesAndOps(),
@@ -143,31 +169,37 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
           child: ListTile(
             leading: const Icon(Icons.calendar_today),
             title: Text(formatBsFromIso(todayIso, nepali: nep)),
-            subtitle: Text('Facility ${widget.auth.client.facilityCode} · AD $todayIso'),
+            subtitle: Text(tr('Facility {facility} · AD {date}', {'facility': widget.auth.client.facilityCode, 'date': todayIso})),
           ),
         ),
         const SizedBox(height: 10),
-        Card(
+        if (_failed['census'] case final reason?)
+          LoadFailedCard(what: tr('Patient numbers'), reason: reason)
+        else Card(
           child: ListTile(
             title: Text(
-              'OPD: ${_census['opd_visits'] ?? 0} · ER: ${_census['er_visits'] ?? 0} · IPD: ${_census['ipd_current_admitted'] ?? 0}',
+              tr('OPD: {opd} · ER: {er} · IPD: {ipd}', {'opd': _census['opd_visits'] ?? 0, 'er': _census['er_visits'] ?? 0, 'ipd': _census['ipd_current_admitted'] ?? 0}),
             ),
             subtitle: Text(
-              'Beds occupied: ${_census['beds_occupied'] ?? 0}/${_census['beds_total_active'] ?? 0} · OT: ${_census['ot_operations'] ?? 0}',
+              tr('Beds occupied: {used}/{total} · OT: {ot}', {'used': _census['beds_occupied'] ?? 0, 'total': _census['beds_total_active'] ?? 0, 'ot': _census['ot_operations'] ?? 0}),
             ),
           ),
         ),
-        Card(
+        if (_failed['collections'] case final reason?)
+          LoadFailedCard(what: tr('Collections'), reason: reason)
+        else Card(
           child: ListTile(
-            title: Text('Collections: NPR ${totals['payments'] ?? '0.00'}'),
-            subtitle: Text('Refunds: NPR ${totals['refunds'] ?? '0.00'} · Deposits held: NPR ${totals['deposit_balance_held'] ?? '0.00'}'),
+            title: Text(tr('Collections: NPR {amount}', {'amount': totals['payments'] ?? '0.00'})),
+            subtitle: Text(tr('Refunds: NPR {refunds} · Deposits held: NPR {deposits}', {'refunds': totals['refunds'] ?? '0.00', 'deposits': totals['deposit_balance_held'] ?? '0.00'})),
           ),
         ),
-        Card(
+        if (_failed['unbilled'] ?? _failed['stock'] case final reason?)
+          LoadFailedCard(what: tr('Unbilled charges and stock alerts'), reason: reason)
+        else Card(
           child: ListTile(
-            title: Text('Unbilled pending charges: ${unbilledSummary['total_pending'] ?? 0}'),
+            title: Text(tr('Unbilled pending charges: {count}', {'count': unbilledSummary['total_pending'] ?? 0})),
             subtitle: Text(
-              'Stock expired: ${stockSummary['expired_count'] ?? 0} · Below reorder: ${stockSummary['below_reorder_count'] ?? 0}',
+              tr('Stock expired: {expired} · Below reorder: {low}', {'expired': stockSummary['expired_count'] ?? 0, 'low': stockSummary['below_reorder_count'] ?? 0}),
             ),
           ),
         ),
@@ -185,38 +217,50 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Stores Batch Corrections', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        Text(tr('Stores Batch Corrections'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (pendingCorrections.isEmpty)
-          const Card(child: ListTile(title: Text('No pending batch correction requests.')))
+        if (_failed['corrections'] case final reason?)
+          LoadFailedCard(what: tr('Batch corrections'), reason: reason)
+        else if (pendingCorrections.isEmpty)
+          Card(child: ListTile(title: Text(tr('No pending batch correction requests.'))))
         else
           ...pendingCorrections.map(
             (c) => Card(
-              child: ListTile(
-                title: Text('${c['sku'] ?? ''} · ${c['item_name'] ?? ''} [${c['batch_no'] ?? ''}]'),
-                subtitle: Text(
-                  'Cost ${c['old_unit_cost']} → ${c['new_unit_cost']} · MRP ${c['old_mrp']} → ${c['new_mrp']}\nReason: ${c['reason'] ?? ''}',
-                ),
-                trailing: Wrap(
-                  spacing: 4,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TextButton(
-                      onPressed: () => _run(
-                        () => widget.auth.client.decideBatchCorrection(c['id'].toString(), approve: true),
-                        'Batch correction approved.',
-                      ),
-                      child: Text(AppStrings.get(loc, 'approve')),
+                    Text(
+                      '${c['sku'] ?? ''} · ${c['item_name'] ?? ''} [${c['batch_no'] ?? ''}]',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
                     ),
-                    TextButton(
-                      onPressed: () => _run(
-                        () => widget.auth.client.decideBatchCorrection(
-                          c['id'].toString(),
-                          approve: false,
-                          decisionNote: 'Rejected from admin mobile',
+                    const SizedBox(height: 4),
+                    Text(
+                      tr('Cost {cost} → {newCost} · MRP {mrp} → {newMrp}\nReason: {reason}', {'cost': c['old_unit_cost'], 'newCost': c['new_unit_cost'], 'mrp': c['old_mrp'], 'newMrp': c['new_mrp'], 'reason': c['reason'] ?? ''}),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        FilledButton.tonal(
+                          onPressed: () => _run(
+                            () => widget.auth.client.decideBatchCorrection(c['id'].toString(), approve: true),
+                            tr('Batch correction approved.'),
+                            ask: tr('Change the cost and price of {item} [{batch}]?', {'item': c['item_name'], 'batch': c['batch_no']}),
+                          ),
+                          child: Text(AppStrings.get(loc, 'approve')),
                         ),
-                        'Batch correction rejected.',
-                      ),
-                      child: Text(AppStrings.get(loc, 'reject')),
+                        OutlinedButton(
+                          onPressed: () => _reject(
+                            tr('Reject the correction for {item} [{batch}]?', {'item': c['item_name'], 'batch': c['batch_no']}),
+                            (reason) => widget.auth.client
+                                .decideBatchCorrection(c['id'].toString(), approve: false, decisionNote: reason),
+                            tr('Batch correction rejected.'),
+                          ),
+                          child: Text(AppStrings.get(loc, 'reject')),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -224,43 +268,91 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
             ),
           ),
         const SizedBox(height: 12),
-        const Text('Draft Purchase Orders', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        Text(tr('Draft Purchase Orders'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (draftPos.isEmpty)
-          const Card(child: ListTile(title: Text('No draft purchase orders awaiting approval.')))
+        if (_failed['orders'] case final reason?)
+          LoadFailedCard(what: tr('Purchase orders'), reason: reason)
+        else if (draftPos.isEmpty)
+          Card(child: ListTile(title: Text(tr('No draft purchase orders awaiting approval.'))))
         else
           ...draftPos.map(
             (po) => Card(
-              child: ListTile(
-                title: Text('${po['po_number'] ?? ''} · ${po['vendor_name'] ?? ''}'),
-                subtitle: Text('Store: ${po['store_code'] ?? ''} · NPR ${po['total_amount'] ?? '0'}'),
-                trailing: FilledButton.tonal(
-                  onPressed: () => _run(
-                    () => widget.auth.client.approvePurchaseOrder(po['id'].toString()),
-                    'Approved PO ${po['po_number']}.',
-                  ),
-                  child: Text(AppStrings.get(loc, 'approve')),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${po['po_number'] ?? ''} · ${po['vendor_name'] ?? ''}',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(tr('Store: {store} · NPR {amount}', {'store': po['store_code'] ?? '', 'amount': po['total_amount'] ?? '0'})),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.tonal(
+                        onPressed: () => _run(
+                          () => widget.auth.client.approvePurchaseOrder(po['id'].toString()),
+                          tr('Approved PO {number}.', {'number': po['po_number']}),
+                    ask: '${po['po_number']} · ${po['vendor_name'] ?? ''} · NPR ${po['total_amount'] ?? '0'}',
+                        ),
+                        child: Text(AppStrings.get(loc, 'approve')),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         const SizedBox(height: 12),
-        const Text('Billing Refund Approvals', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        Text(tr('Billing Refund Approvals'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (pendingRefunds.isEmpty)
-          const Card(child: ListTile(title: Text('No high-value refunds awaiting approval.')))
+        if (_failed['refunds'] case final reason?)
+          LoadFailedCard(what: tr('Refunds'), reason: reason)
+        else if (pendingRefunds.isEmpty)
+          Card(child: ListTile(title: Text(tr('No high-value refunds awaiting approval.'))))
         else
           ...pendingRefunds.map(
             (r) => Card(
-              child: ListTile(
-                title: Text('NPR ${r['amount'] ?? '0'} · ${r['patient_name'] ?? ''}'),
-                subtitle: Text('${r['reason'] ?? ''}'),
-                trailing: FilledButton.tonal(
-                  onPressed: () => _run(
-                    () => widget.auth.client.decideBillingRefund(r['id'].toString(), approve: true),
-                    'Refund approved.',
-                  ),
-                  child: Text(AppStrings.get(loc, 'approve')),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'NPR ${r['amount'] ?? '0'} · ${r['patient_name'] ?? ''}',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                    ),
+                    const SizedBox(height: 4),
+                    Text('${r['reason'] ?? ''}'),
+                    const SizedBox(height: 8),
+                    if (r['requested_by_me'] == true)
+                      Text(tr('You asked for this refund, so another person must decide it.'))
+                    else
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          FilledButton.tonal(
+                            onPressed: () => _run(
+                              () => widget.auth.client.decideBillingRefund(r['id'].toString(), approve: true),
+                              tr('Refund approved.'),
+                              ask: tr('Refund NPR {amount} to {name}?', {'amount': r['amount'] ?? '0', 'name': r['patient_name'] ?? ''}),
+                            ),
+                            child: Text(AppStrings.get(loc, 'approve')),
+                          ),
+                          OutlinedButton(
+                            onPressed: () => _reject(
+                              tr('Reject the refund of NPR {amount} to {name}?', {'amount': r['amount'] ?? '0', 'name': r['patient_name'] ?? ''}),
+                              (reason) => widget.auth.client
+                                  .decideBillingRefund(r['id'].toString(), approve: false, note: reason),
+                              tr('Refund rejected.'),
+                            ),
+                            child: Text(AppStrings.get(loc, 'reject')),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -274,10 +366,12 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Feature Modules', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        Text(tr('Feature Modules'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (_modules.isEmpty)
-          const Card(child: ListTile(title: Text('No module list returned.')))
+        if (_failed['modules'] case final reason?)
+          LoadFailedCard(what: tr('Modules'), reason: reason)
+        else if (_modules.isEmpty)
+          Card(child: ListTile(title: Text(tr('No module list returned.'))))
         else
           ..._modules.map((m) {
             final code = (m['code'] ?? m['module'] ?? '').toString();
@@ -285,22 +379,31 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
             return Card(
               child: SwitchListTile(
                 title: Text('${m['name'] ?? code} ($code)'),
-                subtitle: Text('Phase ${m['phase'] ?? ''} · ${m['domain'] ?? ''}'),
+                subtitle: Text(tr('Phase {phase} · {area}', {'phase': m['phase'] ?? '', 'area': m['domain'] ?? ''})),
                 value: enabled,
                 onChanged: code.isEmpty
                     ? null
                     : (next) => _run(
                           () => widget.auth.client.toggleFeatureModule(code, isEnabled: next),
-                          'Module $code ${next ? 'enabled' : 'disabled'}.',
+                          next ? tr('Module {code} switched on.', {'code': code}) : tr('Module {code} switched off.', {'code': code}),
+                          ask: tr(
+                            next
+                                ? '{name} will be available to everyone at this hospital.'
+                                : '{name} will be hidden from everyone at this hospital.',
+                            {'name': m['name'] ?? code},
+                          ),
+                          action: next ? tr('Switch on') : tr('Switch off'),
                         ),
               ),
             );
           }),
         const SizedBox(height: 12),
-        const Text('Outbox Failed / Dead-letter Events', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        Text(tr('Outbox Failed / Dead-letter Events'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (deadEvents.isEmpty)
-          const Card(child: ListTile(title: Text('No failed or dead-letter outbox events.')))
+        if (_failed['events'] case final reason?)
+          LoadFailedCard(what: tr('Outbox events'), reason: reason)
+        else if (deadEvents.isEmpty)
+          Card(child: ListTile(title: Text(tr('No failed or dead-letter outbox events.'))))
         else
           ...deadEvents.map(
             (ev) => Card(
@@ -310,9 +413,9 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
                 trailing: TextButton(
                   onPressed: () => _run(
                     () => widget.auth.client.replayOutboxEvent(ev['id'].toString()),
-                    'Queued event for replay.',
+                    tr('Queued event for replay.'),
                   ),
-                  child: const Text('Replay'),
+                  child: Text(tr('Replay')),
                 ),
               ),
             ),
