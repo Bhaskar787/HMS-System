@@ -5,7 +5,6 @@ from datetime import datetime, time, timedelta
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.charges.models import PendingCharge
 from apps.emergency.selectors import pending_admission_requests
 from apps.emr import selectors as emr
 from apps.emr.models import Encounter, Vitals
@@ -165,7 +164,7 @@ def admission_sources(facility, patient) -> dict:
 # ---------------------------------------------------------------- bed time
 
 def _periods(start, end, rule):
-    """(start, end) of every charged period. The first one always counts."""
+    """(start, full end) of every charged period. The first one always counts."""
     begin = start
     while True:
         if rule.unit == BedChargeRule.Unit.DAY_CUTOFF:
@@ -175,20 +174,24 @@ def _periods(start, end, rule):
                 finish = timezone.make_aware(datetime.combine(day + timedelta(days=1), time(rule.cutoff_hour)))
         else:
             finish = begin + timedelta(hours=1 if rule.unit == BedChargeRule.Unit.HOUR else 24)
-        yield begin, min(finish, end)
+        yield begin, finish
         if finish >= end:
             return
         begin = finish
 
 
-def bed_time(admission, until) -> list[tuple]:
+def bed_time(admission, until, *, completed_only=False) -> list[tuple]:
     """[(bed class, number of periods)] under the rule the patient was admitted with. Each
-    period is counted once, for one class, even when the patient moved during it."""
+    period is counted once, for one class, even when the patient moved during it.
+    `completed_only` leaves out the period still running, whose class may yet change."""
     stays = list(admission.bed_stays.select_related("bed_class"))
     rule, counts, classes = admission.charge_rule, Counter(), {}
     first = rule.move_rule == BedChargeRule.MoveRule.FIRST
     position = -1  # the last stay that had begun, found by walking the stays and periods together
-    for begin, finish in _periods(admission.admitted_at, until, rule):
+    for begin, full in _periods(admission.admitted_at, until, rule):
+        if completed_only and full > until:
+            break
+        finish = min(full, until)
         while position + 1 < len(stays) and (
                 stays[position + 1].started_at <= begin if first else stays[position + 1].started_at < finish):
             position += 1
@@ -211,9 +214,10 @@ def checklist_state(admission) -> list[dict]:
 
 def settlement_clearance(admission):
     """The one question the gate pass asks: may this patient leave, as far as the bill goes?
-    BILLING REPLACES THIS FUNCTION with the real balance or approved credit. Until then only a
-    recorded approval counts, and nothing is ever cleared by default."""
-    return getattr(admission, "clearance", None)
+    Yes when everything is billed and paid, when the rest is approved credit, or when an
+    authorized person recorded an exception. See apps.billing.selectors.Settlement."""
+    from apps.billing.selectors import settlements
+    return settlements(admission.facility, [admission])[admission.pk]
 
 
 def leaving_rows(request, facility, codes) -> list[dict]:
@@ -222,12 +226,10 @@ def leaving_rows(request, facility, codes) -> list[dict]:
         status=Admission.Status.DISCHARGED, gate_pass__isnull=True,
     ).exclude(discharge__kind=Discharge.Kind.ABSCONDED).select_related("discharge", "clearance__created_by__staff_profile")
     admissions = list(admissions.order_by("closed_at")[:200])
-    charges = defaultdict(list)
-    for charge in PendingCharge.objects.filter(
-            facility=facility, patient__in=[row.patient_id for row in admissions], status=PendingCharge.Status.PENDING):
-        charges[charge.patient_id].append(charge)
-    return [{**row, "outcome": admission.discharge.kind, "clearance": settlement_clearance(admission),
-             "charges": charges[admission.patient_id]}
+    from apps.billing.selectors import grouped_charges, settlements
+    charges, answers = grouped_charges(facility, [row.patient_id for row in admissions]), settlements(facility, admissions)
+    return [{**row, "outcome": admission.discharge.kind, "clearance": getattr(admission, "clearance", None),
+             "settlement": answers[admission.pk], "charges": charges[admission.patient_id, admission.pk]}
             for row, admission in zip(admission_rows(admissions), admissions)]
 
 

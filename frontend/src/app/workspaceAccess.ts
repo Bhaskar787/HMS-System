@@ -46,6 +46,8 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (canOpenEmergency(user)) shortcuts.push({ title: "Emergency", description: "Register arrivals, triage and follow patients in the ER.", to: routes.emergency, icon: "patients", label: "Patient care" });
   if (canOpenInpatients(user)) shortcuts.push({ title: "Inpatients", description: "See the bed board, admit patients and follow them to discharge.", to: routes.inpatients, icon: "patients", label: "Patient care" });
   if (canOpenNursing(user)) shortcuts.push({ title: "Nursing", description: "Doses waiting, charts and shift handover for each ward.", to: routes.nursing, icon: "patients", label: "Patient care" });
+  if (isModuleEnabled(user, "billing") && hasPermission(user, "billing.read")) shortcuts.push({ title: "Billing", description: "Bill patients, follow inpatient costs and correct invoices.", to: routes.billing, icon: "search", label: "Billing" });
+  if (isModuleEnabled(user, "cashier") && hasPermission(user, "cashier.read")) shortcuts.push({ title: "Cashier", description: "Open your shift, take payments and deposits, and hand over the cash.", to: routes.cashier, icon: "settings", label: "Billing" });
   if (hasOwnWalkInQueue(user)) shortcuts.push({ title: "My walk-in queue", description: "Call your next walk-in patient, start and complete visits.", to: routes.myQueue, icon: "patients", label: "Queue" });
 
   if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.write")) {
@@ -88,6 +90,8 @@ export function homeActions(user: Me | null): HomeAction[] {
     can("appointments", "appointments.read") && can("appointments", "appointments.write") && { label: "Book appointment", to: routes.appointmentBook },
     canUseQueue(user, "queue.write") && { label: "Walk-in ticket", to: routes.walkIn },
     !doctor && lab,
+    can("cashier", "cashier.write") && can("billing", "billing.read") && { label: "Bill a patient", to: routes.billing },
+    can("cashier", "cashier.write") && { label: "Cashier shift", to: routes.cashier },
     can("registration", "registration.read") && { label: "Find patient", to: routes.patientDirectory },
     can("stores", "stores.read") && { label: "Stores & stock", to: routes.stores },
     doctor && lab,
@@ -135,12 +139,16 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   if (isModuleEnabled(user, "stores") && hasPermission(user, "stores.read")) {
     supply.push({ label: "Stores & stock", to: routes.stores, icon: "settings" });
   }
+  const money: NavigationItem[] = [];
+  if (isModuleEnabled(user, "billing") && hasPermission(user, "billing.read")) money.push({ label: "Billing", to: routes.billing, icon: "search" });
+  if (isModuleEnabled(user, "cashier") && hasPermission(user, "cashier.read")) money.push({ label: "Cashier", to: routes.cashier, icon: "settings" });
   const groups: NavigationGroup[] = [
     { title: "", items: [
       { label: "Home", to: routes.home, icon: "home", end: true },
       ...(user.is_superuser ? [{ label: "My access", to: routes.access, icon: "shield" as const }] : []),
     ] },
     ...(care.length ? [{ title: "Patient care", items: care }] : []),
+    ...(money.length ? [{ title: "Billing", items: money }] : []),
     ...(supply.length ? [{ title: "Pharmacy & supply", items: supply }] : []),
     ...(labs.length ? [{ title: "Laboratory", items: [{ label: "Laboratory", to: "/laboratory", icon: "settings" as const, end: true }] }] : []),
     ...(own.length ? [{ title: "My setup", items: own }] : []),

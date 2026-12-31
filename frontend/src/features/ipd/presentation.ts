@@ -1,4 +1,4 @@
-import type { BoardBed, ChargeRule, ChargeUnit, Outcome, ParticularsFields, SummaryField } from "./api";
+import type { BoardBed, ChargeRule, ChargeUnit, Outcome, ParticularsFields, Settlement, SummaryField } from "./api";
 
 /* Wording and small rules for the inpatient screens. */
 
@@ -8,6 +8,15 @@ export const BED_STATUS = {
 
 export const SOURCES = { emergency: "From Emergency", opd: "From OPD", direct: "Direct" } as const;
 export const ADMISSION_STATUS = { admitted: "Admitted", discharged: "Left the ward", cancelled: "Cancelled" } as const;
+
+/** What the bill still needs before the gate pass, in words. */
+export function settlementText(row: Settlement): string {
+  if (row.basis === "paid") return "The bill is paid.";
+  if (row.basis === "credit") return "The rest of the bill is on approved credit.";
+  if (row.basis === "exception") return "Allowed to leave as an exception.";
+  const open = [...(row.unbilled ? [`${row.unbilled} charge${row.unbilled === 1 ? " is" : "s are"} not billed yet`] : []), ...(Number(row.due) > 0 ? [`Rs ${row.due} is due`] : [])];
+  return open.length ? `${open.join(" and ")}.` : "Billing is switched off here, so only a recorded exception opens the gate pass.";
+}
 
 export const OUTCOMES: Record<Outcome, string> = {
   discharge: "Discharge", lama: "Left against medical advice", refer: "Refer to another hospital", death: "Death", absconded: "Absconded",

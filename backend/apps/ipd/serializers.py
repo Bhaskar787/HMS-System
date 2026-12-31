@@ -392,9 +392,18 @@ class ChargeSerializer(serializers.ModelSerializer):
         fields = ["id", "description", "quantity", "unit_price", "occurred_at"]
 
 
+class SettlementSerializer(serializers.Serializer):
+    basis = serializers.CharField(allow_blank=True, help_text="paid, credit, exception, or empty: may not leave yet")
+    is_clear = serializers.BooleanField()
+    unbilled = serializers.IntegerField()
+    due = serializers.DecimalField(max_digits=14, decimal_places=2)
+    credit = serializers.DecimalField(max_digits=14, decimal_places=2)
+
+
 class LeavingRowSerializer(AdmissionRowSerializer):
     outcome = serializers.ChoiceField(choices=Discharge.Kind.choices)
     clearance = ClearanceSerializer(allow_null=True)
+    settlement = SettlementSerializer()
     charges = ChargeSerializer(many=True)
 
 

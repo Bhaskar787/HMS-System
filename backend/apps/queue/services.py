@@ -61,6 +61,7 @@ def _emr(action, ticket):
     visit = emr.Visit(
         facility_id=ticket.facility_id, department_id=ticket.department_id, patient_id=ticket.patient_id,
         practitioner_id=ticket.practitioner_id, walk_in_ticket_id=ticket.pk,
+        fee_collected=ticket.fee_npr > 0,  # taken at the desk when the ticket was issued
     )
     try:
         return action(visit)

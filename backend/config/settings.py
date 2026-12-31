@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "apps.ipd",
     "apps.stores",
     "apps.charges",
+    "apps.billing",
     "apps.pharmacy",
 ]
 

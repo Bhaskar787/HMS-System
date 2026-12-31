@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from apps.charges.models import PendingCharge
+from apps.charges.services import cancel_charge
 from apps.core.errors import AppendOnlyError, ModuleLockedError
 from apps.core.models import Facility, SecurityAuditEvent
 from apps.core.modules import ensure_facility_modules, is_module_enabled, set_module_enabled
@@ -54,7 +55,7 @@ class AccessTests(IpdBase, TestCase):
             ("get", one + "summary/", self.nurse, self.desk), ("put", one + "summary/", self.doctor, self.desk),
             ("post", one + "summary/sign/", self.doctor, self.desk), ("post", one + "summary/addenda/", self.doctor, self.desk),
             ("post", one + "discharge/", self.doctor, self.desk), ("get", "leaving/", self.cashier, self.staff("lab", "Lab technologist")),
-            ("post", one + "clearance/", self.cashier, self.nurse), ("post", one + "gate-pass/", self.desk, self.cashier),
+            ("post", one + "clearance/", self.admin, self.cashier), ("post", one + "gate-pass/", self.desk, self.cashier),
         ]
         ward = [
             ("get", "worklist/", self.nurse, self.desk), ("get", "drug-items/", self.doctor, self.staff("pharm", "Pharmacist")),
@@ -359,12 +360,16 @@ class AdmissionTests(IpdBase, TestCase):
         admission = self.admit(patient)
         self.assertEqual(blockers(), ["An open admission exists."])
         self.leave(admission)
-        waiting = ["A past admission still needs its signed summary or gate pass."]
+        unbilled = "Charges are waiting to be billed. Bill or cancel them first."
+        waiting = ["A past admission still needs its signed summary or gate pass.", unbilled]
         self.assertEqual(blockers(), waiting)
         self.sign(admission)
         self.assertEqual(blockers(), waiting)
         discharge.approve_settlement(facility=self.facility, admission_id=admission.pk, reason="Paid", user=self.cashier)
         discharge.issue_gate_pass(facility=self.facility, admission_id=admission.pk, released_to="self", user=self.desk)
+        self.assertEqual(blockers(), [unbilled])
+        for charge in PendingCharge.objects.all():
+            cancel_charge(facility=self.facility, charge_id=charge.pk, reason="Not billed", actor=self.admin)
         self.assertEqual(blockers(), [])
 
 
@@ -589,15 +594,15 @@ class DischargeTests(IpdBase, TestCase):
 
     def test_gate_pass_waits_for_a_recorded_clearance(self):
         gate, clear = self.path + "gate-pass/", self.path + "clearance/"
-        self.ipd(self.cashier, "post", clear, {"reason": "Paid"}, expect=409)  # still on the ward
+        self.ipd(self.admin, "post", clear, {"reason": "Paid"}, expect=409)  # still on the ward
         self.close(LAMA)
         self.assertIn("not cleared", self.ipd(self.desk, "post", gate, {"released_to": "self"}, expect=409)["detail"])
         row = self.ipd(self.cashier, "get", "leaving/")[0]
         self.assertEqual((row["outcome"], row["clearance"], [(c["description"], c["unit_price"]) for c in row["charges"]]),
                          ("lama", None, [("Bed, General (days)", None)]))
-        self.ipd(self.cashier, "post", clear, {}, expect=400)
-        self.assertEqual(self.ipd(self.cashier, "post", clear, {"reason": "Receipt 12"}, expect=201)["recorded_by_name"],
-                         "Synthetic cashier")
+        self.ipd(self.admin, "post", clear, {}, expect=400)
+        self.assertEqual(self.ipd(self.admin, "post", clear, {"reason": "Receipt 12"}, expect=201)["recorded_by_name"],
+                         "Synthetic admin")
         self.ipd(self.admin, "post", clear, {"reason": "Again"}, expect=409)
         self.ipd(self.desk, "post", gate, {}, expect=400)
         data = self.ipd(self.desk, "post", gate, {"released_to": "Brother"}, expect=201)
@@ -610,7 +615,7 @@ class DischargeTests(IpdBase, TestCase):
     def test_an_absconded_patient_gets_no_gate_pass(self):
         self.close({"kind": "absconded", "note": "x", "last_seen_at": timezone.now()})
         self.assertEqual(self.ipd(self.desk, "get", "leaving/"), [])
-        self.ipd(self.cashier, "post", self.path + "clearance/", {"reason": "x"}, expect=409)
+        self.ipd(self.admin, "post", self.path + "clearance/", {"reason": "x"}, expect=409)
 
     def test_audit_rows_carry_no_patient_data(self):
         self.ipd(self.doctor, "post", self.path + "rounds/", {"text": "SECRET-NOTE"}, expect=201)
@@ -666,7 +671,7 @@ class IsolationTests(IpdBase, TestCase):
             (self.ipd, doctor, "post", one + "checklist/", {"item_id": uuid4(), "done": True}),
             (self.ipd, doctor, "put", one + "summary/", {"version": 1}), (self.ipd, doctor, "post", one + "summary/sign/", {"version": 1}),
             (self.ipd, doctor, "post", one + "summary/addenda/", {"text": "x"}), (self.ipd, doctor, "post", one + "discharge/", LAMA),
-            (self.ipd, users["Cashier / billing"], "post", one + "clearance/", {"reason": "x"}),
+            (self.ipd, admin, "post", one + "clearance/", {"reason": "x"}),
             (self.ipd, nurse, "post", one + "gate-pass/", {"released_to": "x"}),
             (self.ipd, nurse, "get", f"beds/{self.a.pk}/history/", None),
             (self.ipd, nurse, "post", f"beds/{self.a.pk}/state/", {"action": "cleaned"}),

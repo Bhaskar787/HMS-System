@@ -42,6 +42,12 @@ class PendingCharge(AuditedModel):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     billed_reference = models.CharField(max_length=64, blank=True)
     cancel_reason = models.CharField(max_length=250, blank=True)
+    replaces = models.OneToOneField(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="replaced_by",
+        help_text="The billed charge this one bills again, after its invoice was cancelled by a credit note.")
+    # The work was cancelled after it was billed: the bill stays, and needs a credit note.
+    source_cancelled_at = models.DateTimeField(null=True, blank=True)
+    source_cancel_reason = models.CharField(max_length=250, blank=True)
 
     objects = TenantScopedManager()
     unscoped = models.Manager()

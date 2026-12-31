@@ -105,7 +105,7 @@ function OutcomeCard({ data }: { data: AdmissionDetail }) {
     {row.last_seen_at && <div><dt>Last seen</dt><dd>{formatHospitalDateTime(row.last_seen_at)}</dd></div>}
     <div><dt>Recorded</dt><dd>{row.recorded_by_name}, {formatHospitalDateTime(row.at)}</dd></div>
     <div><dt>Bill and gate pass</dt><dd>{data.gate_pass ? `Gate pass ${data.gate_pass.number}` : row.kind === "absconded" ? "No gate pass is issued"
-      : data.clearance ? `Cleared by ${data.clearance.recorded_by_name}; gate pass not issued yet` : "Waiting for clearance"}</dd></div>
+      : data.clearance ? `Exception by ${data.clearance.recorded_by_name}; gate pass not issued yet` : "Gate pass not issued yet"}</dd></div>
   </dl></Card>;
 }
 

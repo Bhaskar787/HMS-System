@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 
+from apps.charges.services import capture_charge, release_source
 from apps.core.audit import record_security_event
 from apps.core.models import Department
 from apps.core.services import next_number
@@ -153,6 +154,15 @@ def _create_items(order, plans):
     LabOrderedTest.objects.bulk_create(rows)
 
 
+def _capture_charges(order, plans):
+    """One charge per test or panel asked for. A panel is one charge, whatever its members."""
+    for version, _members in plans:
+        capture_charge(
+            facility=order.facility, patient=order.patient, source_module="laboratory", source_type="lab_order", source_id=order.pk,
+            charge_key=version.test.code, service_code=f"LAB-{version.test.code}", description=version.name,
+            occurred_at=order.requested_at)
+
+
 @transaction.atomic
 def submit(request, payload):
     scope = authorize_order(request, PLACE, lock=True)
@@ -198,6 +208,7 @@ def submit(request, payload):
         created_by=request.user, updated_by=request.user,
     )
     _create_items(order, plans)
+    _capture_charges(order, plans)
     LabCommandReceipt.objects.create(order=order, **receipt_fields)
     _audit(request, order, "submitted")
     return order, True
@@ -229,6 +240,9 @@ def cancellation(request, order_id, operation, payload):
         order.cancelled_at = now
         order.cancelled_by = request.user
         fields = ["status", "cancelled_at", "cancelled_by"]
+        release_source(facility=order.facility, source_module="laboratory", source_type="lab_order", source_id=order.pk,
+                       reason=f"Laboratory order cancelled: {order.get_cancellation_reason_display().lower()}",
+                       actor=request.user, request=request)
     order.revision += 1
     order.updated_by = request.user
     order.save(update_fields=[*fields, "revision", "updated_by"])

@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from apps.charges.models import PendingCharge
+from apps.charges.services import cancel_charge, mark_billed
 from apps.core.errors import AppendOnlyError, ModuleLockedError
 from apps.core.models import Facility, SecurityAuditEvent
 from apps.core.modules import ensure_facility_modules, is_module_enabled, set_module_enabled
@@ -466,13 +467,17 @@ class IdentificationTests(EmergencyBase, TestCase):
                 merge_services.digest(state)
                 return summary["blockers"]
 
-        self.assertEqual(blockers(), ["An open emergency visit exists."])
+        unbilled = "Charges are waiting to be billed. Bill or cancel them first."
+        self.assertEqual(blockers(), ["An open emergency visit exists.", unbilled])
         services.take_patient(facility=self.facility, visit_id=visit.pk, user=self.doctor)
         services.close_visit(facility=self.facility, visit_id=visit.pk, user=self.doctor, kind="admit",
                              data={"summary": "Ward", "department": self.ward})
-        self.assertEqual(blockers(), ["A pending admission request exists."])
+        self.assertEqual(blockers(), ["A pending admission request exists.", unbilled])
         services.cancel_admission_request(
             facility=self.facility, request_id=AdmissionRequest.objects.get().pk, reason="Merged", user=self.doctor)
+        self.assertEqual(blockers(), [unbilled])
+        for charge in PendingCharge.objects.all():
+            cancel_charge(facility=self.facility, charge_id=charge.pk, reason="Not billed", actor=self.admin)
         self.assertEqual(blockers(), [])
 
 
@@ -676,7 +681,6 @@ class CancelledVisitTests(EmergencyBase, TestCase):
         self.assertFalse(EmergencyVisit.objects.filter(status="cancelled").exists())
 
     def test_a_billed_registration_and_another_facility(self):
-        from apps.charges.services import mark_billed
         visit = self.visit()
         other = Facility.objects.create(code="E05", name="Branch", group_code="E05", tenant=self.tenant)
         ensure_facility_modules(other)

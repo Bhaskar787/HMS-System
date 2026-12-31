@@ -50,8 +50,10 @@ export type AdmissionDetail = AdmissionRow & {
   }) | null;
   clearance: Clearance | null; gate_pass: GatePass | null; summary_status: "none" | "draft" | "signed";
 };
+/** Whether the bill lets the patient go: paid, on approved credit, or by a recorded exception. */
+export type Settlement = { basis: "paid" | "credit" | "exception" | ""; is_clear: boolean; unbilled: number; due: string; credit: string };
 export type LeavingRow = AdmissionRow & {
-  outcome: Outcome; clearance: Clearance | null;
+  outcome: Outcome; clearance: Clearance | null; settlement: Settlement;
   charges: { id: string; description: string; quantity: string; unit_price: string | null; occurred_at: string }[];
 };
 

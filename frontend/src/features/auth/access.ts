@@ -14,7 +14,7 @@ export function canOpenEmergency(user: Me | null): boolean {
     && ["read", "register", "configure"].some((action) => hasPermission(user, `emergency.${action}`));
 }
 
-/** Ward staff read, the front desk admits, the cashier clears bills, administrators configure. */
+/** Ward staff read, the front desk admits, administrators configure and may let a patient leave with an open bill. */
 export function canOpenInpatients(user: Me | null): boolean {
   return isModuleEnabled(user, "ipd")
     && ["read", "admit", "gate_pass", "clear_settlement", "configure"].some((action) => hasPermission(user, `ipd.${action}`));

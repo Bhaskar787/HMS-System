@@ -1,7 +1,10 @@
 """Leaving the ward: checklist, summary, outcome, settlement clearance and gate pass."""
+from collections import Counter
+
 from django.db import transaction
 from django.utils import timezone
 
+from apps.charges.models import PendingCharge
 from apps.charges.services import capture_charge
 from apps.core.services import next_number
 from apps.emr import services as emr
@@ -144,14 +147,34 @@ def _ready_to_leave(admission, kind):
             raise IpdConflict("Sign the discharge summary first.")
 
 
-def _capture_bed_charges(admission, now):
-    """One unpriced charge per bed class for the whole stay, in the unit the hospital chose."""
+def bed_time_left(admission, until, *, completed_only=False) -> list[PendingCharge]:
+    """Unsaved, unpriced charges, one per bed class, for bed time not charged yet. An interim
+    bill has charged the days before it, so later charges carry only the rest."""
     unit = "hours" if admission.charge_rule.unit == BedChargeRule.Unit.HOUR else "days"
-    for bed_class, quantity in bed_time(admission, now):
-        capture_charge(
-            facility=admission.facility, patient=admission.patient, source_module=MODULE, source_type="admission",
-            source_id=admission.pk, charge_key=f"bed-{bed_class.code}", service_code=f"IPD-BED-{bed_class.code}",
-            description=f"Bed, {bed_class.name} ({unit})", quantity=quantity, occurred_at=now)
+    charged, times = Counter(), Counter()
+    for code, quantity in PendingCharge.objects.filter(
+            facility=admission.facility_id, source_module=MODULE, source_type="admission", source_id=str(admission.pk),
+            charge_key__startswith="bed").values_list("service_code", "quantity"):
+        charged[code] += quantity
+        times[code] += 1
+    rows = []
+    for bed_class, quantity in bed_time(admission, until, completed_only=completed_only):
+        code = f"IPD-BED-{bed_class.code}"
+        if quantity > charged[code]:
+            rows.append(PendingCharge(
+                facility=admission.facility, patient=admission.patient, source_module=MODULE, source_type="admission",
+                source_id=str(admission.pk), charge_key=f"bed{times[code] + 1 if times[code] else ''}-{bed_class.code}",
+                service_code=code, description=f"Bed, {bed_class.name} ({unit})", quantity=quantity - charged[code], occurred_at=until))
+    return rows
+
+
+def capture_bed_time(admission, until, *, completed_only=False):
+    """Charge the bed time not charged yet, in the unit the hospital chose. The caller has the
+    admission locked."""
+    for row in bed_time_left(admission, until, completed_only=completed_only):
+        capture_charge(**{name: getattr(row, name) for name in (
+            "facility", "patient", "source_module", "source_type", "source_id", "charge_key", "service_code", "description",
+            "quantity", "occurred_at")})
 
 
 @transaction.atomic
@@ -181,7 +204,7 @@ def discharge(*, facility, admission_id, kind, data, user, request=None, now=Non
         # An unknown patient stays "unknown" until identified (see patients.services.is_deceased).
         admission.patient.status = Patient.Status.DECEASED
         admission.patient.save(update_fields=["status"])
-    _capture_bed_charges(admission, now)
+    capture_bed_time(admission, now)
     audit(request, user, facility, "ipd.admission.discharged", "admission", admission.pk, outcome=kind)
     return row
 
@@ -199,15 +222,17 @@ def _lock_leaver(facility, admission_id):
 
 @transaction.atomic
 def approve_settlement(*, facility, admission_id, reason, user, request=None):
-    """A named person takes responsibility for letting the patient leave. See
-    selectors.settlement_clearance, which billing will replace."""
+    """The exception: a named person takes responsibility for letting the patient leave with an
+    unsettled bill. The debt stays. Not needed, and refused, when the bill is settled."""
     admission = _lock_leaver(facility, admission_id)
-    if settlement_clearance(admission) is not None:
+    answer = settlement_clearance(admission)
+    if answer.is_clear:
         raise IpdConflict("This admission is already cleared.")
     row = SettlementClearance.objects.create(
         facility=facility, admission=admission, created_by=user,
-        reason=required(reason, "Write how the bill was settled, or why the patient may leave."))
-    audit(request, user, facility, "ipd.settlement.approved", "admission", admission.pk)
+        reason=required(reason, "Write why the patient may leave before the bill is settled."))
+    audit(request, user, facility, "ipd.settlement.approved", "admission", admission.pk, basis="exception",
+          unbilled=answer.unbilled, due=str(answer.due))
     return row
 
 
@@ -216,12 +241,14 @@ def issue_gate_pass(*, facility, admission_id, released_to, user, request=None, 
     admission = _lock_leaver(facility, admission_id)
     if GatePass.objects.filter(admission=admission).exists():
         raise IpdConflict("A gate pass was already issued.")
-    if settlement_clearance(admission) is None:
-        raise IpdConflict("The bill is not cleared yet. An authorized person must approve the settlement first.")
+    answer = settlement_clearance(admission)
+    if not answer.is_clear:
+        raise IpdConflict(f"The bill is not cleared yet: {answer.unbilled} charges are not billed and {answer.due} is due. "
+                          "Settle the bill, get credit approved, or ask an authorized person for an exception.")
     released_to = required(released_to, "Enter who is leaving with the patient, or 'self'.")
     year = bs_year(now or timezone.now())
     row = GatePass.objects.create(
         facility=facility, admission=admission, released_to=released_to, created_by=user,
         number=f"GP-{year}-{next_number(scope=facility.code, series_type=f'GP-{year}'):07d}")
-    audit(request, user, facility, "ipd.gate_pass.issued", "admission", admission.pk, number=row.number)
+    audit(request, user, facility, "ipd.gate_pass.issued", "admission", admission.pk, number=row.number, basis=answer.basis)
     return row

@@ -75,3 +75,31 @@ def mark_billed(*, facility, charge_id, reference: str) -> PendingCharge:
     row.billed_reference = reference
     row.save(update_fields=["status", "billed_reference"])
     return row
+
+
+@transaction.atomic
+def release_source(*, facility, source_module: str, source_type: str, source_id, reason: str, actor=None, request=None) -> None:
+    """The event was cancelled where it happened. Charges still waiting are cancelled. A billed
+    one is only marked, because an issued bill is corrected by a credit note: billing lists it."""
+    rows = PendingCharge.objects.select_for_update().filter(
+        facility=facility, source_module=source_module, source_type=source_type, source_id=str(source_id),
+    ).exclude(status=PendingCharge.Status.CANCELLED).order_by("pk")
+    for row in rows:
+        if row.status == PendingCharge.Status.PENDING:
+            cancel_charge(facility=facility, charge_id=row.pk, reason=reason[:250], actor=actor, request=request)
+        elif row.source_cancelled_at is None:
+            row.source_cancelled_at, row.source_cancel_reason = timezone.now(), reason[:250]
+            row.save(update_fields=["source_cancelled_at", "source_cancel_reason"])
+            record_security_event(
+                request=request, actor=actor, facility=facility, action="charges.cancelled_after_billing", result="success",
+                resource_type="pending_charge", resource_id=row.pk, metadata={"source_module": row.source_module})
+
+
+@transaction.atomic
+def bill_again(*, charge: PendingCharge, quantity) -> PendingCharge:
+    """A waiting copy of a billed charge whose whole invoice was cancelled by a credit note."""
+    return PendingCharge.objects.create(
+        tenant_id=charge.tenant_id, facility=charge.facility, patient_id=charge.patient_id, source_module=charge.source_module,
+        source_type=charge.source_type, source_id=charge.source_id, charge_key=f"rebill-{charge.pk.hex}",
+        service_code=charge.service_code, description=charge.description, quantity=quantity, unit_price=charge.unit_price,
+        occurred_at=charge.occurred_at, replaces=charge)

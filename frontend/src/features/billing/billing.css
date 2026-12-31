@@ -1,0 +1,41 @@
+/* Billing, cashier and deposit screens. Layout, facts and lists reuse the er- and ipd- styles. */
+
+.bill-figures dd { font-size: calc(17px * var(--hms-text-scale, 1)); white-space: nowrap; }
+.bill-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap !important; }
+.data-table tfoot td, .data-table tfoot th { border-bottom: 0; padding-block: 5px; }
+.data-table tfoot tr:last-child > * { color: #22364f; font-weight: 700; }
+.data-table td small.er-over { color: #b3201f; }
+.bill-panel { width: 100%; padding: 14px; border: 1px solid #9db7dc; border-radius: 10px; background: #f8fbff; }
+.bill-panel h3 { margin: 0; }
+.bill-tenders { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.bill-tenders legend { margin-bottom: 6px; padding: 0; color: #40536d; }
+.bill-check { display: flex; gap: 9px; align-items: center; min-height: 42px; }
+.bill-check input { width: 18px; height: 18px; min-height: 0; margin: 0; flex: none; }
+.bill-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end; }
+.bill-form label { display: grid; gap: 6px; min-width: 0; }
+.bill-form input, .bill-form select { width: 100%; min-width: 0; }
+.bill-qty, .er-results .bill-qty { width: 110px; height: auto; min-height: 40px; }
+.bill-services { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bill-services > li { display: grid; gap: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.er-stack > .button, .page-stack > .button { justify-self: start; }
+.bill-total { font-size: calc(15px * var(--hms-text-scale, 1)); font-weight: 700; }
+.bill-paper { display: grid; gap: 12px; }
+.bill-paper-head { display: grid; gap: 3px; text-align: center; }
+.bill-paper-head h2, .bill-paper-head p { margin: 0; }
+.bill-only-print { display: none; }
+
+@media print {
+  body:has(.bill-print) * { visibility: hidden; }
+  .bill-print, .bill-print * { visibility: visible !important; }
+  .bill-print { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; box-shadow: none; }
+  .bill-print .bill-only-print { display: block; }
+  .bill-print button, .bill-print .bill-no-print { display: none !important; }
+  .bill-print .data-table { min-width: 0; }
+  .bill-print .data-table th, .bill-print .data-table td { padding: 4px 6px; color: #000; background: none; }
+  .bill-print .data-table thead th { position: static; }
+}
+
+@media (max-width: 900px) {
+  .bill-paper .data-table { min-width: 0; }
+  .bill-paper .data-table th, .bill-paper .data-table td { padding-inline: 5px; }
+}
