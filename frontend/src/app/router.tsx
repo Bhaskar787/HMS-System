@@ -2,7 +2,7 @@
 import { createBrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
-import { AdminFeatureAccessRoute, AuthenticatedRoute, EmergencyRoute, FacilityAuditRoute, IcuRoute, InpatientsRoute, MicrobiologyRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute, TheatreRoute } from "./RouteGuards";
+import { AdminFeatureAccessRoute, AuthenticatedRoute, ClaimsRoute, EmergencyRoute, FacilityAuditRoute, FinanceRoute, IcuRoute, InpatientsRoute, MicrobiologyRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, ReportsRoute, SystemSuperuserRoute, TheatreRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
 import { routes, staffReturnPath } from "./routePaths";
 
@@ -58,6 +58,9 @@ const BillingPage = lazy(() => import("../features/billing/BillingPage"));
 const BillingAccountPage = lazy(() => import("../features/billing/AccountPage"));
 const BillingInvoicePage = lazy(() => import("../features/billing/InvoicePage"));
 const CashierPage = lazy(() => import("../features/cashier/CashierPage"));
+const ClaimsPage = lazy(() => import("../features/claims/ClaimsPage"));
+const FinancePage = lazy(() => import("../features/finance/FinancePage"));
+const ReportsPage = lazy(() => import("../features/reports/ReportsPage"));
 const MicrobiologyPage = lazy(() => import("../features/microbiology/MicrobiologyPage"));
 const CallCentrePage = lazy(() => import("../features/call_centre/CallCentrePage"));
 const StoresWorkspacePage = lazy(() => import("../features/stores/StoresWorkspacePage"));
@@ -168,6 +171,9 @@ export const router = createBrowserRouter([
     { element: <ModuleRoute module="cashier" />, children: [
       { element: <PermissionRoute permission="cashier.read" />, children: [{ path: routes.cashier, element: <CashierPage /> }] },
     ] },
+    { element: <ClaimsRoute />, children: [{ path: routes.claims, element: <ClaimsPage /> }] },
+    { element: <FinanceRoute />, children: [{ path: routes.finance, element: <FinancePage /> }] },
+    { element: <ReportsRoute />, children: [{ path: routes.reports, element: <ReportsPage /> }] },
     { element: <TheatreRoute />, children: [
       { path: routes.theatre, element: <TheatrePage /> },
       { element: <PermissionRoute permission="ot.read" />, children: [{ path: routes.operation, element: <OperationPage /> }] },

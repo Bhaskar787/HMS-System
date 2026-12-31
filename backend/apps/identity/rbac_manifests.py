@@ -465,6 +465,14 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
             "Accounts manager": "read",
             "Hospital administrator": "approve",
         },
+        extra_actions=("configure",),
+        extra_grants={
+            "Accounts manager": ("configure",),
+            "Hospital administrator": ("configure",),
+        },
+        permission_names={
+            "claims.configure": "Configure insurance schemes, co-pay rules and required documents",
+        },
     ),
     ModuleRBACManifest(
         module="cashier",
@@ -483,6 +491,16 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
         role_levels={
             "Accounts manager": "write",
             "Hospital administrator": "read",
+        },
+        extra_actions=("configure", "close_period", "approve_payout"),
+        extra_grants={
+            "Accounts manager": ("configure", "close_period", "approve_payout"),
+            "Hospital administrator": ("configure", "close_period", "approve_payout"),
+        },
+        permission_names={
+            "finance.configure": "Configure chart of accounts, fiscal periods, posting and doctor share rules",
+            "finance.close_period": "Close accounting fiscal periods",
+            "finance.approve_payout": "Approve doctor revenue share payout statements",
         },
     ),
     ModuleRBACManifest(
@@ -532,6 +550,15 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
             "Insurance officer": "read",
             "Accounts manager": "read",
             "Hospital administrator": "read",
+        },
+        extra_actions=("export", "configure"),
+        extra_grants={
+            "Accounts manager": ("export",),
+            "Hospital administrator": ("export", "configure"),
+        },
+        permission_names={
+            "reports.export": "Generate and download MoHP HMIS / DHIS2 exports",
+            "reports.configure": "Configure DHIS2 orgUnit codes and HMIS indicator mappings",
         },
     ),
     ModuleRBACManifest(

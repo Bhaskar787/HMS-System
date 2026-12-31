@@ -1,4 +1,4 @@
-import { canOpenEmergency, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
+import { canOpenClaims, canOpenEmergency, canOpenFinance, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenReports, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -48,6 +48,9 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (canOpenNursing(user)) shortcuts.push({ title: "Nursing", description: "Doses waiting, charts and shift handover for each ward.", to: routes.nursing, icon: "patients", label: "Patient care" });
   if (isModuleEnabled(user, "billing") && hasPermission(user, "billing.read")) shortcuts.push({ title: "Billing", description: "Bill patients, follow inpatient costs and correct invoices.", to: routes.billing, icon: "search", label: "Billing" });
   if (isModuleEnabled(user, "cashier") && hasPermission(user, "cashier.read")) shortcuts.push({ title: "Cashier", description: "Open your shift, take payments and deposits, and hand over the cash.", to: routes.cashier, icon: "settings", label: "Billing" });
+  if (canOpenClaims(user)) shortcuts.push({ title: "Insurance claims", description: "HIB, SSF and corporate policies, pre-authorisations, claims and ageing.", to: routes.claims, icon: "shield", label: "Billing" });
+  if (canOpenFinance(user)) shortcuts.push({ title: "Accounts & GL", description: "Journals, fiscal periods, bank reconciliation, statements and doctor payouts.", to: routes.finance, icon: "settings", label: "Finance" });
+  if (canOpenReports(user)) shortcuts.push({ title: "Reports & HMIS", description: "Hospital census, collections, unbilled audit, diagnostics and DHIS2 exports.", to: routes.reports, icon: "calendar", label: "Governance" });
   if (canOpenTheatre(user)) shortcuts.push({ title: "Operating theatre", description: "Operation list, safety checklists, implants and recovery.", to: routes.theatre, icon: "patients", label: "Patient care" });
   if (canOpenIcu(user)) shortcuts.push({ title: "Intensive care", description: "Hourly charts, fluid balance and scores for ICU and HDU.", to: routes.icu, icon: "patients", label: "Patient care" });
   if (isModuleEnabled(user, "call_centre") && hasPermission(user, "call_centre.read")) shortcuts.push({ title: "Call centre", description: "Log calls, ring people back and book for callers.", to: routes.callCentre, icon: "calendar", label: "Patient access" });
@@ -96,6 +99,9 @@ export function homeActions(user: Me | null): HomeAction[] {
     !doctor && lab,
     can("cashier", "cashier.write") && can("billing", "billing.read") && { label: "Bill a patient", to: routes.billing },
     can("cashier", "cashier.write") && { label: "Cashier shift", to: routes.cashier },
+    canOpenClaims(user) && { label: "Insurance claims", to: routes.claims },
+    canOpenFinance(user) && { label: "Accounts & GL", to: routes.finance },
+    canOpenReports(user) && { label: "Reports & HMIS", to: routes.reports },
     can("registration", "registration.read") && { label: "Find patient", to: routes.patientDirectory },
     can("stores", "stores.read") && { label: "Stores & stock", to: routes.stores },
     doctor && lab,
@@ -151,6 +157,10 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   const money: NavigationItem[] = [];
   if (isModuleEnabled(user, "billing") && hasPermission(user, "billing.read")) money.push({ label: "Billing", to: routes.billing, icon: "search" });
   if (isModuleEnabled(user, "cashier") && hasPermission(user, "cashier.read")) money.push({ label: "Cashier", to: routes.cashier, icon: "settings" });
+  if (canOpenClaims(user)) money.push({ label: "Insurance claims", to: routes.claims, icon: "shield" });
+  if (canOpenFinance(user)) money.push({ label: "Accounts & GL", to: routes.finance, icon: "settings" });
+  const governance: NavigationItem[] = [];
+  if (canOpenReports(user)) governance.push({ label: "Reports & HMIS", to: routes.reports, icon: "calendar" });
   const groups: NavigationGroup[] = [
     { title: "", items: [
       { label: "Home", to: routes.home, icon: "home", end: true },
@@ -160,6 +170,7 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
     ...(money.length ? [{ title: "Billing", items: money }] : []),
     ...(supply.length ? [{ title: "Pharmacy & supply", items: supply }] : []),
     ...(laboratory.length ? [{ title: "Laboratory", items: laboratory }] : []),
+    ...(governance.length ? [{ title: "Reports", items: governance }] : []),
     ...(own.length ? [{ title: "My setup", items: own }] : []),
     ...(administration.length ? [{ title: "Administration", items: administration }] : []),
     ...(user.is_superuser ? [{ title: "System", items: [{ label: "Hospital facilities", to: routes.facilities, icon: "settings" as const }] }] : []),

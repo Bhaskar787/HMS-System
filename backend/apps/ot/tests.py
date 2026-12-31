@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from apps.charges.models import PendingCharge
-from apps.charges.services import mark_billed
+from apps.charges.services import cancel_charge, mark_billed
 from apps.core.errors import AppendOnlyError, ModuleLockedError
 from apps.core.models import Facility, SecurityAuditEvent
 from apps.core.modules import ensure_facility_modules, is_module_enabled, set_module_enabled
@@ -88,11 +88,15 @@ class AccessTests(OtBase, TestCase):
                 merge_services.digest(state)
                 return summary["blockers"]
 
+        unbilled = "Charges are waiting to be billed. Bill or cancel them first."
         operation = self.book(patient)
         self.assertEqual(blockers(), ["An operation is booked or not finished."])
         self.finish(self.recovering(operation))
-        self.assertEqual(blockers(), ["A past operation still needs its signed note."])
+        self.assertEqual(blockers(), ["A past operation still needs its signed note.", unbilled])
         self.sign_note(operation)
+        self.assertEqual(blockers(), [unbilled])
+        for charge in PendingCharge.objects.all():
+            cancel_charge(facility=self.facility, charge_id=charge.pk, reason="Not billed", actor=self.admin)
         self.assertEqual(blockers(), [])
 
     def test_audit_rows_carry_no_patient_data(self):
