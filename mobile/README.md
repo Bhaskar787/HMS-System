@@ -8,13 +8,13 @@ At sign-in, switch between three role workspaces and toggle **English (`EN`) / à
 
 1. **Patient** (`AudienceMode.patient` -> `PatientPortalShell`)
    - OTP authentication (`/api/v1/portal/login/` -> `/api/v1/portal/otp/verify/` -> `/api/v1/portal/me/`)
-   - Tabs: **Overview**, **Visits** (appointments & queue tokens), **Bills & Pay**, **Reports & Share** (lab reports & 24h external share links)
+   - Tabs: **Overview**, **Visits** (appointments & queue tokens), **Billing** (invoices & online pay), **Reports** (lab reports & 24h external share links)
 2. **Doctor / Nurse** (`AudienceMode.staff` -> `ClinicalRoundsShell`)
    - Staff JWT sign-in (`/api/v1/auth/login/` -> `/api/v1/auth/me/`)
-   - Tabs: **OPD Queue** (with Call Next Patient), **Ward Rounds** (active inpatient admissions & vitals recording), **MAR & Vitals** (nursing medication worklist & dose administration)
+   - Tabs: **OPD Queue** (with Call Next Patient), **Ward Rounds** (active inpatient admissions & vitals recording), **MAR** (nursing medication worklist & dose administration)
 3. **Hospital Admin** (`AudienceMode.admin` -> `HospitalAdminShell`)
    - Staff/Admin JWT sign-in (`/api/v1/auth/login/` -> `/api/v1/auth/me/`)
-   - Tabs: **Summary** (BS/AD date banner, OPD/ER/IPD census, collections/refunds/deposits, unbilled charges, stock alerts), **Approvals** (Stores batch corrections, draft purchase orders, high-value billing refunds), **Modules & Ops** (feature module toggles & outbox dead-letter replay)
+   - Tabs: **Summary** (BS/AD date banner, OPD/ER/IPD census, collections/refunds/deposits, unbilled charges, stock alerts), **Approvals** (Stores batch corrections, draft purchase orders, high-value billing refunds), **Modules** (feature module toggles & outbox dead-letter replay)
 
 ## Bikram Sambat & Localization
 

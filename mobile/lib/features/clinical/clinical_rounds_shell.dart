@@ -51,19 +51,61 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
     }
   }
 
+  Future<void> _giveDoseForAdmission(Map<String, dynamic> item) async {
+    final c = widget.auth.client;
+    try {
+      final explicitOrderId = item['order_id']?.toString();
+      if (explicitOrderId != null && explicitOrderId.isNotEmpty) {
+        await c.recordMarDose(
+          explicitOrderId,
+          outcome: 'given',
+          seenRecords: (item['record_count'] as int?) ?? 0,
+        );
+        await _load();
+        if (mounted) setState(() => _notice = 'Recorded dose given.');
+        return;
+      }
+      final admId = item['id']?.toString() ?? '';
+      if (admId.isEmpty) return;
+      final chart = await c.fetchAdmissionMar(admId);
+      final orders = (chart['orders'] as List? ?? const []).cast<Map>();
+      if (orders.isEmpty) {
+        if (mounted) setState(() => _notice = 'No active medication orders on chart.');
+        return;
+      }
+      final row = Map<String, dynamic>.from(orders.first);
+      final order = Map<String, dynamic>.from(row['order'] as Map);
+      await c.recordMarDose(
+        order['id'].toString(),
+        outcome: 'given',
+        seenRecords: (row['record_count'] as int?) ?? 0,
+        doseGiven: (order['dose'] ?? '').toString(),
+      );
+      await _load();
+      if (mounted) {
+        setState(() => _notice = 'Dose given: ${order['medicine_name'] ?? 'medication'}.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _notice = e.toString());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final loc = widget.auth.locale;
     final nep = loc == AppLocale.ne;
-    final staffName = widget.auth.profile?['username']?.toString() ?? 'Clinician';
+    final staff = widget.auth.profile?['staff'];
+    final staffName = (staff is Map ? staff['full_name'] : null)?.toString() ??
+        widget.auth.profile?['username']?.toString() ??
+        'Clinician';
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('${AppStrings.get(loc, 'clinicalRounds')} · $staffName'),
+        title: Text('${AppStrings.get(loc, 'clinicalRounds')} · $staffName', overflow: TextOverflow.ellipsis),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(icon: const Icon(Icons.refresh), tooltip: 'Refresh', onPressed: _load),
           TextButton(onPressed: widget.auth.toggleLocale, child: Text(nep ? 'EN' : 'नेपाली')),
-          IconButton(icon: const Icon(Icons.logout), onPressed: widget.auth.signOut),
+          IconButton(icon: const Icon(Icons.logout), tooltip: AppStrings.get(loc, 'signOut'), onPressed: widget.auth.signOut),
         ],
       ),
       body: _loading
@@ -74,7 +116,15 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   if (_notice != null)
-                    Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_notice!)),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: MaterialBanner(
+                        content: Text(_notice!),
+                        actions: [
+                          TextButton(onPressed: () => setState(() => _notice = null), child: const Text('OK')),
+                        ],
+                      ),
+                    ),
                   if (_tab == 0) _buildOpdQueue(loc),
                   if (_tab == 1) _buildWardRounds(loc, nep),
                   if (_tab == 2) _buildNursingMar(loc),
@@ -114,12 +164,18 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
           const Card(child: ListTile(title: Text('No patients waiting in OPD queue.')))
         else
           ..._queue.map(
-            (q) => Card(
-              child: ListTile(
-                title: Text('${q['token_number'] ?? q['code'] ?? ''} · ${q['patient_name'] ?? ''}'),
-                subtitle: Text('UHID: ${q['patient_uhid'] ?? ''} · Status: ${q['status'] ?? ''}'),
-              ),
-            ),
+            (q) {
+              final token = (q['token'] ?? q['token_number'] ?? q['code'] ?? '').toString();
+              final uhid = (q['uhid'] ?? q['patient_uhid'] ?? '').toString();
+              final serving = q['_now_serving'] == true;
+              return Card(
+                child: ListTile(
+                  leading: Icon(serving ? Icons.play_circle_outline : Icons.confirmation_number_outlined),
+                  title: Text('$token · ${q['patient_name'] ?? ''}'),
+                  subtitle: Text('UHID: $uhid · Status: ${q['status'] ?? ''}'),
+                ),
+              );
+            },
           ),
       ],
     );
@@ -132,25 +188,44 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
     return Column(
       children: _admissions.map((adm) {
         final admId = adm['id'].toString();
-        final admittedDate = adm['admitted_at']?.toString().substring(0, 10) ?? '';
+        final patientObj = adm['patient'];
+        final patientName = (patientObj is Map ? patientObj['name'] : adm['patient_name'])?.toString() ?? '';
+        final bedObj = adm['bed'];
+        final bedLabel = bedObj is Map
+            ? '${bedObj['ward'] ?? ''} · ${bedObj['code'] ?? ''}'
+            : (adm['bed_label'] ?? adm['ward_name'] ?? 'Ward').toString();
+        final admittedRaw = adm['admitted_at']?.toString() ?? '';
+        final admittedDate = admittedRaw.length >= 10 ? admittedRaw.substring(0, 10) : '';
         return Card(
-          child: ListTile(
-            title: Text('${adm['patient_name'] ?? ''} (${adm['bed_label'] ?? adm['ward_name'] ?? 'Ward'})'),
-            subtitle: Text(
-              admittedDate.isNotEmpty
-                  ? 'Admitted: ${formatBsFromIso(admittedDate, nepali: nep)}'
-                  : 'Status: ${adm['status'] ?? ''}',
-            ),
-            trailing: TextButton(
-              onPressed: () async {
-                try {
-                  await widget.auth.client.recordVitals(admId, {'pulse': 76, 'temperature_c': '36.8', 'spo2': 98});
-                  if (mounted) setState(() => _notice = 'Vitals recorded for ${adm['patient_name'] ?? 'patient'}.');
-                } catch (e) {
-                  if (mounted) setState(() => _notice = e.toString());
-                }
-              },
-              child: Text(AppStrings.get(loc, 'recordVitals')),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$patientName ($bedLabel)', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+                const SizedBox(height: 4),
+                Text(
+                  admittedDate.isNotEmpty
+                      ? 'Admitted: ${formatBsFromIso(admittedDate, nepali: nep)}'
+                      : 'Status: ${adm['status'] ?? ''}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.tonal(
+                    onPressed: () async {
+                      try {
+                        await widget.auth.client.recordVitals(admId, {'pulse': 76, 'temperature_c': '36.8', 'spo2': 98});
+                        if (mounted) setState(() => _notice = 'Vitals recorded for $patientName.');
+                      } catch (e) {
+                        if (mounted) setState(() => _notice = e.toString());
+                      }
+                    },
+                    child: Text(AppStrings.get(loc, 'recordVitals')),
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -164,22 +239,23 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
     }
     return Column(
       children: _nursingWorklist.map((item) {
-        final orderId = (item['order_id'] ?? item['id'] ?? '').toString();
+        final patientObj = item['patient'];
+        final patientName = (patientObj is Map ? patientObj['name'] : item['patient_name'])?.toString() ?? '';
+        final bedObj = item['bed'];
+        final bedText = bedObj is Map ? '${bedObj['ward'] ?? ''} · ${bedObj['code'] ?? ''}' : '';
+        final dosesDue = item['doses_due'];
+        final titleText = item['drug_name'] != null
+            ? '${item['drug_name']} · ${item['dose'] ?? ''}'
+            : '$patientName${bedText.isNotEmpty ? ' ($bedText)' : ''}';
+        final subtitleText = item['due_at'] != null
+            ? '$patientName · Due: ${item['due_at']}'
+            : 'Doses due: ${dosesDue ?? 0} · Admission: ${item['number'] ?? item['id'] ?? ''}';
         return Card(
           child: ListTile(
-            title: Text('${item['drug_name'] ?? item['medicine'] ?? 'Medication'} · ${item['dose'] ?? ''}'),
-            subtitle: Text('${item['patient_name'] ?? ''} · Due: ${item['due_at'] ?? ''}'),
+            title: Text(titleText),
+            subtitle: Text(subtitleText),
             trailing: FilledButton.tonal(
-              onPressed: orderId.isEmpty
-                  ? null
-                  : () async {
-                      try {
-                        await widget.auth.client.recordMarDose(orderId, outcome: 'given');
-                        await _load();
-                      } catch (e) {
-                        if (mounted) setState(() => _notice = e.toString());
-                      }
-                    },
+              onPressed: () => _giveDoseForAdmission(item),
               child: Text(AppStrings.get(loc, 'giveDose')),
             ),
           ),

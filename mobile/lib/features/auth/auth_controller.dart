@@ -37,7 +37,7 @@ class AuthController extends ChangeNotifier {
     client.facilityCode = facilityCode.trim().toUpperCase();
   }
 
-  Future<void> submitPatientLogin({required String phone, required String password}) async {
+  Future<void> submitPatientLogin({required String phone, String password = ''}) async {
     busy = true;
     error = null;
     notifyListeners();
@@ -57,6 +57,12 @@ class AuthController extends ChangeNotifier {
       busy = false;
       notifyListeners();
     }
+  }
+
+  void cancelOtpChallenge() {
+    pendingChallengeId = null;
+    error = null;
+    notifyListeners();
   }
 
   Future<void> verifyPatientOtp(String code) async {

@@ -83,15 +83,18 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
   Widget build(BuildContext context) {
     final loc = widget.auth.locale;
     final nep = loc == AppLocale.ne;
-    final adminName = widget.auth.profile?['username']?.toString() ?? 'Admin';
+    final staff = widget.auth.profile?['staff'];
+    final adminName = (staff is Map ? staff['full_name'] : null)?.toString() ??
+        widget.auth.profile?['username']?.toString() ??
+        'Admin';
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('${AppStrings.get(loc, 'hospitalAdmin')} · $adminName'),
+        title: Text('${AppStrings.get(loc, 'hospitalAdmin')} · $adminName', overflow: TextOverflow.ellipsis),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(icon: const Icon(Icons.refresh), tooltip: 'Refresh', onPressed: _load),
           TextButton(onPressed: widget.auth.toggleLocale, child: Text(nep ? 'EN' : 'नेपाली')),
-          IconButton(icon: const Icon(Icons.logout), onPressed: widget.auth.signOut),
+          IconButton(icon: const Icon(Icons.logout), tooltip: AppStrings.get(loc, 'signOut'), onPressed: widget.auth.signOut),
         ],
       ),
       body: _loading
@@ -102,7 +105,15 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   if (_notice != null)
-                    Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_notice!)),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: MaterialBanner(
+                        content: Text(_notice!),
+                        actions: [
+                          TextButton(onPressed: () => setState(() => _notice = null), child: const Text('OK')),
+                        ],
+                      ),
+                    ),
                   if (_tab == 0) _buildSummary(nep),
                   if (_tab == 1) _buildApprovals(loc),
                   if (_tab == 2) _buildModulesAndOps(),
@@ -192,31 +203,42 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
         else
           ...pendingCorrections.map(
             (c) => Card(
-              child: ListTile(
-                title: Text('${c['sku'] ?? ''} · ${c['item_name'] ?? ''} [${c['batch_no'] ?? ''}]'),
-                subtitle: Text(
-                  'Cost ${c['old_unit_cost']} → ${c['new_unit_cost']} · MRP ${c['old_mrp']} → ${c['new_mrp']}\nReason: ${c['reason'] ?? ''}',
-                ),
-                trailing: Wrap(
-                  spacing: 4,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TextButton(
-                      onPressed: () => _run(
-                        () => widget.auth.client.decideBatchCorrection(c['id'].toString(), approve: true),
-                        'Batch correction approved.',
-                      ),
-                      child: Text(AppStrings.get(loc, 'approve')),
+                    Text(
+                      '${c['sku'] ?? ''} · ${c['item_name'] ?? ''} [${c['batch_no'] ?? ''}]',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
                     ),
-                    TextButton(
-                      onPressed: () => _run(
-                        () => widget.auth.client.decideBatchCorrection(
-                          c['id'].toString(),
-                          approve: false,
-                          decisionNote: 'Rejected from admin mobile',
+                    const SizedBox(height: 4),
+                    Text(
+                      'Cost ${c['old_unit_cost']} → ${c['new_unit_cost']} · MRP ${c['old_mrp']} → ${c['new_mrp']}\nReason: ${c['reason'] ?? ''}',
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        FilledButton.tonal(
+                          onPressed: () => _run(
+                            () => widget.auth.client.decideBatchCorrection(c['id'].toString(), approve: true),
+                            'Batch correction approved.',
+                          ),
+                          child: Text(AppStrings.get(loc, 'approve')),
                         ),
-                        'Batch correction rejected.',
-                      ),
-                      child: Text(AppStrings.get(loc, 'reject')),
+                        OutlinedButton(
+                          onPressed: () => _run(
+                            () => widget.auth.client.decideBatchCorrection(
+                              c['id'].toString(),
+                              approve: false,
+                              decisionNote: 'Rejected from admin mobile',
+                            ),
+                            'Batch correction rejected.',
+                          ),
+                          child: Text(AppStrings.get(loc, 'reject')),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -231,15 +253,29 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
         else
           ...draftPos.map(
             (po) => Card(
-              child: ListTile(
-                title: Text('${po['po_number'] ?? ''} · ${po['vendor_name'] ?? ''}'),
-                subtitle: Text('Store: ${po['store_code'] ?? ''} · NPR ${po['total_amount'] ?? '0'}'),
-                trailing: FilledButton.tonal(
-                  onPressed: () => _run(
-                    () => widget.auth.client.approvePurchaseOrder(po['id'].toString()),
-                    'Approved PO ${po['po_number']}.',
-                  ),
-                  child: Text(AppStrings.get(loc, 'approve')),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${po['po_number'] ?? ''} · ${po['vendor_name'] ?? ''}',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                    ),
+                    const SizedBox(height: 4),
+                    Text('Store: ${po['store_code'] ?? ''} · NPR ${po['total_amount'] ?? '0'}'),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.tonal(
+                        onPressed: () => _run(
+                          () => widget.auth.client.approvePurchaseOrder(po['id'].toString()),
+                          'Approved PO ${po['po_number']}.',
+                        ),
+                        child: Text(AppStrings.get(loc, 'approve')),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -252,15 +288,29 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
         else
           ...pendingRefunds.map(
             (r) => Card(
-              child: ListTile(
-                title: Text('NPR ${r['amount'] ?? '0'} · ${r['patient_name'] ?? ''}'),
-                subtitle: Text('${r['reason'] ?? ''}'),
-                trailing: FilledButton.tonal(
-                  onPressed: () => _run(
-                    () => widget.auth.client.decideBillingRefund(r['id'].toString(), approve: true),
-                    'Refund approved.',
-                  ),
-                  child: Text(AppStrings.get(loc, 'approve')),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'NPR ${r['amount'] ?? '0'} · ${r['patient_name'] ?? ''}',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                    ),
+                    const SizedBox(height: 4),
+                    Text('${r['reason'] ?? ''}'),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.tonal(
+                        onPressed: () => _run(
+                          () => widget.auth.client.decideBillingRefund(r['id'].toString(), approve: true),
+                          'Refund approved.',
+                        ),
+                        child: Text(AppStrings.get(loc, 'approve')),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

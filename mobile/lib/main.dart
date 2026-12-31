@@ -45,6 +45,7 @@ class _HmsMobileAppState extends State<HmsMobileApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'HMS Mobile',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorSchemeSeed: const Color(0xFF0F766E),
         useMaterial3: true,

@@ -65,11 +65,11 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('${AppStrings.get(loc, 'patientPortal')} · $patientName'),
+        title: Text('${AppStrings.get(loc, 'patientPortal')} · $patientName', overflow: TextOverflow.ellipsis),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(icon: const Icon(Icons.refresh), tooltip: 'Refresh', onPressed: _load),
           TextButton(onPressed: widget.auth.toggleLocale, child: Text(nep ? 'EN' : 'नेपाली')),
-          IconButton(icon: const Icon(Icons.logout), onPressed: widget.auth.signOut),
+          IconButton(icon: const Icon(Icons.logout), tooltip: AppStrings.get(loc, 'signOut'), onPressed: widget.auth.signOut),
         ],
       ),
       body: _loading
@@ -80,7 +80,15 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   if (_message != null)
-                    Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_message!)),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: MaterialBanner(
+                        content: Text(_message!),
+                        actions: [
+                          TextButton(onPressed: () => setState(() => _message = null), child: const Text('OK')),
+                        ],
+                      ),
+                    ),
                   if (_tab == 0) _buildOverview(nep),
                   if (_tab == 1) _buildAppointments(nep),
                   if (_tab == 2) _buildBilling(),
@@ -120,12 +128,20 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
           const Card(child: ListTile(title: Text('No active walk-in or appointment tokens today.')))
         else
           ..._tokens.map(
-            (t) => Card(
-              child: ListTile(
-                title: Text('Token ${t['token_number'] ?? t['code'] ?? ''} · ${t['department_name'] ?? ''}'),
-                subtitle: Text('Ahead: ${t['ahead_count'] ?? 0} · Status: ${t['status'] ?? ''}'),
-              ),
-            ),
+            (t) {
+              final tokenLabel = (t['token'] ?? t['token_number'] ?? t['code'] ?? '').toString();
+              final dept = (t['department'] ?? t['department_name'] ?? '').toString();
+              final ahead = t['people_ahead'] ?? t['ahead_count'] ?? 0;
+              final statusText = (t['status_text'] ?? t['status'] ?? '').toString();
+              final doctor = (t['doctor'] ?? '').toString();
+              return Card(
+                child: ListTile(
+                  leading: CircleAvatar(child: Text(tokenLabel.isEmpty ? '?' : tokenLabel.substring(0, tokenLabel.length > 3 ? 3 : tokenLabel.length))),
+                  title: Text('Token $tokenLabel · $dept'),
+                  subtitle: Text('${doctor.isNotEmpty ? '$doctor · ' : ''}Ahead: $ahead · $statusText'),
+                ),
+              );
+            },
           ),
       ],
     );
@@ -136,31 +152,38 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
       return const Card(child: ListTile(title: Text('No upcoming or past appointments.')));
     }
     return Column(
-      children: _appointments
-          .map(
-            (a) => Card(
-              child: ListTile(
-                title: Text('${a['doctor_name'] ?? 'Doctor'} · ${a['status'] ?? ''}'),
-                subtitle: Text(
-                  a['slot_date'] != null
-                      ? '${formatBsFromIso(a['slot_date'].toString(), nepali: nep)} (${a['slot_date']})'
-                      : (a['scheduled_for']?.toString() ?? ''),
-                ),
-              ),
+      children: _appointments.map((a) {
+        final doc = (a['doctor'] ?? a['doctor_name'] ?? 'Doctor').toString();
+        final dept = (a['department'] ?? '').toString();
+        final rawDate = (a['appointment_date'] ?? a['slot_date'] ?? '').toString();
+        return Card(
+          child: ListTile(
+            title: Text('$doc · ${a['status'] ?? ''}'),
+            subtitle: Text(
+              rawDate.isNotEmpty
+                  ? '${dept.isNotEmpty ? '$dept · ' : ''}${formatBsFromIso(rawDate, nepali: nep)} ($rawDate)'
+                  : (a['scheduled_for']?.toString() ?? a['start_at']?.toString() ?? ''),
             ),
-          )
-          .toList(),
+          ),
+        );
+      }).toList(),
     );
   }
 
   Widget _buildBilling() {
     final invoices = (_billing['invoices'] as List?) ?? const [];
+    final computedDue = invoices.fold<double>(0.0, (sum, raw) {
+      final inv = raw as Map;
+      return sum + (double.tryParse((inv['balance'] ?? '0').toString()) ?? 0.0);
+    });
+    final totalDue = _billing['total_due']?.toString() ?? computedDue.toStringAsFixed(2);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Card(
           child: ListTile(
-            title: Text('Balance Due: NPR ${_billing['total_due'] ?? '0.00'}'),
+            leading: const Icon(Icons.account_balance_wallet_outlined),
+            title: Text('Balance Due: NPR $totalDue'),
             subtitle: Text('Deposit Held: NPR ${_billing['deposit_balance'] ?? '0.00'}'),
           ),
         ),
@@ -168,17 +191,19 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
         ...invoices.map((raw) {
           final inv = Map<String, dynamic>.from(raw as Map);
           final invId = inv['id']?.toString() ?? '';
+          final payAmount = (inv['balance'] ?? inv['total'] ?? '0').toString();
           return Card(
             child: ListTile(
-              title: Text('${inv['number'] ?? 'Invoice'} · NPR ${inv['balance'] ?? inv['total'] ?? '0'}'),
-              subtitle: Text('Status: ${inv['status'] ?? ''}'),
-              trailing: TextButton(
-                onPressed: invId.isEmpty
+              title: Text('${inv['number'] ?? 'Invoice'} · NPR $payAmount'),
+              subtitle: Text('Total: NPR ${inv['total'] ?? payAmount} · Paid: NPR ${inv['paid'] ?? '0.00'}'),
+              trailing: FilledButton.tonal(
+                onPressed: invId.isEmpty || (double.tryParse(payAmount) ?? 0) <= 0
                     ? null
                     : () async {
                         try {
-                          await widget.auth.client.initiatePortalInvoicePay(invId, 'esewa');
-                          if (mounted) setState(() => _message = 'eSewa payment session initiated.');
+                          await widget.auth.client.initiatePortalInvoicePay(invId, 'esewa', amount: payAmount);
+                          await _load();
+                          if (mounted) setState(() => _message = 'eSewa payment completed for ${inv['number']}.');
                         } catch (e) {
                           if (mounted) setState(() => _message = e.toString());
                         }
@@ -201,8 +226,11 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
           label: Text(AppStrings.get(loc, 'createShareLink')),
           onPressed: () async {
             try {
-              await widget.auth.client.createPortalShareLink();
+              final created = await widget.auth.client.createPortalShareLink();
               await _load();
+              if (mounted) {
+                setState(() => _message = 'Share link ready: ${created['share_path'] ?? created['token_prefix'] ?? 'ok'}');
+              }
             } catch (e) {
               if (mounted) setState(() => _message = e.toString());
             }
@@ -212,7 +240,7 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
         ..._shareLinks.map(
           (link) => Card(
             child: ListTile(
-              title: Text('Share (${link['scope'] ?? 'summary'})'),
+              title: Text('Share (${link['scope'] ?? 'summary'}) · ${link['token_prefix'] ?? ''}'),
               subtitle: Text('Expires: ${link['expires_at'] ?? ''}'),
               trailing: IconButton(
                 icon: const Icon(Icons.delete_outline),
@@ -226,18 +254,22 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
         ),
         const Divider(height: 24),
         const Text('Authorized Lab Reports', style: TextStyle(fontWeight: FontWeight.bold)),
-        ..._labReports.map(
-          (r) => Card(
-            child: ListTile(
-              title: Text('${r['test_name'] ?? 'Lab Report'} (${r['accession'] ?? ''})'),
-              subtitle: Text(
-                r['authorized_at'] != null
-                    ? formatBsFromIso(r['authorized_at'].toString().substring(0, 10), nepali: nep)
-                    : '',
+        if (_labReports.isEmpty)
+          const Card(child: ListTile(title: Text('No authorized lab reports yet.')))
+        else
+          ..._labReports.map((r) {
+            final title = (r['report_number'] ?? r['test_name'] ?? 'Lab Report').toString();
+            final rawDate = (r['issued_at'] ?? r['authorized_at'] ?? '').toString();
+            final iso = rawDate.length >= 10 ? rawDate.substring(0, 10) : '';
+            return Card(
+              child: ListTile(
+                title: Text('$title (${r['accession'] ?? ''})'),
+                subtitle: Text(
+                  '${r['department'] != null ? '${r['department']} · ' : ''}${iso.isNotEmpty ? formatBsFromIso(iso, nepali: nep) : ''}',
+                ),
               ),
-            ),
-          ),
-        ),
+            );
+          }),
       ],
     );
   }

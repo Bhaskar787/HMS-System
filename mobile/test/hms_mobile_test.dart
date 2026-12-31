@@ -60,13 +60,17 @@ void main() {
   testWidgets('Unified sign-in authenticates Patient Portal OTP flow and loads Portal shell', (tester) async {
     final transport = FakeHttpTransport();
     transport.handlers['POST /api/v1/portal/login/'] = (_) => ApiResponse(
-          statusCode: 200,
-          body: jsonEncode({'challenge_id': 'ch-1'}),
+          statusCode: 202,
+          body: jsonEncode({'challenge_id': 'ch-1', 'expires_in': 300, 'resend_after': 60}),
         );
-    transport.handlers['POST /api/v1/portal/otp/verify/'] = (_) => ApiResponse(
-          statusCode: 200,
-          body: jsonEncode({'access': 'pat-tok', 'refresh': 'pat-ref'}),
-        );
+    transport.handlers['POST /api/v1/portal/otp/verify/'] = (req) {
+      final decoded = jsonDecode(req.body ?? '{}') as Map<String, dynamic>;
+      expect(decoded['purpose'], 'login');
+      return ApiResponse(
+        statusCode: 200,
+        body: jsonEncode({'access': 'pat-tok', 'refresh': 'pat-ref'}),
+      );
+    };
     transport.handlers['GET /api/v1/portal/me/'] = (_) => ApiResponse(
           statusCode: 200,
           body: jsonEncode({'name': 'Sita Gurung', 'uhid': 'A01-0000001-1'}),
@@ -74,33 +78,62 @@ void main() {
     transport.handlers['GET /api/v1/portal/queue-tokens/'] = (_) => ApiResponse(
           statusCode: 200,
           body: jsonEncode([
-            {'token_number': 'OPD-012', 'department_name': 'General Medicine', 'ahead_count': 2, 'status': 'waiting'},
+            {
+              'id': 1,
+              'token': 'OPD-012',
+              'department': 'General Medicine',
+              'doctor': 'Dr. Kiran',
+              'people_ahead': 2,
+              'status': 'waiting',
+              'status_text': 'Waiting',
+            },
           ]),
         );
     transport.handlers['GET /api/v1/portal/billing/'] = (_) => ApiResponse(
           statusCode: 200,
-          body: jsonEncode({'total_due': '500.00', 'deposit_balance': '0.00', 'invoices': []}),
+          body: jsonEncode({
+            'deposit_balance': '0.00',
+            'invoices': [
+              {'id': 'inv-1', 'number': 'INV-101', 'total': '500.00', 'paid': '0.00', 'balance': '500.00'},
+            ],
+          }),
         );
+    transport.handlers['POST /api/v1/portal/billing/invoices/inv-1/pay/'] = (req) {
+      expect(req.headers['Idempotency-Key'], isNotEmpty);
+      final body = jsonDecode(req.body ?? '{}') as Map<String, dynamic>;
+      expect(body['gateway'], 'esewa');
+      expect(body['amount'], '500.00');
+      return ApiResponse(statusCode: 201, body: jsonEncode({'id': 'rcpt-1', 'number': 'RCPT-1'}));
+    };
 
     final client = HmsApiClient(baseUrl: 'https://hms.example.org', transport: transport);
     final auth = AuthController(apiClient: client);
     addTearDown(auth.dispose);
 
     await tester.pumpWidget(HmsMobileApp(authController: auth));
-    await tester.enterText(find.byType(TextField).at(2), '9800000001');
-    await tester.enterText(find.byType(TextField).at(3), 'secret');
-    await tester.tap(find.text('Sign In'));
+    expect(find.byKey(const Key('password_field')), findsNothing);
+    await tester.enterText(find.byKey(const Key('identifier_field')), '9800000001');
+    await tester.tap(find.text('Send OTP'));
     await tester.pumpAndSettle();
 
-    // OTP screen shown
+    // OTP screen shown without crashing + allows changing number
     expect(find.text('Verify OTP'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, '123456');
+    expect(find.text('Change Number'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('otp_field')), '123456');
     await tester.tap(find.text('Verify OTP'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Sita Gurung'), findsOneWidget);
     expect(find.textContaining('OPD-012'), findsOneWidget);
-    expect(transport.history.any((r) => r.uri.path == '/api/v1/portal/appointments/'), isTrue);
+    await tester.tap(find.text('Billing'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Balance Due: NPR 500.00'), findsOneWidget);
+    await tester.tap(find.text('Pay eSewa'));
+    await tester.pumpAndSettle();
+    expect(
+      transport.history.any((r) => r.method == 'POST' && r.uri.path == '/api/v1/portal/billing/invoices/inv-1/pay/'),
+      isTrue,
+    );
   });
 
   testWidgets('Audience switch authenticates Doctor / Nurse clinical rounds shell', (tester) async {
@@ -111,14 +144,69 @@ void main() {
         );
     transport.handlers['GET /api/v1/auth/me/'] = (_) => ApiResponse(
           statusCode: 200,
-          body: jsonEncode({'username': 'dr_kiran', 'facility': 'A01'}),
+          body: jsonEncode({
+            'username': 'dr_kiran',
+            'staff': {'full_name': 'Dr. Kiran Sharma'},
+            'facility': 'A01',
+          }),
         );
     transport.handlers['GET /api/v1/queue/doctor/today/'] = (_) => ApiResponse(
           statusCode: 200,
+          body: jsonEncode({
+            'doctor_name': 'Dr. Kiran Sharma',
+            'date': '2026-12-31',
+            'now_serving': {'id': 10, 'token': 'WK-003', 'patient_name': 'Gita Rai', 'uhid': 'A01-0000003-5', 'status': 'in_consultation'},
+            'waiting': [
+              {'id': 11, 'token': 'WK-004', 'patient_name': 'Ram Thapa', 'uhid': 'A01-0000004-7', 'status': 'waiting'},
+            ],
+          }),
+        );
+    transport.handlers['GET /api/v1/ipd/admissions/'] = (_) => ApiResponse(
+          statusCode: 200,
           body: jsonEncode([
-            {'token_number': 'WK-004', 'patient_name': 'Ram Thapa', 'patient_uhid': 'A01-0000004-7', 'status': 'waiting'},
+            {
+              'id': 'adm-1',
+              'status': 'admitted',
+              'admitted_at': '2026-12-30T10:00:00Z',
+              'patient': {'name': 'Hari Bahadur', 'uhid': 'A01-0000009-1'},
+              'bed': {'ward': 'Male Ward', 'code': 'M-02'},
+            },
           ]),
         );
+    transport.handlers['GET /api/v1/nursing/worklist/'] = (_) => ApiResponse(
+          statusCode: 200,
+          body: jsonEncode({
+            'wards': [],
+            'patients': [
+              {
+                'id': 'adm-1',
+                'number': 'IPD-001',
+                'doses_due': 1,
+                'patient': {'name': 'Hari Bahadur', 'uhid': 'A01-0000009-1'},
+                'bed': {'ward': 'Male Ward', 'code': 'M-02'},
+              },
+            ],
+          }),
+        );
+    transport.handlers['GET /api/v1/nursing/admissions/adm-1/mar/'] = (_) => ApiResponse(
+          statusCode: 200,
+          body: jsonEncode({
+            'date': '2026-12-31',
+            'orders': [
+              {
+                'order': {'id': 'ord-1', 'medicine_name': 'Paracetamol 500mg', 'dose': '1 tab'},
+                'record_count': 0,
+                'needs_second_nurse': false,
+              },
+            ],
+          }),
+        );
+    transport.handlers['POST /api/v1/nursing/orders/ord-1/doses/'] = (req) {
+      final body = jsonDecode(req.body ?? '{}') as Map<String, dynamic>;
+      expect(body['seen_records'], 0);
+      expect(body['outcome'], 'given');
+      return ApiResponse(statusCode: 201, body: jsonEncode({'id': 'dose-1', 'outcome': 'given'}));
+    };
 
     final client = HmsApiClient(baseUrl: 'https://hms.example.org', transport: transport);
     final auth = AuthController(apiClient: client);
@@ -128,15 +216,27 @@ void main() {
     await tester.tap(find.text('Doctor / Nurse'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField).at(2), 'dr_kiran');
-    await tester.enterText(find.byType(TextField).at(3), 'Pass12345!');
+    await tester.enterText(find.byKey(const Key('identifier_field')), 'dr_kiran');
+    await tester.enterText(find.byKey(const Key('password_field')), 'Pass12345!');
     await tester.tap(find.text('Sign In'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('dr_kiran'), findsOneWidget);
+    expect(find.textContaining('Dr. Kiran Sharma'), findsOneWidget);
+    expect(find.textContaining('WK-003'), findsOneWidget);
     expect(find.textContaining('WK-004'), findsOneWidget);
-    expect(transport.history.any((r) => r.uri.path == '/api/v1/ipd/admissions/'), isTrue);
-    expect(transport.history.any((r) => r.uri.path == '/api/v1/nursing/worklist/'), isTrue);
+
+    await tester.tap(find.text('Ward Rounds'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Hari Bahadur (Male Ward · M-02)'), findsOneWidget);
+
+    await tester.tap(find.text('MAR'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Give Dose'));
+    await tester.pumpAndSettle();
+    expect(
+      transport.history.any((r) => r.method == 'POST' && r.uri.path == '/api/v1/nursing/orders/ord-1/doses/'),
+      isTrue,
+    );
   });
 
   testWidgets('Hospital Admin mode displays census, approves batch correction, and toggles feature module',
@@ -233,8 +333,8 @@ void main() {
     await tester.tap(find.text('Hospital Admin'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField).at(2), 'admin_sita');
-    await tester.enterText(find.byType(TextField).at(3), 'AdminPass1!');
+    await tester.enterText(find.byKey(const Key('identifier_field')), 'admin_sita');
+    await tester.enterText(find.byKey(const Key('password_field')), 'AdminPass1!');
     await tester.tap(find.text('Sign In'));
     await tester.pumpAndSettle();
 
@@ -253,7 +353,7 @@ void main() {
       isTrue,
     );
 
-    await tester.tap(find.text('Modules & Ops'));
+    await tester.tap(find.text('Modules'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Insurance Claims (claims)'), findsOneWidget);
 
@@ -272,22 +372,66 @@ void main() {
     );
   });
 
-  testWidgets('Sign-in screen fits 390px phone width without RenderFlex overflow in EN and NE', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
+  testWidgets('UI/UX layout fits 360x780 small phone viewport without overflow across sign-in and admin approvals',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 780));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final transport = FakeHttpTransport();
+    transport.handlers['POST /api/v1/auth/login/'] = (_) => ApiResponse(
+          statusCode: 200,
+          body: jsonEncode({'access': 'admin-tok', 'refresh': 'admin-ref'}),
+        );
+    transport.handlers['GET /api/v1/auth/me/'] = (_) => ApiResponse(
+          statusCode: 200,
+          body: jsonEncode({
+            'username': 'admin_sita',
+            'staff': {'full_name': 'Sita Adhikari (Medical Superintendent)'},
+          }),
+        );
+    transport.handlers['GET /api/v1/stores/batch-corrections/'] = (_) => ApiResponse(
+          statusCode: 200,
+          body: jsonEncode([
+            {
+              'id': 'bc-9',
+              'status': 'pending',
+              'sku': 'MED-999',
+              'item_name': 'Amoxicillin + Clavulanic Acid 625mg Tablet',
+              'batch_no': 'AMX-2083',
+              'old_unit_cost': '18.00',
+              'new_unit_cost': '16.50',
+              'old_mrp': '22.00',
+              'new_mrp': '21.00',
+              'reason': 'Supplier credit note adjustment on GRN receipt',
+            },
+          ]),
+        );
+
     final client = HmsApiClient(baseUrl: 'https://hms.example.org', transport: transport);
     final auth = AuthController(apiClient: client);
     addTearDown(auth.dispose);
 
     await tester.pumpWidget(HmsMobileApp(authController: auth));
     expect(tester.takeException(), isNull);
-    expect(find.text('Hospital Admin'), findsOneWidget);
 
     await tester.tap(find.text('नेपाली'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.text('अस्पताल प्रशासन'), findsOneWidget);
+
+    await tester.tap(find.text('EN'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hospital Admin'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('identifier_field')), 'admin_sita');
+    await tester.enterText(find.byKey(const Key('password_field')), 'AdminPass1!');
+    await tester.tap(find.text('Sign In'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Approvals'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Approve'), findsOneWidget);
+    expect(find.text('Reject'), findsOneWidget);
   });
 }

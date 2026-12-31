@@ -72,10 +72,17 @@ class HmsApiClient {
     return Uri.parse('$normalizedBase$normalizedPath');
   }
 
-  Future<dynamic> requestJson(String method, String path, {Object? body, bool authenticated = true}) async {
+  Future<dynamic> requestJson(
+    String method,
+    String path, {
+    Object? body,
+    bool authenticated = true,
+    Map<String, String>? extraHeaders,
+  }) async {
     final headers = <String, String>{
       'Accept': 'application/json',
       'X-Facility-Code': facilityCode,
+      ...?extraHeaders,
     };
     if (departmentCode != null && departmentCode!.isNotEmpty) {
       headers['X-Department-Code'] = departmentCode!;
@@ -102,21 +109,25 @@ class HmsApiClient {
 
   // ---- Patient Portal (/api/v1/portal/) ----
 
-  Future<Map<String, dynamic>> portalLogin({required String phone, required String password}) async {
+  Future<Map<String, dynamic>> portalLogin({required String phone, String? password}) async {
     final res = await requestJson(
       'POST',
       '/api/v1/portal/login/',
-      body: {'phone': phone, 'password': password, 'facility': facilityCode},
+      body: {'phone': phone},
       authenticated: false,
     );
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> portalVerifyOtp({required String challengeId, required String code}) async {
+  Future<Map<String, dynamic>> portalVerifyOtp({
+    required String challengeId,
+    required String code,
+    String purpose = 'login',
+  }) async {
     final res = await requestJson(
       'POST',
       '/api/v1/portal/otp/verify/',
-      body: {'challenge_id': challengeId, 'code': code},
+      body: {'challenge_id': challengeId, 'purpose': purpose, 'code': code},
       authenticated: false,
     );
     final map = Map<String, dynamic>.from(res as Map);
@@ -143,14 +154,22 @@ class HmsApiClient {
   Future<Map<String, dynamic>> fetchPortalBilling() async =>
       Map<String, dynamic>.from(await requestJson('GET', '/api/v1/portal/billing/') as Map);
 
-  Future<Map<String, dynamic>> initiatePortalInvoicePay(String invoiceId, String gateway) async =>
-      Map<String, dynamic>.from(
-        await requestJson(
-          'POST',
-          '/api/v1/portal/billing/invoices/$invoiceId/pay/',
-          body: {'gateway': gateway},
-        ) as Map,
-      );
+  Future<Map<String, dynamic>> initiatePortalInvoicePay(
+    String invoiceId,
+    String gateway, {
+    required String amount,
+    String? idempotencyKey,
+  }) async {
+    final key = idempotencyKey ?? 'mob-${DateTime.now().microsecondsSinceEpoch}';
+    return Map<String, dynamic>.from(
+      await requestJson(
+        'POST',
+        '/api/v1/portal/billing/invoices/$invoiceId/pay/',
+        body: {'gateway': gateway, 'amount': amount},
+        extraHeaders: {'Idempotency-Key': key},
+      ) as Map,
+    );
+  }
 
   Future<List<Map<String, dynamic>>> fetchPortalLabReports() async {
     final res = await requestJson('GET', '/api/v1/portal/lab-reports/');
@@ -197,9 +216,24 @@ class HmsApiClient {
 
   Future<List<Map<String, dynamic>>> fetchDoctorQueue() async {
     final res = await requestJson('GET', '/api/v1/queue/doctor/today/');
-    final list = res is List
-        ? res
-        : (res as Map)['tickets'] as List? ?? res['results'] as List? ?? [];
+    if (res is List) {
+      return res.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    final map = Map<String, dynamic>.from(res as Map);
+    if (map['now_serving'] != null || map['waiting'] is List) {
+      final rows = <Map<String, dynamic>>[];
+      if (map['now_serving'] is Map) {
+        rows.add({
+          ...Map<String, dynamic>.from(map['now_serving'] as Map),
+          '_now_serving': true,
+        });
+      }
+      for (final item in (map['waiting'] as List? ?? const [])) {
+        rows.add(Map<String, dynamic>.from(item as Map));
+      }
+      return rows;
+    }
+    final list = map['tickets'] as List? ?? map['results'] as List? ?? const [];
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
@@ -214,21 +248,37 @@ class HmsApiClient {
 
   Future<List<Map<String, dynamic>>> fetchNursingWorklist() async {
     final res = await requestJson('GET', '/api/v1/nursing/worklist/');
-    final list = res is List
-        ? res
-        : (res as Map)['items'] as List? ?? res['results'] as List? ?? [];
+    if (res is List) {
+      return res.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    final map = Map<String, dynamic>.from(res as Map);
+    final list = map['patients'] as List? ?? map['items'] as List? ?? map['results'] as List? ?? const [];
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
+
+  Future<Map<String, dynamic>> fetchAdmissionMar(String admissionId) async =>
+      Map<String, dynamic>.from(await requestJson('GET', '/api/v1/nursing/admissions/$admissionId/mar/') as Map);
 
   Future<void> recordVitals(String admissionId, Map<String, dynamic> payload) async {
     await requestJson('POST', '/api/v1/nursing/admissions/$admissionId/vitals/', body: payload);
   }
 
-  Future<void> recordMarDose(String orderId, {required String outcome, String note = ''}) async {
+  Future<void> recordMarDose(
+    String orderId, {
+    required String outcome,
+    int seenRecords = 0,
+    String doseGiven = '',
+    String reason = '',
+  }) async {
     await requestJson(
       'POST',
       '/api/v1/nursing/orders/$orderId/doses/',
-      body: {'outcome': outcome, 'note': note},
+      body: {
+        'outcome': outcome,
+        'seen_records': seenRecords,
+        'dose_given': doseGiven,
+        'reason': reason,
+      },
     );
   }
 
