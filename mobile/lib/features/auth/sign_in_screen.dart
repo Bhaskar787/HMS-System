@@ -185,7 +185,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 onPressed: c.busy
                     ? null
                     : () {
-                        c.updateServer(baseUrl: _serverCtrl.text, facilityCode: _facilityCtrl.text);
+                        if (!c.updateServer(baseUrl: _serverCtrl.text, facilityCode: _facilityCtrl.text)) return;
                         if (c.audience == AudienceMode.patient) {
                           c.submitPatientLogin(phone: _idCtrl.text);
                         } else {

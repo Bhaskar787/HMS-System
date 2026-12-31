@@ -1,11 +1,16 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:hms_mobile/core/bikram_sambat.dart';
 import 'package:hms_mobile/core/hms_api_client.dart';
 import 'package:hms_mobile/core/localization.dart';
+import 'package:hms_mobile/core/nepali.dart';
+import 'package:hms_mobile/core/server_address.dart';
+import 'package:hms_mobile/core/session_store.dart';
 import 'package:hms_mobile/features/auth/auth_controller.dart';
 import 'package:hms_mobile/main.dart';
 
@@ -37,6 +42,41 @@ class FakeHttpTransport implements HttpTransport {
     }
     return const ApiResponse(statusCode: 200, body: '[]');
   }
+}
+
+/// The test framework blocks the network unless a test asks for the real client.
+class _RealHttp extends HttpOverrides {}
+
+class MemoryStore implements SessionStore {
+  Map<String, dynamic>? saved;
+  @override
+  Future<Map<String, dynamic>?> read() async => saved;
+  @override
+  Future<void> write(Map<String, dynamic> session) async => saved = session;
+  @override
+  Future<void> clear() async => saved = null;
+}
+
+ApiResponse reply(int status, Object body) => ApiResponse(statusCode: status, body: jsonEncode(body));
+
+/// A server that knows one access token at a time, and takes each refresh token once.
+FakeHttpTransport renewingServer({String refresh = 'r1'}) {
+  final transport = FakeHttpTransport();
+  var access = 'none';
+  var accepted = refresh;
+  var turn = 1;
+  transport.handlers['POST /api/v1/auth/refresh/'] = (req) {
+    if ((jsonDecode(req.body!) as Map)['refresh'] != accepted) return reply(401, {'detail': 'Token is blacklisted'});
+    turn++;
+    accepted = 'r$turn';
+    access = 'a$turn';
+    return reply(200, {'access': access, 'refresh': accepted});
+  };
+  ApiResponse guarded(RecordedRequest req, Object body) =>
+      req.headers['Authorization'] == 'Bearer $access' ? reply(200, body) : reply(401, {'detail': 'Expired'});
+  transport.handlers['GET /api/v1/auth/me/'] = (req) => guarded(req, {'username': 'nurse'});
+  transport.handlers['GET /api/v1/ipd/admissions/'] = (req) => guarded(req, []);
+  return transport;
 }
 
 void main() {
@@ -516,5 +556,172 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       auth.dispose();
     }
+  });
+
+  test('a request body is sent with its length, in full, in any language', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final body = jsonEncode({'reason': 'गलत रकम'});
+    server.listen((request) async {
+      final received = await utf8.decoder.bind(request).join();
+      request.response.write(jsonEncode([request.contentLength == utf8.encode(body).length, received == body]));
+      await request.response.close();
+    });
+    final reply = await HttpOverrides.runZoned(
+      () => IoHttpTransport().send(
+        method: 'POST',
+        uri: Uri.parse('http://127.0.0.1:${server.port}/'),
+        headers: const {},
+        body: body,
+      ),
+      createHttpClient: (context) => _RealHttp().createHttpClient(context),
+    );
+    expect(reply.body, '[true,true]');
+  });
+
+  test('requests that expire together share one renewal, and each is sent again once', () async {
+    final transport = renewingServer();
+    final store = MemoryStore();
+    final auth = AuthController(
+      apiClient: HmsApiClient(baseUrl: 'https://hms.example.org', transport: transport)
+        ..accessToken = 'old'
+        ..refreshToken = 'r1',
+      store: store,
+    )..signedIn = true;
+    addTearDown(auth.dispose);
+    await Future.wait([auth.client.fetchStaffMe(), auth.client.fetchAdmissions(), auth.client.fetchStaffMe()]);
+    expect(transport.history.where((r) => r.uri.path.endsWith('/refresh/')), hasLength(1));
+    expect(store.saved?['refresh'], 'r2');
+    expect(auth.signedIn, isTrue);
+  });
+
+  test('a sign-in the server refuses is forgotten, and an outage is not', () async {
+    final transport = renewingServer(refresh: 'other');
+    final store = MemoryStore()
+      ..saved = {'server': 'https://hms.example.org', 'facility': 'A01', 'audience': 'staff', 'refresh': 'r1'};
+    AuthController open() =>
+        AuthController(apiClient: HmsApiClient(baseUrl: '', transport: transport), store: store);
+
+    transport.handlers['POST /api/v1/auth/refresh/'] = (_) => reply(503, {'detail': 'Down'});
+    final offline = open();
+    await offline.restore();
+    expect((offline.restoreFailed, offline.signedIn, store.saved != null), (true, false, true));
+
+    transport.handlers['POST /api/v1/auth/refresh/'] = (_) => reply(401, {'detail': 'Revoked'});
+    final revoked = open();
+    await revoked.restore();
+    expect((revoked.restoreFailed, revoked.signedIn, store.saved), (false, false, null));
+  });
+
+  test('the app reopens signed in, and signing out clears the phone and tells the server', () async {
+    final transport = renewingServer();
+    final store = MemoryStore()
+      ..saved = {'server': 'https://hms.example.org', 'facility': 'B02', 'audience': 'staff', 'locale': 'ne', 'refresh': 'r1'};
+    final auth = AuthController(apiClient: HmsApiClient(baseUrl: '', transport: transport), store: store);
+    addTearDown(auth.dispose);
+    await auth.restore();
+    expect((auth.signedIn, auth.audience, auth.locale, auth.client.facilityCode), (true, AudienceMode.staff, AppLocale.ne, 'B02'));
+    expect(jsonEncode(store.saved), isNot(contains('password')));
+    await auth.signOut();
+    expect((auth.signedIn, store.saved, auth.client.accessToken), (false, null, null));
+    expect(jsonDecode(transport.history.last.body!), {'refresh': 'r2'});
+    expect(transport.history.last.uri.path, '/api/v1/auth/logout/');
+  });
+
+  test('only encrypted server addresses are accepted, with local http for developers', () {
+    for (final good in ['https://hms.example.org', 'https://hms.example.org:8443/']) {
+      expect(serverAddressProblem(good, developer: false), isNull);
+    }
+    for (final bad in ['http://hms.example.org', 'http://192.168.1.5:8000', 'hms.example.org', '', 'https://a@b.org']) {
+      expect(serverAddressProblem(bad, developer: false), isNotNull, reason: bad);
+    }
+    expect(serverAddressProblem('http://10.0.2.2:8000', developer: true), isNull);
+    expect(serverAddressProblem('http://hms.example.org', developer: true), isNotNull);
+    expect(serverAddressProblem('http://10.evil.org', developer: true), isNotNull);
+  });
+
+  test('all text has Nepali with the same data in it', () {
+    final source = Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart') && !f.path.endsWith('nepali.dart'))
+        .map((f) => f.readAsStringSync())
+        .join('\n');
+    // Text passed to tr() directly, or as either side of a choice.
+    final used = RegExp(r"tr\(\s*(?:[^'()]*\?\s*)?'([^']*)'(?:\s*:\s*'([^']*)')?")
+        .allMatches(source)
+        .expand((m) => [m[1], m[2]])
+        .whereType<String>()
+        .map((t) => t.replaceAll(r'\n', '\n'))
+        .toSet();
+    expect(used.length, greaterThan(90));
+    expect(used.where((t) => !nepaliText.containsKey(t)), isEmpty);
+    Set<String> slots(String t) => RegExp(r'\{\w+\}').allMatches(t).map((m) => m[0]!).toSet();
+    for (final MapEntry(:key, :value) in nepaliText.entries) {
+      expect(slots(value), slots(key), reason: key);
+    }
+    expect(RegExp(r"Text\('[A-Za-z][^'$]*'\)").allMatches(source).map((m) => m[0]), isEmpty);
+  });
+
+  testWidgets('A share link is shown in full once and can be copied', (tester) async {
+    final transport = FakeHttpTransport();
+    transport.handlers['POST /api/v1/portal/share-links/'] = (_) => reply(201, {'id': 1, 'share_path': '/portal/shared/abc'});
+    transport.handlers['GET /api/v1/portal/billing/'] = (_) => reply(200, {});
+    transport.handlers['GET /api/v1/portal/share-links/'] = (_) => reply(200, [
+          {'id': 1, 'scope': 'summary', 'token_prefix': 'abc', 'expires_at': '2026-12-31T06:00:00Z', 'is_active': true},
+        ]);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    final auth = AuthController(apiClient: HmsApiClient(baseUrl: 'https://hms.example.org/', transport: transport))
+      ..signedIn = true;
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(HmsMobileApp(authController: auth));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reports'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2083-09-16 BS'), findsOneWidget);
+    await tester.tap(find.text('Create 24h Share Link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy link'));
+    await tester.pumpAndSettle();
+    expect(copied, 'https://hms.example.org/portal/shared/abc');
+  });
+
+  testWidgets('A refund can be rejected with a reason, but not by the person who asked for it', (tester) async {
+    final transport = FakeHttpTransport();
+    transport.handlers['GET /api/v1/billing/approvals/'] = (_) => reply(200, {
+          'refunds': [
+            {'id': 'mine', 'amount': '90.00', 'patient_name': 'Ram', 'requested_by_me': true},
+            {'id': 'theirs', 'amount': '70.00', 'patient_name': 'Gita', 'requested_by_me': false},
+          ],
+        });
+    transport.handlers['POST /api/v1/billing/refunds/theirs/decision/'] = (_) => reply(200, {});
+    for (final path in ['census', 'collections', 'unbilled', 'stock-alerts']) {
+      transport.handlers['GET /api/v1/reports/$path/'] = (_) => reply(200, {});
+    }
+    final auth = AuthController(apiClient: HmsApiClient(baseUrl: 'https://hms.example.org', transport: transport))
+      ..audience = AudienceMode.admin
+      ..signedIn = true;
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(HmsMobileApp(authController: auth));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Approvals'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('another person must decide'), findsOneWidget);
+    await tester.ensureVisible(find.text('Reject'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reject'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.pumpAndSettle();
+    expect(transport.history.any((r) => r.method == 'POST'), isFalse);
+    await tester.enterText(find.byType(TextField), 'Wrong amount');
+    await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.pumpAndSettle();
+    final sent = transport.history.singleWhere((r) => r.method == 'POST');
+    expect(jsonDecode(sent.body!), {'approve': false, 'note': 'Wrong amount'});
   });
 }

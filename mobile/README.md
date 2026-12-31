@@ -30,4 +30,17 @@ flutter analyze
 flutter test
 ```
 
-When pointing at a local backend from an Android emulator, set **Server Base URL** on the sign-in screen to `http://10.0.2.2:<port>` (or your LAN/HTTPS origin) and **Facility Code** (default `A01`).
+A debug build may use plain `http` to reach a server on your own network: `http://10.0.2.2:<port>` from the Android emulator, or your computer's LAN address. A release build only accepts `https`.
+
+## Sign-in
+
+The app renews its sign-in while it is used, and stays signed in after it is closed until the server's refresh time runs out (one day). The refresh token is kept in the phone's encrypted store, never the password. Signing out ends the person's sign-ins everywhere.
+
+## Release
+
+```bash
+flutter build appbundle --release --dart-define=HMS_SERVER=https://hms.example.org
+```
+
+- `HMS_SERVER` fills in the server address. Add `HMS_WEBSITE` if the patient website is on another address; share links use it.
+- Android signing: create a keystore, then `android/key.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. `storeFile` is relative to `android/`. Both are ignored by git; keep them safe, because updates need the same key. Without the file the release is unsigned and cannot be installed.

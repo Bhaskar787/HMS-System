@@ -130,3 +130,13 @@ String formatBsFromIso(String adIso, {bool nepali = false}) {
   }
   return '${bs.toIso()} BS (${bs.day} ${bsMonthsEn[bs.month - 1]})';
 }
+
+/// A server date and time, in the phone's own time zone.
+String formatWhen(Object? iso, {bool nepali = false}) {
+  final at = DateTime.tryParse((iso ?? '').toString())?.toLocal();
+  if (at == null) return (iso ?? '').toString();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final clock = '${two(at.hour)}:${two(at.minute)}';
+  final day = formatBsFromIso('${at.year}-${two(at.month)}-${two(at.day)}', nepali: nepali);
+  return '$day, ${nepali ? toNepaliDigits(clock) : clock}';
+}

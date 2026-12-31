@@ -72,7 +72,7 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
         onSave: (measured) => widget.auth.client.recordVitals(admissionId, measured),
       ),
     );
-    if (saved == true && mounted) setState(() => _notice = 'Vitals recorded for $patientName.');
+    if (saved == true && mounted) setState(() => _notice = tr('Vitals recorded for {name}.', {'name': patientName}));
   }
 
   bool _recordingDose = false;
@@ -85,7 +85,7 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
       final choices = dosesToGive(await c.fetchAdmissionMar(admissionId));
       if (!mounted) return;
       if (choices.isEmpty) {
-        setState(() => _notice = 'No medicine is due for $patientName.');
+        setState(() => _notice = tr('No medicine is due for {name}.', {'name': patientName}));
         return;
       }
       final choice = await showDialog<DoseChoice>(
@@ -95,10 +95,10 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
       if (choice == null || !mounted) return;
       final sure = await confirmAction(
         context,
-        title: 'Record this dose as given?',
+        title: tr('Record this dose as given?'),
         message: '$patientName\n${choice.medicine} · ${choice.dose}\n'
             '${[choice.route, choice.timing].where((e) => e.isNotEmpty).join(' · ')}',
-        action: 'Dose given',
+        action: tr('Dose given'),
       );
       if (!sure) return;
       await c.recordMarDose(
@@ -109,7 +109,7 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
         doseGiven: choice.dose,
       );
       await _load();
-      if (mounted) setState(() => _notice = 'Dose given to $patientName: ${choice.medicine}.');
+      if (mounted) setState(() => _notice = tr('Dose given to {name}: {medicine}.', {'name': patientName, 'medicine': choice.medicine}));
     } catch (e) {
       if (mounted) setState(() => _notice = errorText(e));
     } finally {
@@ -130,7 +130,7 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
       appBar: AppBar(
         title: Text('${AppStrings.get(loc, 'clinicalRounds')} · $staffName', overflow: TextOverflow.ellipsis),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), tooltip: 'Refresh', onPressed: _load),
+          IconButton(icon: const Icon(Icons.refresh), tooltip: tr('Refresh'), onPressed: _load),
           TextButton(onPressed: widget.auth.toggleLocale, child: Text(nep ? 'EN' : 'नेपाली')),
           IconButton(icon: const Icon(Icons.logout), tooltip: AppStrings.get(loc, 'signOut'), onPressed: widget.auth.signOut),
         ],
@@ -148,7 +148,7 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
                       child: MaterialBanner(
                         content: Text(_notice!),
                         actions: [
-                          TextButton(onPressed: () => setState(() => _notice = null), child: const Text('OK')),
+                          TextButton(onPressed: () => setState(() => _notice = null), child: Text(tr('OK'))),
                         ],
                       ),
                     ),
@@ -188,9 +188,9 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
         ),
         const SizedBox(height: 12),
         if (_failed['queue'] case final reason?)
-          LoadFailedCard(what: 'The OPD queue', reason: reason)
+          LoadFailedCard(what: tr('The OPD queue'), reason: reason)
         else if (_queue.isEmpty)
-          const Card(child: ListTile(title: Text('No patients waiting in OPD queue.')))
+          Card(child: ListTile(title: Text(tr('No patients waiting in OPD queue.'))))
         else
           ..._queue.map(
             (q) {
@@ -201,7 +201,7 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
                 child: ListTile(
                   leading: Icon(serving ? Icons.play_circle_outline : Icons.confirmation_number_outlined),
                   title: Text('$token · ${q['patient_name'] ?? ''}'),
-                  subtitle: Text('UHID: $uhid · Status: ${q['status'] ?? ''}'),
+                  subtitle: Text(tr('UHID: {uhid} · Status: {status}', {'uhid': uhid, 'status': trStatus(q['status'])})),
                 ),
               );
             },
@@ -211,9 +211,9 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
   }
 
   Widget _buildWardRounds(AppLocale loc, bool nep) {
-    if (_failed['admissions'] case final reason?) return LoadFailedCard(what: 'Ward patients', reason: reason);
+    if (_failed['admissions'] case final reason?) return LoadFailedCard(what: tr('Ward patients'), reason: reason);
     if (_admissions.isEmpty) {
-      return const Card(child: ListTile(title: Text('No active inpatient admissions on your ward.')));
+      return Card(child: ListTile(title: Text(tr('No active inpatient admissions on your ward.'))));
     }
     return Column(
       children: _admissions.map((adm) {
@@ -236,8 +236,8 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
                 const SizedBox(height: 4),
                 Text(
                   admittedDate.isNotEmpty
-                      ? 'Admitted: ${formatBsFromIso(admittedDate, nepali: nep)}'
-                      : 'Status: ${adm['status'] ?? ''}',
+                      ? tr('Admitted: {date}', {'date': formatBsFromIso(admittedDate, nepali: nep)})
+                      : tr('Status: {status}', {'status': trStatus(adm['status'])}),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 8),
@@ -257,9 +257,9 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
   }
 
   Widget _buildNursingMar(AppLocale loc) {
-    if (_failed['worklist'] case final reason?) return LoadFailedCard(what: 'The nursing worklist', reason: reason);
+    if (_failed['worklist'] case final reason?) return LoadFailedCard(what: tr('The nursing worklist'), reason: reason);
     if (_nursingWorklist.isEmpty) {
-      return const Card(child: ListTile(title: Text('No pending nursing doses due right now.')));
+      return Card(child: ListTile(title: Text(tr('No pending nursing doses due right now.'))));
     }
     return Column(
       children: _nursingWorklist.map((item) {
@@ -272,8 +272,8 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
             ? '${item['drug_name']} · ${item['dose'] ?? ''}'
             : '$patientName${bedText.isNotEmpty ? ' ($bedText)' : ''}';
         final subtitleText = item['due_at'] != null
-            ? '$patientName · Due: ${item['due_at']}'
-            : 'Doses due: ${dosesDue ?? 0} · Admission: ${item['number'] ?? item['id'] ?? ''}';
+            ? tr('{name} · Due: {time}', {'name': patientName, 'time': item['due_at']})
+            : tr('Doses due: {count} · Admission: {number}', {'count': dosesDue ?? 0, 'number': item['number'] ?? item['id'] ?? ''});
         return Card(
           child: ListTile(
             title: Text(titleText),

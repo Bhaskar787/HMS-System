@@ -24,13 +24,16 @@ class IoHttpTransport implements HttpTransport {
     required Map<String, String> headers,
     String? body,
   }) async {
-    final client = HttpClient();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final request = await client.openUrl(method, uri);
       headers.forEach(request.headers.set);
       if (body != null) {
+        // With its length: without one the body goes out in chunks, which some servers read as empty.
+        final bytes = utf8.encode(body);
         request.headers.contentType = ContentType.json;
-        request.write(body);
+        request.contentLength = bytes.length;
+        request.add(bytes);
       }
       final response = await request.close();
       final text = await response.transform(utf8.decoder).join();
@@ -66,6 +69,43 @@ class HmsApiClient {
   String? refreshToken;
   final HttpTransport _transport;
 
+  /// Called when new tokens arrive, so that they can be saved.
+  Future<void> Function()? onTokensChanged;
+
+  /// Called when the server no longer accepts this sign-in.
+  void Function()? onSessionEnded;
+
+  Future<bool>? _renewing;
+
+  /// Swaps the refresh token for new tokens. The server accepts each refresh token once, so
+  /// requests that fail together share one renewal. False when the sign-in is over.
+  Future<bool> renewSession() => _renewing ??= _renew().whenComplete(() => _renewing = null);
+
+  Future<bool> _renew() async {
+    final refresh = refreshToken;
+    if (refresh == null || refresh.isEmpty) return false;
+    try {
+      final res = await requestJson('POST', '/api/v1/auth/refresh/', body: {'refresh': refresh}, authenticated: false);
+      if (refreshToken != refresh) return false; // signed out, or in as someone else, meanwhile
+      final map = res as Map;
+      accessToken = map['access'].toString();
+      refreshToken = map['refresh']?.toString() ?? refresh;
+      await onTokensChanged?.call();
+      return true;
+    } on ApiException catch (e) {
+      if (e.statusCode != 401 && e.statusCode != 403) rethrow;
+      if (refreshToken == refresh) onSessionEnded?.call();
+      return false;
+    }
+  }
+
+  /// Tells the server to end the sign-in. Best effort: the phone has already forgotten it.
+  Future<void> endSession(String refresh) async {
+    try {
+      await requestJson('POST', '/api/v1/auth/logout/', body: {'refresh': refresh}, authenticated: false);
+    } catch (_) {}
+  }
+
   Uri _uri(String path) {
     final normalizedBase = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
     final normalizedPath = path.startsWith('/') ? path : '/$path';
@@ -78,6 +118,7 @@ class HmsApiClient {
     Object? body,
     bool authenticated = true,
     Map<String, String>? extraHeaders,
+    bool renew = true,
   }) async {
     final headers = <String, String>{
       'Accept': 'application/json',
@@ -87,8 +128,9 @@ class HmsApiClient {
     if (departmentCode != null && departmentCode!.isNotEmpty) {
       headers['X-Department-Code'] = departmentCode!;
     }
-    if (authenticated && accessToken != null && accessToken!.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $accessToken';
+    final sentToken = accessToken;
+    if (authenticated && sentToken != null && sentToken.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $sentToken';
     }
     final response = await _transport.send(
       method: method,
@@ -96,20 +138,31 @@ class HmsApiClient {
       headers: headers,
       body: body != null ? jsonEncode(body) : null,
     );
+    // A 401 means nothing was done, so it is safe to send the same request once more.
+    if (response.statusCode == 401 && authenticated && renew && refreshToken != null) {
+      if (accessToken != sentToken || await renewSession()) {
+        return requestJson(method, path, body: body, extraHeaders: extraHeaders, renew: false);
+      }
+    }
     final decoded = response.body.trim().isEmpty ? null : jsonDecode(response.body);
     if (response.statusCode >= 400) {
-      var detail = 'Request failed (${response.statusCode})';
-      if (decoded is Map && decoded['detail'] != null) {
-        detail = decoded['detail'].toString();
-      }
-      throw ApiException(response.statusCode, detail);
+      throw ApiException(response.statusCode, _reason(decoded) ?? 'Request failed (${response.statusCode})');
     }
     return decoded;
   }
 
+  /// The server's own words: `detail`, or the first message about a field.
+  static String? _reason(dynamic body) => switch (body) {
+        String text when text.isNotEmpty => text,
+        List items when items.isNotEmpty => _reason(items.first),
+        {'detail': final detail?} => _reason(detail),
+        Map fields when fields.isNotEmpty => _reason(fields.values.first),
+        _ => null,
+      };
+
   // ---- Patient Portal (/api/v1/portal/) ----
 
-  Future<Map<String, dynamic>> portalLogin({required String phone, String? password}) async {
+  Future<Map<String, dynamic>> portalLogin({required String phone}) async {
     final res = await requestJson(
       'POST',
       '/api/v1/portal/login/',
@@ -240,7 +293,7 @@ class HmsApiClient {
       Map<String, dynamic>.from(await requestJson('POST', '/api/v1/queue/doctor/call-next/', body: {}) as Map);
 
   Future<List<Map<String, dynamic>>> fetchAdmissions() async {
-    final res = await requestJson('GET', '/api/v1/ipd/admissions/');
+    final res = await requestJson('GET', '/api/v1/ipd/admissions/?status=admitted');
     final list = res is List ? res : (res as Map)['results'] as List? ?? [];
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }

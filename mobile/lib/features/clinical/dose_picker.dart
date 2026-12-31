@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/localization.dart';
+
 /// One dose that could be given now, exactly as it stands on the medication chart.
 class DoseChoice {
   const DoseChoice({
@@ -52,18 +54,18 @@ List<DoseChoice> dosesToGive(Map<String, dynamic> chart) {
         ];
         if (waiting.isEmpty) continue;
         slot = waiting.first;
-        timing = 'Due ${_clock(slot)}';
+        timing = tr('Due {time}', {'time': _clock(slot)});
       case 'once':
         if (records > 0) continue;
-        timing = 'One dose';
+        timing = tr('One dose');
       default:
-        timing = 'When needed';
+        timing = tr('When needed');
     }
     choices.add(DoseChoice(
       orderId: order['id'].toString(),
       medicine: [order['drug_name'], order['strength']].where((e) => e != null && '$e'.isNotEmpty).join(' '),
       dose: (order['dose'] ?? '').toString(),
-      route: (order['route'] ?? '').toString(),
+      route: trStatus(order['route']),
       timing: timing,
       seenRecords: records,
       needsSecondNurse: row['needs_second_nurse'] == true,
@@ -82,7 +84,7 @@ class DosePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SimpleDialog(
-        title: Text('Which medicine for $patientName?'),
+        title: Text(tr('Which medicine for {name}?', {'name': patientName})),
         children: [
           for (final choice in choices)
             ListTile(
@@ -91,13 +93,13 @@ class DosePicker extends StatelessWidget {
               subtitle: Text([
                 [choice.route, choice.timing].where((e) => e.isNotEmpty).join(' · '),
                 if (choice.instructions.isNotEmpty) choice.instructions,
-                if (choice.needsSecondNurse) 'Needs a second nurse. Record it on the hospital website.',
+                if (choice.needsSecondNurse) tr('Needs a second nurse. Record it on the hospital website.'),
               ].join('\n')),
               onTap: () => Navigator.pop(context, choice),
             ),
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            child: TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
           ),
         ],
       );

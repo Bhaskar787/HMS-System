@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/localization.dart';
 import '../../core/ui.dart';
 
 /// Every field starts empty: only what was measured and typed is ever saved.
@@ -46,11 +47,11 @@ class _VitalsDialogState extends State<VitalsDialog> {
       if (text.isNotEmpty) measured[name] = name == 'temperature_c' ? text : int.parse(text);
     }
     if (measured.isEmpty) {
-      setState(() => _error = 'Enter at least one measurement.');
+      setState(() => _error = tr('Enter at least one measurement.'));
       return;
     }
     if (measured.containsKey('bp_systolic') != measured.containsKey('bp_diastolic')) {
-      setState(() => _error = 'Enter both blood pressure readings.');
+      setState(() => _error = tr('Enter both blood pressure readings.'));
       return;
     }
     setState(() {
@@ -72,7 +73,7 @@ class _VitalsDialogState extends State<VitalsDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text('Vitals · ${widget.patientName}'),
+        title: Text(tr('Vitals · {name}', {'name': widget.patientName})),
         scrollable: true,
         content: Form(
           key: _form,
@@ -86,11 +87,11 @@ class _VitalsDialogState extends State<VitalsDialog> {
                     key: Key('vitals_$name'),
                     controller: _values[name],
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+                    decoration: InputDecoration(labelText: tr(label), border: const OutlineInputBorder()),
                     validator: (text) {
                       if (text == null || text.trim().isEmpty) return null;
                       final value = _parse(name, text.trim());
-                      return value == null || value < low || value > high ? 'Enter $low to $high' : null;
+                      return value == null || value < low || value > high ? tr('Enter {low} to {high}', {'low': low, 'high': high}) : null;
                     },
                   ),
                 ),
@@ -99,8 +100,8 @@ class _VitalsDialogState extends State<VitalsDialog> {
           ),
         ),
         actions: [
-          TextButton(onPressed: _busy ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: _busy ? null : _save, child: const Text('Save vitals')),
+          TextButton(onPressed: _busy ? null : () => Navigator.pop(context, false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: _busy ? null : _save, child: Text(tr('Save vitals'))),
         ],
       );
 }

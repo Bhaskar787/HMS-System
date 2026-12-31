@@ -1,4 +1,27 @@
+import 'nepali.dart';
+
 enum AppLocale { en, ne }
+
+/// The language on screen. Changed only by AuthController, which then redraws the app.
+AppLocale appLocale = AppLocale.en;
+
+/// The app's own text in the chosen language. Names, amounts and other data go in through [values],
+/// for `{name}` in the text, and are never translated.
+String tr(String english, [Map<String, Object?> values = const {}]) {
+  final text = appLocale == AppLocale.ne ? nepaliText[english] ?? english : english;
+  return text.replaceAllMapped(
+    RegExp(r'\{(\w+)\}'),
+    (m) => values.containsKey(m[1]) ? '${values[m[1]]}' : m[0]!,
+  );
+}
+
+/// A status or choice as the server writes it, such as `in_consultation`.
+String trStatus(Object? value) {
+  final words = (value ?? '').toString().replaceAll('_', ' ').trim();
+  if (words.isEmpty) return '';
+  if (appLocale == AppLocale.ne) return nepaliStatus[words.toLowerCase()] ?? words;
+  return words[0].toUpperCase() + words.substring(1);
+}
 
 class AppStrings {
   const AppStrings._();
