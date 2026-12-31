@@ -13,9 +13,10 @@ from apps.identity.access import facility_for_request
 from . import order_services
 from .models import LabCommandReceipt
 from .specimen_selectors import ready_items
-from .order_access import CLINICAL_READ, WORKLIST_READ, authorize_order
+from .order_access import CLINICAL_READ, PLACE, WORKLIST_READ, authorize_order
+from .selectors import effective_versions
 from .order_serializers import OrderData, OrderQuery, OrderScopeQuery, OrderSummary, RequestOrderCancellation, SubmitOrder
-from .serializers import RevisionInput
+from .serializers import RevisionInput, VersionSummary
 from .views import CataloguePagination, LaboratoryAPIView, _responses
 
 ORDER_CONTEXT = [
@@ -69,6 +70,17 @@ class OrderView(LaboratoryAPIView):
         if "encounter_id" in filters:
             filters["encounter_id"] = filters.pop("encounter_id")
         return authorize_order(request, permission).orders().filter(**filters)
+
+
+class OrderableTestsView(OrderView):
+    @extend_schema(parameters=[*ORDER_CONTEXT, OpenApiParameter("code", str, OpenApiParameter.QUERY)],
+                   responses=_responses(VersionSummary(many=True), domain="order"))
+    def get(self, request):
+        scope = authorize_order(request, PLACE)
+        rows = effective_versions(scope.facility).select_related("test").order_by("test__code", "-number")
+        if "code" in request.query_params:
+            rows = rows.filter(test__code=request.query_params["code"])
+        return self.list_data(rows, VersionSummary)
 
 
 class OrderCollectionView(OrderView):

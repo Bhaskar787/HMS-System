@@ -242,6 +242,7 @@ LABORATORY_OPERATIONALLY_APPROVED_FACILITIES = env.list("LABORATORY_OPERATIONALL
 
 # Temporary standalone order policy. All independent isolation checks must also pass.
 LABORATORY_SYNTHETIC_ORDERING_ENABLED = env.bool("LABORATORY_SYNTHETIC_ORDERING_ENABLED", default=False)
+LABORATORY_DEVELOPMENT_HMS_DB_ENABLED = env.bool("LABORATORY_DEVELOPMENT_HMS_DB_ENABLED", default=False)
 LABORATORY_ORDER_INTEGRATION_MODE = env("LABORATORY_ORDER_INTEGRATION_MODE", default="")
 
 # An explicitly provisioned private directory is required for synthetic report artifacts.

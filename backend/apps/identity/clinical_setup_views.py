@@ -430,3 +430,84 @@ def clinical_schedules(request):
     response["slots_created"] = slots_created
     response["already_existed"] = not created
     return Response(response, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+def _role_registration(request, staff_code, role, council, *, department_roles=False):
+    """Manage professional registration through authorized staff administration."""
+    from apps.identity.delegation import require_staff_management
+    from rest_framework.exceptions import PermissionDenied
+
+    scope = management_scope(request)
+    if not is_module_enabled(scope.facility, "admin"):
+        raise PermissionDenied("Administration is disabled.")
+    staff = get_object_or_404(StaffProfile, facility=scope.facility, staff_code=staff_code,
+                              status=StaffProfile.Status.ACTIVE)
+    require_staff_management(request, scope, staff)
+    from apps.identity.lifecycle_services import protected_staff
+    if protected_staff(staff, scope.facility, request.user):
+        raise PermissionDenied("This staff account cannot be managed here.")
+    today = timezone.localdate()
+    assignments = RoleAssignment.objects.filter(user_id=staff.user_id, facility=scope.facility,
+        group__name=role, revoked_at__isnull=True,
+        valid_from__lte=today).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=today))
+    if not department_roles:
+        assignments = assignments.filter(department__isnull=True)
+    elif scope.department:
+        assignments = assignments.filter(Q(department__isnull=True) | Q(department=scope.department))
+    assigned = assignments.exists()
+    if not assigned:
+        raise PermissionDenied(f"An active authorized {role} assignment is required.")
+    if request.method == "GET":
+        profile = PractitionerProfile.objects.filter(staff=staff).first()
+        return Response({"council": profile.council if profile else council,
+            "registration_no": profile.registration_no if profile else "",
+            "specialty": profile.specialty if profile else "",
+            "valid_until": profile.valid_until if profile else None})
+    payload = PractitionerSetupSerializer(data=request.data)
+    payload.is_valid(raise_exception=True)
+    data = payload.validated_data
+    if data["council"] != council:
+        raise serializers.ValidationError({"council": f"{role} registration requires {council}."})
+    try:
+        with transaction.atomic():
+            StaffProfile.objects.select_for_update().get(pk=staff.pk)
+            existing = PractitionerProfile.objects.select_for_update().filter(staff=staff).first()
+            if existing and existing.council != council:
+                return Response({"detail": "This staff member already has a different professional council registration."}, status=409)
+            profile, _ = PractitionerProfile.objects.update_or_create(staff=staff,
+                defaults={key: data[key] for key in ("council", "registration_no", "specialty", "valid_until")})
+            record_security_event(request=request, actor=request.user, facility=scope.facility,
+                action=f"clinical.{role.lower()}.registration_saved", result="success", resource_type="staff",
+                resource_id=staff.staff_code, metadata={"council": profile.council})
+    except IntegrityError:
+        return Response({"detail": "That professional council registration number is already in use."}, status=409)
+    return Response({"council": profile.council, "registration_no": profile.registration_no,
+                     "specialty": profile.specialty, "valid_until": profile.valid_until})
+
+
+@api_view(["GET", "POST"])
+def pathologist_registration(request, staff_code):
+    return _role_registration(request, staff_code, "Pathologist", PractitionerProfile.Council.NMC)
+
+
+@api_view(["GET", "POST"])
+def nurse_registration(request, staff_code):
+    return _role_registration(request, staff_code, "Nurse", PractitionerProfile.Council.NNC)
+
+
+@api_view(["GET", "POST"])
+def professional_role_registration(request, staff_code, profession):
+    """Record the council associated with an active clinical role."""
+    from rest_framework.exceptions import NotFound
+    roles = {
+        "nurses": ("Nurse", PractitionerProfile.Council.NNC),
+        "pathologists": ("Pathologist", PractitionerProfile.Council.NMC),
+        "lab-technologists": ("Lab technologist", PractitionerProfile.Council.NHPC),
+        "pharmacists": ("Pharmacist", PractitionerProfile.Council.NPC),
+        "radiologists": ("Radiologist", PractitionerProfile.Council.NMC),
+        "doctors": ("Doctor", PractitionerProfile.Council.NMC),
+    }
+    if profession not in roles:
+        raise NotFound("Unknown clinical role.")
+    role, council = roles[profession]
+    return _role_registration(request, staff_code, role, council, department_roles=True)

@@ -145,6 +145,21 @@ class OrderTests(OrderFixtures, TestCase):
     def setUp(self):
         self.setup_lab()
 
+    @patch("apps.laboratory.order_access.require_synthetic_environment")
+    def test_orderable_tests_require_doctor_order_authority(self, environment_gate):
+        url = ORDERS + "orderable-tests/"
+        doctor = client_for(self.doctor)
+        headers = {"HTTP_HOST": "localhost", "HTTP_X_DEPARTMENT_CODE": "CLINIC"}
+        response = doctor.get(url, **headers)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn(self.test["id"], [row["id"] for row in response.data["results"]])
+        self.assertEqual(doctor.get(url + "?code=UNKNOWN", **headers).data["count"], 0)
+        self.assertEqual(client_for(self.technologist).get(
+            url, HTTP_HOST="localhost", HTTP_X_DEPARTMENT_CODE="LAB").status_code, 403)
+        self.assertEqual(doctor.get(url, HTTP_HOST="localhost").status_code, 403)
+        self.retire(self.test)
+        self.assertEqual(doctor.get(url, **headers).data["count"], 0)
+
     def test_exact_pinning_and_intentional_repeat(self):
         second = self.make_test("SYNTH-B")
         row = self.submit(self.payload(versions=[self.test, second, self.test]))

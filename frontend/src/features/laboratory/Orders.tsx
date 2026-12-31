@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Card, SelectInput, TextInput } from "../../shared/components/ui";
+import { PatientReferencePicker } from "../patients/components/PatientReferencePicker";
 import { useAuth } from "../auth/AuthProvider";
 import { labGrant } from "../auth/access";
 import { type CatalogueVersion, type Order, writeLab } from "./api";
@@ -26,8 +27,8 @@ export default function Orders() {
 }
 
 function OrderForm({ done }: { done: (order: Order) => void }) {
-  const { user } = useAuth();
   const command = useCommand();
+  const [patientId, setPatientId] = useState("");
   const [selected, setSelected] = useState<CatalogueVersion[]>([]);
   return <div className="lab-stack">
     <Card><h2>New synthetic order</h2>
@@ -39,12 +40,13 @@ function OrderForm({ done }: { done: (order: Order) => void }) {
           optional_member_version_ids: String(form.get(test.id) ?? "").split(/[\s,]+/).filter(Boolean),
         }));
         void command.run((signal, key) => writeLab<Order>("orders/", {
-          patient_id: form.get("patient_id"), priority: form.get("priority"),
+          patient_id: patientId, priority: form.get("priority"),
           clinical_context: form.get("clinical_context"), tests,
         }, signal, { key }), done);
       }}>
+        <PatientReferencePicker value={patientId} onChange={setPatientId} />
         <div className="lab-fields">
-          <label>Synthetic patient record UUID<TextInput name="patient_id" required pattern="[0-9a-fA-F-]{36}" /></label>
+          
           <label>Priority<SelectInput name="priority"><option value="routine">Routine</option><option value="urgent">Urgent</option></SelectInput></label>
           <label>Order context<TextInput name="clinical_context" maxLength={280} /></label>
         </div>
@@ -54,11 +56,11 @@ function OrderForm({ done }: { done: (order: Order) => void }) {
           <Button type="button" variant="quiet" onClick={() => setSelected(rows => rows.filter(row => row.id !== test.id))}>Remove</Button>
         </div>)}</div>
         {command.message && <p className="lab-error" role="alert">{command.message}</p>}
-        <Button type="submit" disabled={command.busy || selected.length === 0}>Place synthetic order</Button>
+        <Button type="submit" disabled={command.busy || !patientId || selected.length === 0}>Place synthetic order</Button>
       </form>
     </Card>
-    <LabList<CatalogueVersion> title="Orderable test versions" path="catalogue/" base={{ scope: "current" }}
-      wide={labGrant(user, "catalog_read", true)} filters={[{ name: "code", label: "Test code" }]}>
+    <LabList<CatalogueVersion> title="Orderable test versions" path="orders/orderable-tests/"
+      filters={[{ name: "code", label: "Test code" }]}>
       {test => <><div><strong>{test.name}</strong><div className="lab-muted">{test.code} · v{test.number} · {test.kind}</div></div>
         <Button variant="secondary" disabled={selected.length >= 30 || selected.some(row => row.id === test.id)}
           onClick={() => setSelected(rows => [...rows, test])}>Add test</Button></>}

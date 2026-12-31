@@ -36,7 +36,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         try:
-            require_synthetic_database()
+            require_synthetic_database(isolated_only=True)
         except PermissionDenied:
             raise CommandError("An isolated synthetic laboratory database is required.") from None
         rows = LabReportArtifact.objects.filter(Q(status=Status.FAILED) | Q(

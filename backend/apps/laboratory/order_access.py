@@ -2,6 +2,7 @@
 import ipaddress
 import os
 import re
+import socket
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -48,23 +49,52 @@ ISOLATED_NAME = re.compile(r"(?:test_)?hms_otp_dev_[a-z0-9_]+")
 CLINICAL_ACTIONS = {PLACE, CLINICAL_READ, REQUEST_CANCEL, CRITICAL_ACK}
 
 
-def require_synthetic_database():
+def _loopback_database_peer(port):
+    """Check the actual client TCP peer, including a local Docker port mapping."""
+    try:
+        fd = connection.connection.pgconn.socket
+        with socket.socket(fileno=os.dup(fd)) as peer:
+            address, peer_port, *_ = peer.getpeername()
+            return ipaddress.ip_address(address).is_loopback and peer_port == int(port)
+    except (AttributeError, OSError, TypeError, ValueError):
+        return False
+
+
+def require_synthetic_database(*, isolated_only=False):
     db = connection.settings_dict
+    isolated = (settings.PORTAL_DEV_OTP_ISOLATED
+                and not settings.PORTAL_DEV_OTP_ALLOW_HMS_DB
+                and bool(ISOLATED_NAME.fullmatch(str(db.get("NAME", "")))))
+    local_hms = (
+        not isolated_only and settings.HMS_ENVIRONMENT == "development"
+        and getattr(settings, "LABORATORY_DEVELOPMENT_HMS_DB_ENABLED", False)
+        and settings.PORTAL_DEV_OTP_ALLOW_HMS_DB and not settings.PORTAL_DEV_OTP_ISOLATED
+        and db.get("NAME") == "hms_db" and str(db.get("PORT")) == "5433"
+        and bool(settings.ALLOWED_HOSTS) and set(settings.ALLOWED_HOSTS) <= LOOPBACK
+    )
     if not (
         settings.HMS_ENVIRONMENT in {"development", "test"} and settings.DEBUG
         and settings.LABORATORY_SYNTHETIC_ORDERING_ENABLED
         and settings.LABORATORY_ORDER_INTEGRATION_MODE == "synthetic_disabled"
-        and settings.PORTAL_DEV_OTP_ISOLATED and not settings.PORTAL_DEV_OTP_ALLOW_HMS_DB
+        and (isolated or local_hms)
         and db["ENGINE"] == "django.db.backends.postgresql" and db["HOST"] in LOOPBACK and db["PORT"]
-        and ISOLATED_NAME.fullmatch(str(db["NAME"])) and not db.get("OPTIONS")
+        and not db.get("OPTIONS")
         and not any(os.environ.get(key) for key in ("PGHOSTADDR", "PGSERVICE"))
     ):
         raise PermissionDenied("Synthetic laboratory ordering is unavailable.")
     with connection.cursor() as cursor:
         cursor.execute("SELECT current_database(), host(inet_server_addr()), inet_server_port()")
         name, address, port = cursor.fetchone()
-    if (name != db["NAME"] or not address or not ipaddress.ip_address(address).is_loopback
-            or str(port) != str(db["PORT"])):
+    if name != db["NAME"] or not address or not port:
+        raise PermissionDenied("Synthetic laboratory ordering is unavailable.")
+    try:
+        server_address = ipaddress.ip_address(address)
+        direct = server_address.is_loopback and str(port) == str(db["PORT"])
+        docker_local = (local_hms and server_address.is_private and not server_address.is_loopback
+                        and port == 5432 and _loopback_database_peer(db["PORT"]))
+    except ValueError:
+        direct = docker_local = False
+    if not (direct or docker_local):
         raise PermissionDenied("Synthetic laboratory ordering is unavailable.")
 
 

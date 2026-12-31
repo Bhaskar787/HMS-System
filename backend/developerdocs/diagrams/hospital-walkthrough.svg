@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="1228" viewBox="0 0 860 1228" role="img" aria-labelledby="title desc">
+<title id="title">Hospital demonstration workflow</title>
+<desc id="desc">Twelve stages from administration and department access through OPD, laboratory review, report disclosure and patient portal.</desc>
+<rect width="860" height="1228" fill="#f7f9fc"/>
+<g font-family="Arial, sans-serif" fill="#172b45">
+<text x="32" y="36" font-size="24" font-weight="700">Hospital workflow</text>
+<text x="32" y="59" font-size="14">Local synthetic demonstration · role-based handoffs</text>
+<rect x="32" y="78" width="796" height="76" rx="12" fill="#e5edff" stroke="#b6c8d9"/>
+<text x="48" y="102" font-size="16" font-weight="700">01  Administration</text>
+<text x="430" y="102" font-size="15" font-weight="700">Hospital manager</text>
+<text x="48" y="131" font-size="15">Configure staff, catalogue and access</text>
+<path d="M430 156 V167" stroke="#53718e" stroke-width="2"/><path d="M425 163 L430 169 L435 163" fill="#53718e"/>
+<rect x="32" y="172" width="796" height="76" rx="12" fill="#e5edff" stroke="#b6c8d9"/>
+<text x="48" y="196" font-size="16" font-weight="700">02  Patient access</text>
+<text x="430" y="196" font-size="15" font-weight="700">Two authorized administrators</text>
+<text x="48" y="225" font-size="15">Request and independently approve department access</text>
+<path d="M430 250 V261" stroke="#53718e" stroke-width="2"/><path d="M425 257 L430 263 L435 257" fill="#53718e"/>
+<rect x="32" y="266" width="796" height="76" rx="12" fill="#e0f3ef" stroke="#b6c8d9"/>
+<text x="48" y="290" font-size="16" font-weight="700">03  OPD reception</text>
+<text x="430" y="290" font-size="15" font-weight="700">Front office</text>
+<text x="48" y="319" font-size="15">Book appointment and check in</text>
+<path d="M430 344 V355" stroke="#53718e" stroke-width="2"/><path d="M425 351 L430 357 L435 351" fill="#53718e"/>
+<rect x="32" y="360" width="796" height="76" rx="12" fill="#e0f3ef" stroke="#b6c8d9"/>
+<text x="48" y="384" font-size="16" font-weight="700">04  Consultation / EMR</text>
+<text x="430" y="384" font-size="15" font-weight="700">Doctor</text>
+<text x="48" y="413" font-size="15">Start visit, record vitals, note, diagnosis and prescription</text>
+<path d="M430 438 V449" stroke="#53718e" stroke-width="2"/><path d="M425 445 L430 451 L435 445" fill="#53718e"/>
+<rect x="32" y="454" width="796" height="76" rx="12" fill="#fef0d8" stroke="#b6c8d9"/>
+<text x="48" y="478" font-size="16" font-weight="700">05  Lab order</text>
+<text x="430" y="478" font-size="15" font-weight="700">Doctor</text>
+<text x="48" y="507" font-size="15">Order DEMO-001 from the encounter</text>
+<path d="M430 532 V543" stroke="#53718e" stroke-width="2"/><path d="M425 539 L430 545 L435 539" fill="#53718e"/>
+<rect x="32" y="548" width="796" height="76" rx="12" fill="#fef0d8" stroke="#b6c8d9"/>
+<text x="48" y="572" font-size="16" font-weight="700">06  Collection</text>
+<text x="430" y="572" font-size="15" font-weight="700">Nurse</text>
+<text x="48" y="601" font-size="15">Confirm identity, collect and label specimen</text>
+<path d="M430 626 V637" stroke="#53718e" stroke-width="2"/><path d="M425 633 L430 639 L435 633" fill="#53718e"/>
+<rect x="32" y="642" width="796" height="76" rx="12" fill="#fef0d8" stroke="#b6c8d9"/>
+<text x="48" y="666" font-size="16" font-weight="700">07  Receiving</text>
+<text x="430" y="666" font-size="15" font-weight="700">Lab technologist A</text>
+<text x="48" y="695" font-size="15">Receive, accept or request recollection</text>
+<path d="M430 720 V731" stroke="#53718e" stroke-width="2"/><path d="M425 727 L430 733 L435 727" fill="#53718e"/>
+<rect x="32" y="736" width="796" height="76" rx="12" fill="#fef0d8" stroke="#b6c8d9"/>
+<text x="48" y="760" font-size="16" font-weight="700">08  Result entry</text>
+<text x="430" y="760" font-size="15" font-weight="700">Lab technologist A</text>
+<text x="48" y="789" font-size="15">Enter and submit result</text>
+<path d="M430 814 V825" stroke="#53718e" stroke-width="2"/><path d="M425 821 L430 827 L435 821" fill="#53718e"/>
+<rect x="32" y="830" width="796" height="76" rx="12" fill="#fef0d8" stroke="#b6c8d9"/>
+<text x="48" y="854" font-size="16" font-weight="700">09  Independent review</text>
+<text x="430" y="854" font-size="15" font-weight="700">Lab technologist B</text>
+<text x="48" y="883" font-size="15">Verify or return for correction</text>
+<path d="M430 908 V919" stroke="#53718e" stroke-width="2"/><path d="M425 915 L430 921 L435 915" fill="#53718e"/>
+<rect x="32" y="924" width="796" height="76" rx="12" fill="#fef0d8" stroke="#b6c8d9"/>
+<text x="48" y="948" font-size="16" font-weight="700">10  Authorization</text>
+<text x="430" y="948" font-size="15" font-weight="700">Pathologist</text>
+<text x="48" y="977" font-size="15">Authorize verified revision</text>
+<path d="M430 1002 V1013" stroke="#53718e" stroke-width="2"/><path d="M425 1009 L430 1015 L435 1009" fill="#53718e"/>
+<rect x="32" y="1018" width="796" height="76" rx="12" fill="#eee8ff" stroke="#b6c8d9"/>
+<text x="48" y="1042" font-size="16" font-weight="700">11  Report release</text>
+<text x="430" y="1042" font-size="15" font-weight="700">Authorized report staff</text>
+<text x="48" y="1071" font-size="15">Prepare PDF, issue and separately clear disclosure</text>
+<path d="M430 1096 V1107" stroke="#53718e" stroke-width="2"/><path d="M425 1103 L430 1109 L435 1103" fill="#53718e"/>
+<rect x="32" y="1112" width="796" height="76" rx="12" fill="#eee8ff" stroke="#b6c8d9"/>
+<text x="48" y="1136" font-size="16" font-weight="700">12  Patient portal</text>
+<text x="430" y="1136" font-size="15" font-weight="700">Patient</text>
+<text x="48" y="1165" font-size="15">OTP sign-in and My Reports</text>
+</g>
+</svg>

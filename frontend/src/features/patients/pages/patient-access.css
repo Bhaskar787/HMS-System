@@ -1,0 +1,29 @@
+.patient-access-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.patient-access-table thead th {
+  writing-mode: horizontal-tb; transform: none; height: auto; position: static;
+  text-align: left; white-space: normal; padding: 0.8rem 0.85rem;
+  background: #f1f5f9; color: #475569; font-weight: 600; border: 0;
+  border-bottom: 1px solid #dbe3ee;
+}
+.patient-access-table tbody td {
+  text-align: left; vertical-align: middle; white-space: normal;
+  padding: 0.9rem 0.85rem; border: 0; border-bottom: 1px solid #e2e8f0;
+}
+.patient-access-table tbody tr:hover { background: #f8fafc; }
+.access-menu-trigger {
+  display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap;
+  padding: 0.45rem 0.7rem; border: 1px solid #cbd5e1; border-radius: 0.5rem;
+  background: white; color: #334155; font-size: 0.85rem; font-weight: 500; cursor: pointer;
+}
+.access-menu-trigger:hover, .access-menu-trigger[data-state="open"] { background: #f1f5f9; }
+.access-menu-trigger:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.access-menu-content {
+  z-index: 100; min-width: 11rem; padding: 0.3rem; border: 1px solid #dbe3ee;
+  border-radius: 0.6rem; background: white; color: #1e293b;
+  box-shadow: 0 8px 24px #0f172a24; font-size: 0.875rem;
+}
+.access-menu-item { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.65rem; border-radius: 0.35rem; cursor: pointer; outline: none; text-decoration: none; color: inherit; }
+.access-menu-item[data-highlighted], .access-menu-item[data-state="open"] { background: #eff6ff; color: #1d4ed8; }
+.access-menu-arrow { margin-left: auto; }
+.access-menu-label { padding: 0.4rem 0.65rem; color: #64748b; font-size: 0.75rem; font-weight: 600; }
+.access-menu-separator { height: 1px; background: #e2e8f0; margin: 0.25rem; }

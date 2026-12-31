@@ -3,10 +3,10 @@ import { Button, Card, SelectInput, TextInput } from "../../shared/components/ui
 import { useAuth } from "../auth/AuthProvider";
 import { labGrant } from "../auth/access";
 import { type CatalogueDefinition, type CatalogueVersion, type LabRow, writeLab } from "./api";
+import { cleanEntries, DefinitionSection, sections, useCatalogueChoices, type Entry, type Section } from "./CatalogueFields";
 import { LabList, LoadState, ReviewDialog, Status, useCommand, useLab, words } from "./components";
 
 const reasons = ["superseded", "configured_in_error", "service_discontinued"];
-const definitionFields = ["name", "category_id", "department_id", "method", "instructions", "members", "parameters", "specimen_requirements", "reference_rules"] as const;
 type Master = LabRow & { code: string; name?: string; symbol?: string; standard_code?: string; revision: number };
 
 export default function Catalogue() {
@@ -47,10 +47,10 @@ export default function Catalogue() {
     </Card>}
     {id && <LoadState state={detail}>{() => null}</LoadState>}
     {masterType ? <LabList<Master> key={tab} path={`catalogue/${tab}/`} title={tab === "units" ? "Measurement units" : "Test categories"} refresh={revision}>
-      {row => <><div><strong>{row.code} · {row.name ?? row.symbol}</strong><div className="lab-muted">{row.id}</div></div>
+      {row => <><div><strong>{row.code} · {row.name ?? row.symbol}</strong></div>
         {configure && <Button variant="secondary" onClick={() => { setMaster(row); setEditing("master"); }}>Edit {tab === "units" ? "unit" : "category"}</Button>}</>}
     </LabList> : <LabList<CatalogueVersion> key={tab} path="catalogue/" title="Test and panel versions" base={{ scope: tab }}
-      wide={tab === "drafts"} refresh={revision} filters={[{ name: "code", label: "Exact test code" }, { name: "category_id", label: "Category UUID" }]}>
+      wide={tab === "drafts"} refresh={revision} filters={[{ name: "code", label: "Test code" }]}>
       {row => <><div><strong>{row.name}</strong><div className="lab-muted">{row.code} · {row.kind} · v{row.number}</div></div>
         <Status value={row.retired_at ? "retired" : row.published_at ? "published" : "draft"} />
         <Button variant="secondary" onClick={() => setId(row.id)}>Open catalogue version</Button></>}
@@ -83,54 +83,91 @@ function MasterForm({ row, kind, close, done }: { row?: Master; kind: string; cl
   </ReviewDialog>;
 }
 
-const nestedFields = ["members", "parameters", "specimen_requirements", "reference_rules"] as const;
-
 function DefinitionForm({ mode, row, close, done }: {
   mode: string; row?: CatalogueDefinition; close: () => void; done: (row: CatalogueVersion) => void;
 }) {
   const cmd = useCommand();
-  const [validation, setValidation] = useState("");
+  const choices = useCatalogueChoices();
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [categoryCode, setCategoryCode] = useState("");
+  const [categoryName, setCategoryName] = useState("");
+  const categoryCommand = useCommand();
+  const [kind, setKind] = useState(row?.kind ?? "single");
+  const [category, setCategory] = useState(row?.category_id ?? "");
+  const [department, setDepartment] = useState(String(row?.department_id ?? ""));
+  const [entries, setEntries] = useState<Record<Section, Entry[]>>(() => ({
+    members: cleanEntries(row?.members ?? []),
+    parameters: cleanEntries(row?.parameters ?? []),
+    specimen_requirements: cleanEntries(row?.specimen_requirements ?? []),
+    reference_rules: cleanEntries(row?.reference_rules ?? []),
+  }));
   if (mode !== "new-test" && !row) return null;
-  return <ReviewDialog title={mode === "edit-version" ? "Edit complete draft" : "Create draft definition"} busy={cmd.busy} close={close}>
-    <form onSubmit={event => {
+  const isPanel = kind === "panel";
+  return <ReviewDialog title={mode === "edit-version" ? "Edit draft definition" : "Create draft definition"} busy={cmd.busy} close={close}>
+    <form className="catalogue-wide space-y-5" onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
-      const body: Record<string, unknown> = {};
-      try {
-        for (const field of definitionFields) {
-          const raw = String(data.get(field) ?? "");
-          if (nestedFields.some(key => key === field)) {
-            const entries: unknown = JSON.parse(raw);
-            if (!Array.isArray(entries)) throw new Error();
-            body[field] = entries;
-          } else {
-            body[field] = field === "department_id" ? Number(raw) : raw;
-          }
-        }
-      } catch { setValidation("Enter a valid JSON array for each definition section."); return; }
-      setValidation("");
+      const body = {
+        name: String(data.get("name") ?? ""), category_id: category, department_id: Number(department),
+        method: String(data.get("method") ?? ""), instructions: String(data.get("instructions") ?? ""),
+        members: isPanel ? entries.members : [],
+        parameters: isPanel ? [] : entries.parameters,
+        specimen_requirements: isPanel ? [] : entries.specimen_requirements,
+        reference_rules: isPanel ? [] : entries.reference_rules,
+      };
       const path = !row ? "tests/" : mode === "new-version" ? `tests/${row.test_id}/versions/` : `versions/${row.id}/`;
-      const payload = !row ? { code: data.get("code"), kind: data.get("kind"), draft: body }
+      const payload = !row ? { code: data.get("code"), kind, draft: body }
         : mode === "new-version" ? body : { ...body, expected_revision: row.revision };
       void cmd.run(signal => writeLab<CatalogueVersion>("catalogue/" + path, payload, signal,
         { facilityWide: true, method: mode === "edit-version" ? "PATCH" : "POST" }), done);
     }}>
-      <div className="lab-fields">
-        {!row && <><label>Test code<TextInput name="code" maxLength={32} required /></label>
-          <label>Kind<SelectInput name="kind"><option value="single">Test</option><option value="panel">Panel</option></SelectInput></label></>}
-        <label>Name<TextInput name="name" defaultValue={row?.name} required /></label>
-        <label>Category UUID<TextInput name="category_id" defaultValue={row?.category_id} pattern="[0-9a-fA-F-]{36}" required /></label>
-        <label>Performing department ID<TextInput name="department_id" defaultValue={row?.department_id} type="number" min={1} required /></label>
-        <label>Method code<TextInput name="method" defaultValue={row?.method} /></label>
-        <label>Instructions<TextInput name="instructions" defaultValue={row?.instructions} maxLength={1000} /></label>
-      </div>
-      <p>Use the catalogue API definition arrays for the approved synthetic configuration.</p>
-      <div className="lab-fields">{nestedFields.map(field => <label key={field}>{words(field)} (JSON array)
-        <textarea name={field} rows={4} className="text-input" required spellCheck={false}
-          defaultValue={JSON.stringify((row?.[field] ?? []).map(entry =>
-            Object.fromEntries(Object.entries(entry).filter(([key]) => !["id", "approved_at", "approved_by_id"].includes(key)))), null, 2)} />
-      </label>)}</div>
-      <FormButtons busy={cmd.busy} message={validation || cmd.message} close={close} />
+      <div className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">Start with the test details, then add the clinical definition. Save as a draft for review before publication.</div>
+      <section className="space-y-3">
+        <h3 className="font-semibold text-slate-800">1. Test details</h3>
+        {!choices.data && <p role="status">{choices.error || "Loading categories, departments and units…"}</p>}
+        {choices.error && <Button type="button" variant="secondary" onClick={choices.retry}>Retry</Button>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {!row && <><label>Test code<TextInput name="code" placeholder="e.g. TEST-001" maxLength={32} required /></label>
+            <label>Test type<SelectInput value={kind} onChange={e => setKind(e.target.value)}><option value="single">Individual test</option><option value="panel">Panel</option></SelectInput></label></>}
+          <label className="sm:col-span-2">Test or panel name<TextInput name="name" placeholder="e.g. Serum glucose" defaultValue={row?.name} required /></label>
+          <label>Category<SelectInput required value={category} onChange={e => setCategory(e.target.value)}>
+            <option value="">Select a category</option>{choices.data?.categories.map(c => <option key={c.id} value={c.id}>{c.name} · {c.code}</option>)}
+          </SelectInput></label>
+          <div className="sm:col-span-2">
+            <button type="button" className="text-sm font-semibold text-blue-700 underline" onClick={() => setAddingCategory(v => !v)}>
+              {addingCategory ? "Cancel new category" : "Add a category"}
+            </button>
+            {addingCategory && <div className="mt-3 space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4"
+              onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }}>
+              <p className="text-sm text-blue-900">Create a category and select it for this draft.</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label>Category code<TextInput value={categoryCode} onChange={e => setCategoryCode(e.target.value)} placeholder="e.g. CHEM" maxLength={32} /></label>
+                <label>Category name<TextInput value={categoryName} onChange={e => setCategoryName(e.target.value)} placeholder="e.g. Chemistry" maxLength={120} /></label>
+              </div>
+              {categoryCommand.message && <p role="alert" className="text-sm text-red-700">{categoryCommand.message}</p>}
+              <Button type="button" variant="secondary" disabled={!choices.data || categoryCommand.busy || !categoryCode.trim() || !categoryName.trim()}
+                onClick={() => void categoryCommand.run(signal => writeLab<{ id: string; code: string; name: string }>("catalogue/categories/",
+                  { code: categoryCode.trim(), name: categoryName.trim() }, signal, { facilityWide: true }), created => {
+                    choices.addCategory(created); setCategory(created.id); setAddingCategory(false); setCategoryCode(""); setCategoryName("");
+                  })}>Save category</Button>
+            </div>}
+          </div>
+          <label>Performing department<SelectInput required value={department} onChange={e => setDepartment(e.target.value)}>
+            <option value="">Select a department</option>{choices.data?.departments.map(d => <option key={d.id} value={d.id}>{d.name} · {d.code}</option>)}
+          </SelectInput></label>
+          <p className="text-sm text-slate-600 sm:col-span-2">Choose an existing category. The department must be configured as an eligible performing laboratory.</p>
+          {!isPanel && <label>Method code<TextInput name="method" placeholder="Optional method code" defaultValue={row?.method} /></label>}
+          <label className="sm:col-span-2">Instructions<textarea className="text-input w-full" name="instructions" placeholder="Optional guidance for staff" defaultValue={row?.instructions} maxLength={1000} rows={3} /></label>
+        </div>
+      </section>
+      {choices.data && <section className="space-y-4">
+        <h3 className="font-semibold text-slate-800">2. Clinical definition</h3>
+        {sections.filter(section => isPanel ? section === "members" : section !== "members").map(section =>
+          <DefinitionSection key={section} section={section} entries={entries[section]} choices={choices.data!}
+            change={value => setEntries(current => ({ ...current, [section]: value }))}
+            parameters={entries.parameters} specimens={entries.specimen_requirements} />)}
+      </section>}
+      <FormButtons busy={cmd.busy || categoryCommand.busy || !choices.data || addingCategory} message={cmd.message} close={close} />
     </form>
   </ReviewDialog>;
 }

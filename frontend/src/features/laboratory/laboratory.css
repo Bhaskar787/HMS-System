@@ -40,3 +40,4 @@
   .app-main:has(.lab-workspace) .profile-copy,
   .app-main:has(.lab-workspace) .profile-caret { display:none; }
 }
+.lab-dialog:has(.catalogue-wide) { width:min(900px,calc(100vw - 24px)); }

@@ -1,10 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { MoreHorizontal } from "lucide-react";
+import "./patient-access.css";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../../shared/api/session";
 import { useAuth } from "../../auth/AuthProvider";
 import { canManagePatientAccess, hasFacilityPermission, hasPermission } from "../../auth/access";
 import { LifecycleConfirmationDialog } from "../../../shared/components/LifecycleConfirmationDialog";
 import { Button, Card, PageHeader } from "../../../shared/components/ui";
+import { PatientReferenceLabel, PatientReferencePicker } from "../components/PatientReferencePicker";
 import FeedbackMessage from "../../../shared/components/FeedbackMessage";
 import { accessDepartments, accessGrants, accessRequests, applyAccess, previewAccess,
   purposes, decisions, revocations, type AccessGrant, type AccessRequest, type DepartmentChoice } from "../accessApi";
@@ -25,8 +29,6 @@ export default function PatientAccessPage() {
   const [department, setDepartment] = useState("");
   const [purpose, setPurpose] = useState(purposes[0].value);
   const [expiry, setExpiry] = useState("");
-  const [reason, setReason] = useState("appropriate_access");
-  const [revokeReason, setRevokeReason] = useState("security_concern");
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -78,13 +80,13 @@ export default function PatientAccessPage() {
     const body = { patient: patient.trim(), department: Number(department), purpose, expires_at: new Date(expiry).toISOString() };
     void prepare("Request department access", "Patient access request", "/requests/preview/", "/requests/create/", body, purposes, purpose);
   }
-  function decide(row: AccessRequest, action: "approve" | "reject") {
+  function decide(row: AccessRequest, action: "approve" | "reject", reason: string) {
     const path = "/requests/" + row.id;
     void prepare(action === "approve" ? "Approve access" : "Reject access", "Request " + row.id,
       path + "/preview/", path + "/decide/", { action, reason }, decisions.filter(r => action === "approve"
         ? r.value === "appropriate_access" : r.value !== "appropriate_access"), reason);
   }
-  function revoke(row: AccessGrant) {
+  function revoke(row: AccessGrant, revokeReason: string) {
     const path = "/grants/" + row.id;
     void prepare("Revoke department access", "Grant " + row.id, path + "/preview/", path + "/revoke/",
       { reason: revokeReason }, revocations, revokeReason);
@@ -101,50 +103,88 @@ export default function PatientAccessPage() {
     <PageHeader eyebrow="Patient authorization" title="Department access" description="Request, independently approve and revoke time-limited access to patient records." />
     {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
     {notice && <FeedbackMessage kind="notice">{notice}</FeedbackMessage>}
-    {canRequest && <Card><h2>Request access</h2><p>Use an already authorized patient reference. If you cannot find the patient, contact central registration.</p>
+    {canRequest && <Card><h2>Request access</h2><p className="text-slate-600">Find a patient, choose the department and purpose, then review the request.</p>
       <form className="form-grid" onSubmit={requestAccess}>
-        <label>Patient reference<input required value={patient} onChange={e => setPatient(e.target.value)} /></label>
+        <div className="col-span-full"><PatientReferencePicker value={patient} onChange={setPatient} /></div>
         <label>Department<select required value={department} onChange={e => setDepartment(e.target.value)}><option value="">Select department</option>
           {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         <label>Purpose<select value={purpose} onChange={e => setPurpose(e.target.value)}>{purposes.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}</select></label>
         <label>Access expires<input type="datetime-local" required value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
-        <Button disabled={busy}>Review request</Button>
+        <Button disabled={busy || !patient}>Review request</Button>
       </form></Card>}
-    <Card><h2>Access requests</h2>{canDecide && <label>Decision reason<select value={reason} onChange={e => setReason(e.target.value)}>
-      {decisions.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}</select></label>}
-      {!requests.length && <p>No visible requests.</p>}
-      {requests.map(row => <div className="patient-section-help" key={row.id}>
-        <p>{departmentName(row.department_id)} · {row.status} · {row.purpose.replaceAll("_", " ")}</p>
-        <p>Patient reference {row.patient_id} · Until {dateText(row.requested_expires_at)}</p>
-        <p>Requested by staff #{row.requester_id} · {dateText(row.created_at)}{row.decision_reason && ` · ${row.decision_reason.replaceAll("_", " ")}`}</p>
-        {canDecide && row.status === "pending" && row.requester_id !== user?.id
-          && user?.staff?.department !== departments.find(d => d.id === row.department_id)?.code && <div className="patient-profile-actions">
-          <Button disabled={busy || reason !== "appropriate_access"} onClick={() => decide(row, "approve")}>Approve</Button>
-          <Button variant="secondary" disabled={busy} onClick={() => {
-            if (reason === "appropriate_access") { setError("Select a rejection reason first."); return; }
-            decide(row, "reject");
-          }}>Reject</Button></div>}
-      </div>)}
+    <Card>
+      <h2>Access requests</h2>
+      <p className="text-sm text-slate-600">Review requests and their decisions. Use the Actions menu to review a pending request.</p>
+      {!requests.length ? <p>No visible requests.</p> : <div className="mt-4 overflow-x-auto" role="region" aria-label="Access requests table" tabIndex={0}>
+        <table className="patient-access-table">
+          <thead className="bg-slate-100 text-slate-700"><tr>
+            {["Patient", "Department", "Purpose", "Status", "Requested", "Access expires", "Decision / actions"].map(h => <th key={h} scope="col" className="border-b border-slate-200 px-3 py-3">{h}</th>)}
+          </tr></thead>
+          <tbody>{requests.map(row => {
+            const actionable = canDecide && row.status === "pending" && row.requester_id !== user?.id
+              && user?.staff?.department !== departments.find(d => d.id === row.department_id)?.code;
+            return <tr key={row.id} className="border-b border-slate-200 align-top">
+              <td className="px-3 py-4 font-medium"><PatientReferenceLabel id={row.patient_id} /></td>
+              <td className="px-3 py-4">{departmentName(row.department_id)}</td>
+              <td className="px-3 py-4">{purposes.find(p => p.value === row.purpose)?.label ?? row.purpose.replaceAll("_", " ")}</td>
+              <td className="px-3 py-4"><span className={`inline-block rounded-full px-2 py-1 font-medium ${row.status === "pending" ? "bg-amber-100 text-amber-900" : row.status === "approved" ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{row.status}</span></td>
+              <td className="px-3 py-4">{dateText(row.created_at)}<div className="text-xs text-slate-600">Staff #{row.requester_id}</div></td>
+              <td className="px-3 py-4">{dateText(row.requested_expires_at)}</td>
+              <td className="min-w-48 px-3 py-4">
+                {actionable ? <ActionMenu>
+                  <DropdownMenu.Item className="access-menu-item" onSelect={() => decide(row, "approve", "appropriate_access")}>Approve access</DropdownMenu.Item>
+                  <ReasonMenu label="Reject access" options={decisions.filter(r => r.value !== "appropriate_access")} onSelect={reason => decide(row, "reject", reason)} />
+                </ActionMenu> : <>
+                  <div>{row.decision_reason ? decisions.find(r => r.value === row.decision_reason)?.label ?? row.decision_reason.replaceAll("_", " ") : "—"}</div>
+                  {row.decided_by_id && <div className="text-xs text-slate-600">Staff #{row.decided_by_id}{row.decided_at && ` · ${dateText(row.decided_at)}`}</div>}
+                </>}
+              </td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>}
       <div className="patient-profile-actions"><Button variant="secondary" disabled={requestPage === 1} onClick={() => setRequestPage(p => p - 1)}>Previous requests</Button>
-        <Button variant="secondary" disabled={!moreRequests} onClick={() => setRequestPage(p => p + 1)}>Next requests</Button></div></Card>
-    <Card><h2>Grants and history</h2>{canRevoke && <label>Revocation reason<select value={revokeReason} onChange={e => setRevokeReason(e.target.value)}>
-      {revocations.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}</select></label>}{!grants.length && <p>No visible grants.</p>}
-      {grants.map(row => {
-        const active = !row.closed_at && new Date(row.expires_at).getTime() > now;
-        return <div className="patient-section-help" key={row.id}>
-          <p>{departmentName(row.department_id)} · {active ? "Active" : row.closure || "Expired"} · Until {dateText(row.expires_at)}</p>
-          <p>Patient reference {row.patient_id}</p>
-          <p>Issued by staff #{row.issued_by_id} · {dateText(row.issued_at)}{row.closed_at && ` · Closed ${dateText(row.closed_at)}`}</p>
-          {row.closure_reason && <p>Reason {row.closure_reason.replaceAll("_", " ")}{row.closed_by_id && ` · Staff #${row.closed_by_id}`}</p>}
-          <div className="patient-profile-actions">
-            {active && canRevoke && <Button variant="secondary" disabled={busy} onClick={() => revoke(row)}>Revoke</Button>}
-            {canRequest && <Button variant="secondary" onClick={() => { setPatient(row.patient_id); setDepartment(String(row.department_id)); setPurpose(row.purpose); setExpiry(""); setParams({ patient: row.patient_id }, { replace: true }); window.scrollTo({ top: 0 }); }}>Request renewal</Button>}
-            <Link to={`/patients/${row.patient_id}`}>Open patient if authorized</Link>
-          </div>
-        </div>;
-      })}
+        <Button variant="secondary" disabled={!moreRequests} onClick={() => setRequestPage(p => p + 1)}>Next requests</Button></div>
+    </Card>
+    <Card>
+      <h2>Grants and history</h2>
+      <p className="text-sm text-slate-600">Current and past access grants, including expiry and closure details.</p>
+      {!grants.length ? <p>No visible grants.</p> : <div className="mt-4 overflow-x-auto" role="region" aria-label="Grants and history table" tabIndex={0}>
+        <table className="patient-access-table">
+          <thead className="bg-slate-100 text-slate-700"><tr>
+            {["Patient", "Department", "Purpose", "Status", "Issued", "Expires / closed", "Actions"].map(h => <th key={h} scope="col" className="border-b border-slate-200 px-3 py-3">{h}</th>)}
+          </tr></thead>
+          <tbody>{grants.map(row => {
+            const active = !row.closed_at && new Date(row.expires_at).getTime() > now;
+            return <tr key={row.id} className="border-b border-slate-200 align-top">
+              <td className="px-3 py-4 font-medium"><PatientReferenceLabel id={row.patient_id} /></td>
+              <td className="px-3 py-4">{departmentName(row.department_id)}</td>
+              <td className="px-3 py-4">{purposes.find(p => p.value === row.purpose)?.label ?? row.purpose.replaceAll("_", " ")}</td>
+              <td className="px-3 py-4"><span className={`inline-block rounded-full px-2 py-1 font-medium ${active ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{active ? "Active" : (row.closure || "Expired").replaceAll("_", " ")}</span>
+                {row.closure_reason && <div className="text-xs text-slate-600">{row.closure_reason.replaceAll("_", " ")}</div>}
+              </td>
+              <td className="px-3 py-4">{dateText(row.issued_at)}<div className="text-xs text-slate-600">Staff #{row.issued_by_id}</div></td>
+              <td className="px-3 py-4">{dateText(row.expires_at)}
+                {row.closed_at && <div className="text-xs text-slate-600">Closed {dateText(row.closed_at)}{row.closed_by_id && ` · Staff #${row.closed_by_id}`}</div>}
+              </td>
+              <td className="px-3 py-4">
+                <ActionMenu>
+                  <DropdownMenu.Item asChild className="access-menu-item"><Link to={`/patients/${row.patient_id}`}>Open patient</Link></DropdownMenu.Item>
+                  {canRequest && <DropdownMenu.Item className="access-menu-item" onSelect={() => {
+                    setPatient(row.patient_id); setDepartment(String(row.department_id)); setPurpose(row.purpose); setExpiry("");
+                    setParams({ patient: row.patient_id }, { replace: true }); window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}>Request renewal</DropdownMenu.Item>}
+                  {active && canRevoke && <><DropdownMenu.Separator className="access-menu-separator" />
+                    <ReasonMenu label="Revoke access" options={revocations} onSelect={reason => revoke(row, reason)} /></>}
+                </ActionMenu>
+              </td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>}
       <div className="patient-profile-actions"><Button variant="secondary" disabled={grantPage === 1} onClick={() => setGrantPage(p => p - 1)}>Previous grants</Button>
-        <Button variant="secondary" disabled={!moreGrants} onClick={() => setGrantPage(p => p + 1)}>Next grants</Button></div></Card>
+        <Button variant="secondary" disabled={!moreGrants} onClick={() => setGrantPage(p => p + 1)}>Next grants</Button></div>
+    </Card>
     {pending && <LifecycleConfirmationDialog open onOpenChange={open => { if (!open) setPending(null); }}
       title={pending.title} resource={pending.resource} dependencies={pending.dependencies} requiresPassword
       initialReason={pending.reason}
@@ -158,4 +198,23 @@ export default function PatientAccessPage() {
         setNotice("Action completed."); setRevision(v => v + 1);
       }}/>}
   </div>;
+}
+
+function ActionMenu({ children }: { children: React.ReactNode }) {
+  return <DropdownMenu.Root>
+    <DropdownMenu.Trigger className="access-menu-trigger" aria-label="Record actions"><MoreHorizontal size={18} /></DropdownMenu.Trigger>
+    <DropdownMenu.Portal><DropdownMenu.Content className="access-menu-content" align="end" sideOffset={5}>
+      {children}
+    </DropdownMenu.Content></DropdownMenu.Portal>
+  </DropdownMenu.Root>;
+}
+
+function ReasonMenu({ label, options, onSelect }: { label: string; options: { value: string; label: string }[]; onSelect: (reason: string) => void }) {
+  return <DropdownMenu.Sub>
+    <DropdownMenu.SubTrigger className="access-menu-item">{label}<span className="access-menu-arrow">›</span></DropdownMenu.SubTrigger>
+    <DropdownMenu.Portal><DropdownMenu.SubContent className="access-menu-content" sideOffset={4}>
+      <DropdownMenu.Label className="access-menu-label">Choose a reason</DropdownMenu.Label>
+      {options.map(option => <DropdownMenu.Item key={option.value} className="access-menu-item" onSelect={() => onSelect(option.value)}>{option.label}</DropdownMenu.Item>)}
+    </DropdownMenu.SubContent></DropdownMenu.Portal>
+  </DropdownMenu.Sub>;
 }

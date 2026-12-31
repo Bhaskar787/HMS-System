@@ -207,3 +207,64 @@ class ClinicalSetupApiTests(TestCase):
         nurse = self._user("nurse", "Nurse", "NUR-1", self.department)
         self.client.force_authenticate(nurse)
         self.assertEqual(self.client.get("/api/v1/clinical-setup/practitioners/").status_code, 403)
+
+
+class PathologistRegistrationTests(TestCase):
+    def setUp(self):
+        self.facility = Facility.objects.create(code="P01", name="Test facility", group_code="P01")
+        sync_rbac()
+        self.admin = User.objects.create_user(username="path-admin")
+        StaffProfile.objects.create(user=self.admin, staff_code="PA", full_name="Admin", facility=self.facility)
+        RoleAssignment.objects.create(user=self.admin, group=Group.objects.get(name="IT administrator"),
+                                      facility=self.facility, valid_from=timezone.localdate())
+        self.pathologist = User.objects.create_user(username="path-test")
+        self.staff = StaffProfile.objects.create(user=self.pathologist, staff_code="PP", full_name="Pathologist",
+                                                 facility=self.facility)
+        RoleAssignment.objects.create(user=self.pathologist, group=Group.objects.get(name="Pathologist"),
+                                      facility=self.facility, valid_from=timezone.localdate())
+        self.client = APIClient()
+        self.client.defaults["HTTP_X_FACILITY_CODE"] = self.facility.code
+        self.client.force_authenticate(self.admin)
+        self.url = "/api/v1/clinical-setup/pathologists/PP/registration/"
+
+    def test_admin_can_save_and_read_nmc_registration(self):
+        response = self.client.post(self.url, {"council": "NMC", "registration_no": "TEST-P01"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(self.client.get(self.url).data["registration_no"], "TEST-P01")
+        self.assertTrue(PractitionerProfile.objects.filter(staff=self.staff).exists())
+
+    def test_pathologist_cannot_self_register_and_wrong_council_is_rejected(self):
+        self.assertEqual(self.client.post(self.url, {"council": "NHPC", "registration_no": "TEST-P01"}, format="json").status_code, 400)
+        self.client.force_authenticate(self.pathologist)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.client.post(self.url, {"council": "NMC", "registration_no": "TEST-P01"}, format="json").status_code, 403)
+
+    def test_nurse_registration_requires_admin_and_nnc(self):
+        nurse = User.objects.create_user(username="nurse-registration")
+        staff = StaffProfile.objects.create(user=nurse, staff_code="NP", full_name="Nurse", facility=self.facility)
+        RoleAssignment.objects.create(user=nurse, group=Group.objects.get(name="Nurse"),
+                                      facility=self.facility, valid_from=timezone.localdate())
+        url = "/api/v1/clinical-setup/nurses/NP/registration/"
+        self.assertEqual(self.client.post(url, {"council": "NMC", "registration_no": "TEST-N"}, format="json").status_code, 400)
+        response = self.client.post(url, {"council": "NNC", "registration_no": "TEST-N"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(self.client.get(url).data["council"], "NNC")
+        self.assertTrue(PractitionerProfile.objects.filter(staff=staff, council="NNC").exists())
+        self.client.force_authenticate(nurse)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_lab_technologist_registration_requires_nhpc_and_admin(self):
+        from apps.core.models import Department
+        department = Department.objects.create(facility=self.facility, code="LAB", name="Laboratory", is_clinical=True)
+        user = User.objects.create_user(username="lab-registration")
+        staff = StaffProfile.objects.create(user=user, staff_code="LP", full_name="Lab", facility=self.facility)
+        RoleAssignment.objects.create(user=user, group=Group.objects.get(name="Lab technologist"),
+                                      facility=self.facility, department=department, valid_from=timezone.localdate())
+        url = "/api/v1/clinical-setup/professions/lab-technologists/LP/registration/"
+        self.assertEqual(self.client.post(url, {"council": "NNC", "registration_no": "TEST-L"}, format="json").status_code, 400)
+        response = self.client.post(url, {"council": "NHPC", "registration_no": "TEST-L"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(PractitionerProfile.objects.filter(staff=staff, council="NHPC").exists())
+        self.client.force_authenticate(user)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, {"council": "NHPC", "registration_no": "TEST-L"}, format="json").status_code, 403)
