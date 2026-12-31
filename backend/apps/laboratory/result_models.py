@@ -14,6 +14,10 @@ class LabResultSet(CatalogueRecord):
         AUTHORIZED = "authorized", "Clinically authorized"
         RETURNED = "returned", "Returned for correction"
 
+    class FollowUp(models.TextChoices):
+        UPDATE = "update", "Later result after a preliminary one"
+        AMENDMENT = "amendment", "Amendment of a final result"
+
     ordered_test = models.ForeignKey("laboratory.LabOrderedTest", on_delete=models.PROTECT, related_name="result_sets")
     test_version = models.ForeignKey("laboratory.LabTestVersion", on_delete=models.PROTECT, related_name="+")
     number = models.PositiveIntegerField()
@@ -22,6 +26,9 @@ class LabResultSet(CatalogueRecord):
     supersedes = models.OneToOneField("self", on_delete=models.PROTECT, null=True, related_name="successor")
     state = models.CharField(max_length=12, choices=State, default=State.WORKING)
     source = models.CharField(max_length=12, default="manual", editable=False)
+    # Set when an authorized culture or histopathology result is still current. That older
+    # result stays in force until this one is authorized.
+    follow_up = models.CharField(max_length=9, choices=FollowUp, blank=True, default="", editable=False)
     entered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
     submitted_at = models.DateTimeField(null=True)
@@ -32,8 +39,10 @@ class LabResultSet(CatalogueRecord):
         ordering = ["-number"]
         constraints = [
             models.UniqueConstraint(fields=["ordered_test", "number"], name="lab_result_number"),
-            models.UniqueConstraint(fields=["ordered_test"], condition=Q(invalidated_by__isnull=True) & ~Q(state="returned"),
+            models.UniqueConstraint(fields=["ordered_test"], condition=Q(invalidated_by__isnull=True, follow_up="") & ~Q(state="returned"),
                                     name="lab_result_one_current"),
+            models.UniqueConstraint(fields=["ordered_test"], condition=Q(
+                invalidated_by__isnull=True, state__in=["working", "submitted", "verified"]), name="lab_result_one_open"),
             models.CheckConstraint(condition=Q(number__gte=1, revision__gte=1, source="manual"),
                                    name="lab_result_revision_source"),
             models.CheckConstraint(condition=(

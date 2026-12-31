@@ -30,10 +30,10 @@ export function getLabPdf(path: string, signal: AbortSignal) {
 }
 export type LabPage<T> = Page<T>;
 export type LabRow = { id: string };
-export type CatalogueVersion = LabRow & { test_id: string; code: string; kind: string; name: string; number: number; revision: number; published_at: string | null; retired_at: string | null; effective_from: string | null; effective_until: string | null; category_id: string; department_id: number };
+export type CatalogueVersion = LabRow & { test_id: string; code: string; kind: string; specialty: string; name: string; number: number; revision: number; published_at: string | null; retired_at: string | null; effective_from: string | null; effective_until: string | null; category_id: string; department_id: number };
 export type CatalogueDefinition = CatalogueVersion & { method: string; instructions: string; members: { member_version_id: string; required: boolean }[]; parameters: object[]; specimen_requirements: object[]; reference_rules: ({ id: string } & Record<string, unknown>)[] };
 export type Order = LabRow & { accession: string; revision: number; patient: string; priority: string; status: string; requested_at: string; items?: (LabRow & { test_code: string; test_name: string; ready_for_testing: boolean })[] };
-export type BenchItem = LabRow & { order_id: string; accession: string; test_code: string; work_revision: number; assigned_to_id: number | null; ready_for_testing: boolean; workflow_status: string; result_status: string; parameters?: Parameter[]; accepted_samples?: Sample[] };
+export type BenchItem = LabRow & { order_id: string; accession: string; test_code: string; specialty: string; work_revision: number; assigned_to_id: number | null; ready_for_testing: boolean; workflow_status: string; result_status: string; parameters?: Parameter[]; accepted_samples?: Sample[] };
 export type Parameter = LabRow & { name: string; code: string; value_type: string; required: boolean; unit_id: string | null; allowed_values: string[] };
 export type Sample = LabRow & { specimen_type: string; collected_at: string; requirement_id: string };
 export type Eligibility = { available_actions: string[]; blocking_reasons: string[] };

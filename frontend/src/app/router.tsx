@@ -2,7 +2,7 @@
 import { createBrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
-import { AdminFeatureAccessRoute, AuthenticatedRoute, EmergencyRoute, FacilityAuditRoute, IcuRoute, InpatientsRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute, TheatreRoute } from "./RouteGuards";
+import { AdminFeatureAccessRoute, AuthenticatedRoute, EmergencyRoute, FacilityAuditRoute, IcuRoute, InpatientsRoute, MicrobiologyRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute, TheatreRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
 import { routes, staffReturnPath } from "./routePaths";
 
@@ -58,6 +58,8 @@ const BillingPage = lazy(() => import("../features/billing/BillingPage"));
 const BillingAccountPage = lazy(() => import("../features/billing/AccountPage"));
 const BillingInvoicePage = lazy(() => import("../features/billing/InvoicePage"));
 const CashierPage = lazy(() => import("../features/cashier/CashierPage"));
+const MicrobiologyPage = lazy(() => import("../features/microbiology/MicrobiologyPage"));
+const CallCentrePage = lazy(() => import("../features/call_centre/CallCentrePage"));
 const StoresWorkspacePage = lazy(() => import("../features/stores/StoresWorkspacePage"));
 const PharmacyWorkspacePage = lazy(() => import("../features/pharmacy/PharmacyWorkspacePage"));
 const NarcoticsPage = lazy(() => import("../features/pharmacy/NarcoticsPage"));
@@ -173,6 +175,10 @@ export const router = createBrowserRouter([
     { element: <IcuRoute />, children: [
       { path: routes.icu, element: <IcuPage /> },
       { element: <PermissionRoute permission="icu.read" />, children: [{ path: routes.icuFlowsheet, element: <FlowsheetPage /> }] },
+    ] },
+    { element: <MicrobiologyRoute />, children: [{ path: routes.microbiology, element: <MicrobiologyPage /> }] },
+    { element: <ModuleRoute module="call_centre" />, children: [
+      { element: <PermissionRoute permission="call_centre.read" />, children: [{ path: routes.callCentre, element: <CallCentrePage /> }] },
     ] },
     { element: <ModuleRoute module="stores" />, children: [
       { element: <PermissionRoute permission="stores.read" />, children: [{ path: routes.stores, element: <StoresWorkspacePage /> }] },

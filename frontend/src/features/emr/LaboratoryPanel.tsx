@@ -4,12 +4,14 @@ import { hasPermission } from "../auth/access";
 import { Button, Card, SelectInput } from "../../shared/components/ui";
 import { getLabPdf, writeLab, type CatalogueVersion, type LabPage, type Order } from "../laboratory/api";
 import { LabList, LoadState, Status, useCommand, useLab } from "../laboratory/components";
+import FindingView from "../microbiology/FindingView";
+import type { Finding } from "../microbiology/presentation";
 import type { Encounter } from "./api";
 import "../laboratory/laboratory.css";
 
 type IssuedReport = {
   id: string; number: number; report_number: string; accession: string; pdf_available: boolean;
-  issued_snapshot: { results?: { test: string; observations: { parameter: string; value: string; unit: string }[] }[] };
+  issued_snapshot: { results?: { test: string; specialist?: Finding; observations: { parameter: string; value: string; unit: string }[] }[] };
 };
 
 export default function LaboratoryPanel({ encounter }: { encounter: Encounter }) {
@@ -34,7 +36,7 @@ export default function LaboratoryPanel({ encounter }: { encounter: Encounter })
       <LabList<CatalogueVersion> title="Published tests and panels" path={`orders/encounters/${encounter.id}/catalogue/`}
 >
         {test => <><strong>{test.name} · v{test.number}</strong><Button variant="secondary"
-          disabled={selected.length >= 30 || selected.some(row => row.id === test.id)}
+          disabled={selected.length >= 30 || selected.some(row => row.id === test.id || row.specialty) || Boolean(test.specialty && selected.length)}
           onClick={() => setSelected(rows => [...rows, test])}>Add</Button></>}
       </LabList>
       <form onSubmit={event => {
@@ -50,6 +52,7 @@ export default function LaboratoryPanel({ encounter }: { encounter: Encounter })
           {test.kind === "panel" && <label>Optional member version UUIDs <input name={test.id} /></label>}
           <Button type="button" variant="quiet" onClick={() => setSelected(rows => rows.filter(r => r.id !== test.id))}>Remove</Button>
         </div>)}
+        {selected.some(test => test.specialty) && <p className="lab-muted">A culture or histopathology test is ordered on its own, because its final report takes longer.</p>}
         <label>Priority <SelectInput name="priority"><option value="routine">Routine</option><option value="urgent">Urgent</option></SelectInput></label>
         {command.message && <p role="alert">{command.message}</p>}
         <Button type="submit" disabled={!selected.length || command.busy}>Place synthetic order</Button>
@@ -85,7 +88,8 @@ function ReportCard({ row, encounterId }: { row: IssuedReport; encounterId: numb
   const command = useCommand();
   return <details className="lab-row"><summary>{row.report_number} · v{row.number} · {row.accession}</summary>
     {row.issued_snapshot.results?.map((result, i) => <div key={i}><strong>{result.test}</strong>
-      {result.observations.map((o, j) => <p key={j}>{o.parameter} · {o.value} {o.unit}</p>)}</div>)}
+      {result.specialist ? <FindingView finding={result.specialist} />
+        : result.observations.map((o, j) => <p key={j}>{o.parameter} · {o.value} {o.unit}</p>)}</div>)}
     {row.pdf_available && <Button disabled={command.busy} variant="secondary" onClick={() => {
       void command.run(signal => getLabPdf(`orders/encounters/${encounterId}/reports/${row.id}/pdf/`, signal), blob => {
         const url = URL.createObjectURL(blob);

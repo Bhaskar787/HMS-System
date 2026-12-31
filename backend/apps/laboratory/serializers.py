@@ -129,6 +129,7 @@ class DraftEditInput(DefinitionInput, RevisionInput):
 class TestInput(StrictSerializer):
     code = CodeField()
     kind = serializers.ChoiceField(choices=LabTest.Kind.choices)
+    specialty = serializers.ChoiceField(choices=LabTest.Specialty.choices, allow_blank=True, default="")
     draft = DefinitionInput()
 
 
@@ -147,6 +148,7 @@ class VersionSummary(serializers.Serializer):
     test_id = serializers.UUIDField()
     code = serializers.CharField(source="test.code")
     kind = serializers.ChoiceField(source="test.kind", choices=LabTest.Kind.choices)
+    specialty = serializers.CharField(source="test.specialty")
     name = serializers.CharField()
     number = serializers.IntegerField()
     revision = serializers.IntegerField()

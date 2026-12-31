@@ -1,4 +1,4 @@
-import { canOpenEmergency, canOpenInpatients, canOpenNursing, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
+import { canOpenEmergency, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -50,6 +50,8 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (isModuleEnabled(user, "cashier") && hasPermission(user, "cashier.read")) shortcuts.push({ title: "Cashier", description: "Open your shift, take payments and deposits, and hand over the cash.", to: routes.cashier, icon: "settings", label: "Billing" });
   if (canOpenTheatre(user)) shortcuts.push({ title: "Operating theatre", description: "Operation list, safety checklists, implants and recovery.", to: routes.theatre, icon: "patients", label: "Patient care" });
   if (canOpenIcu(user)) shortcuts.push({ title: "Intensive care", description: "Hourly charts, fluid balance and scores for ICU and HDU.", to: routes.icu, icon: "patients", label: "Patient care" });
+  if (isModuleEnabled(user, "call_centre") && hasPermission(user, "call_centre.read")) shortcuts.push({ title: "Call centre", description: "Log calls, ring people back and book for callers.", to: routes.callCentre, icon: "calendar", label: "Patient access" });
+  if (canOpenMicrobiology(user)) shortcuts.push({ title: "Microbiology & histopathology", description: "Cultures, tissue reports and antibiogram counts.", to: routes.microbiology, icon: "search", label: "Laboratory" });
   if (hasOwnWalkInQueue(user)) shortcuts.push({ title: "My walk-in queue", description: "Call your next walk-in patient, start and complete visits.", to: routes.myQueue, icon: "patients", label: "Queue" });
 
   if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.write")) {
@@ -115,6 +117,7 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   if (hasOwnWalkInQueue(user)) care.unshift({ label: "My walk-in queue", to: routes.myQueue, icon: "patients" });
   if (canUseQueue(user, "queue.read") && (canUseQueue(user, "queue.write") || !hasOwnWalkInQueue(user)))
     care.push({ label: "Walk-in tickets", to: routes.walkIn, icon: "calendar" });
+  if (isModuleEnabled(user, "call_centre") && hasPermission(user, "call_centre.read")) care.push({ label: "Call centre", to: routes.callCentre, icon: "calendar" });
   if (canOpenEmergency(user)) care.push({ label: "Emergency", to: routes.emergency, icon: "patients" });
   if (canOpenInpatients(user)) care.push({ label: "Inpatients", to: routes.inpatients, icon: "patients" });
   if (canOpenNursing(user)) care.push({ label: "Nursing", to: routes.nursing, icon: "patients" });
@@ -137,6 +140,8 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
 
 
   const labs = visibleLabSections(user);
+  const laboratory: NavigationItem[] = labs.length ? [{ label: "Laboratory", to: "/laboratory", icon: "settings", end: true }] : [];
+  if (canOpenMicrobiology(user)) laboratory.push({ label: "Microbiology & tissue", to: routes.microbiology, icon: "search" });
   const supply: NavigationItem[] = [];
   if (isModuleEnabled(user, "pharmacy") && hasPermission(user, "pharmacy.read")) supply.push({ label: "Pharmacy", to: routes.pharmacy, icon: "patients" });
   if (isModuleEnabled(user, "narcotics") && hasPermission(user, "narcotics.read")) supply.push({ label: "Controlled drugs", to: routes.narcotics, icon: "shield" });
@@ -154,7 +159,7 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
     ...(care.length ? [{ title: "Patient care", items: care }] : []),
     ...(money.length ? [{ title: "Billing", items: money }] : []),
     ...(supply.length ? [{ title: "Pharmacy & supply", items: supply }] : []),
-    ...(labs.length ? [{ title: "Laboratory", items: [{ label: "Laboratory", to: "/laboratory", icon: "settings" as const, end: true }] }] : []),
+    ...(laboratory.length ? [{ title: "Laboratory", items: laboratory }] : []),
     ...(own.length ? [{ title: "My setup", items: own }] : []),
     ...(administration.length ? [{ title: "Administration", items: administration }] : []),
     ...(user.is_superuser ? [{ title: "System", items: [{ label: "Hospital facilities", to: routes.facilities, icon: "settings" as const }] }] : []),

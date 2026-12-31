@@ -4,6 +4,8 @@ from django.utils import timezone
 
 from apps.identity.models import StaffProfile
 
+from apps.microbiology.selectors import specialist_snapshot
+
 from .critical_selectors import notification_state
 from .models import LabCriticalNotification, LabObservation, LabObservationSample, LabResultSet, LabSpecimenEvent
 from .review_selectors import review_facts
@@ -38,7 +40,7 @@ def candidates(order, actor_id):
         Prefetch("assignment__specimen__events",
                  queryset=LabSpecimenEvent.objects.filter(kind=LabSpecimenEvent.Kind.RECEIVED), to_attr="receipt_events")
     )
-    return rows.select_related("test_version__category", "ordered_test__parent__test_version").prefetch_related(
+    return rows.select_related("test_version__category", "test_version__test", "ordered_test__parent__test_version").prefetch_related(
         Prefetch("observations", queryset=observations),
         Prefetch("sample_links", queryset=sample_links, to_attr="pinned_samples"),
         "review_decisions", Prefetch("critical_notifications", queryset=notification_state(
@@ -114,5 +116,6 @@ def manifest_rows(order, actor_id):
             "verified_by": names.get(verify.reviewer_id, "Staff"), "verified_at": stamp(verify.created_at),
             "authorized_by": names.get(authorize.reviewer_id, "Staff"), "authorized_at": stamp(authorize.created_at),
             "samples": samples, "observations": observations,
+            **({"specialist": specialist_snapshot(row)} if row.test_version.test.specialty else {}),
         }))
     return entries

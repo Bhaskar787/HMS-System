@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from apps.microbiology.serializers import SpecialistReportData
+
 from .models import LabReportArtifact
 from .publication_serializers import ReportLifecycleData
 from .serializers import StrictSerializer
@@ -145,6 +147,7 @@ class ReportResultData(serializers.Serializer):
     authorized_at = serializers.DateTimeField()
     samples = ReportSpecimenData(many=True)
     observations = ReportObservationData(many=True)
+    specialist = SpecialistReportData(required=False, help_text="Culture and histopathology tests only.")
 
 
 class ReportCurrentCriticalData(serializers.Serializer):

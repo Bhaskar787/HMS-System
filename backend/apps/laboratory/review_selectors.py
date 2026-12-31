@@ -18,6 +18,7 @@ STATUS_FILTERS = (State.SUBMITTED, State.VERIFIED, State.AUTHORIZED, State.RETUR
 BLOCKER_CODES = (
     "specimen_invalidated", "superseded", "not_pending_review", "specimen_or_result_integrity",
     "missing_reference", "ambiguous_reference", "unavailable_observation", "result_contributor", "independent_verifier",
+    "reporting_pathologist",
 )
 
 
@@ -42,7 +43,10 @@ def review_facts(rows, actor_id):
         action="laboratory.result.updated", result="success", resource_type="laboratory.labresultset",
         resource_id=Cast(OuterRef("pk"), output_field=models.CharField()),
     )
+    from apps.microbiology.models import HistologyFinding
     return rows.annotate(
+        actor_reported=Exists(HistologyFinding.objects.filter(
+            result_set_id=OuterRef("pk"), generation=OuterRef("revision"), reported_by__staff__user_id=actor_id)),
         integrity=Func(F("pk"), function="laboratory_review_integrity", output_field=models.BooleanField()),
         has_newer=Exists(LabResultSet.objects.filter(ordered_test_id=OuterRef("ordered_test_id"), number__gt=OuterRef("number"))),
         has_missing_reference=Exists(observed.filter(reference_status=Reference.MISSING)),
@@ -76,6 +80,8 @@ def review_availability(row, actor_id, permissions):
         return [], [*blockers, "result_contributor"]
     if row.actor_verified:
         return [], [*blockers, "independent_verifier"]
+    if row.actor_reported:
+        return [], [*blockers, "reporting_pathologist"]
 
     if row.state == State.SUBMITTED and RESULT_VERIFY in permissions:
         return [Action.VERIFY, Action.RETURN], blockers

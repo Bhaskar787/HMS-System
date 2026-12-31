@@ -90,7 +90,7 @@ def _panel_members(facility, version, members):
     for row in members:
         member = by_id.get(row["member_version_id"])
         if (member is None or member.test.kind != LabTest.Kind.SINGLE or member.test_id == version.test_id
-                or member.department_id != version.department_id or not member.published_at
+                or member.department_id != version.department_id or not member.published_at or member.test.specialty
                 or (member.effective_until is not None and member.effective_until <= timezone.localdate())):
             raise ValidationError("Panel members must pin published individual tests in the same performing lab.")
         if member.test_id in test_ids:
@@ -150,6 +150,18 @@ def _validate_references(parameters, requirements, rules):
                 raise ValidationError("Reference rules overlap for the same parameter, specimen type, method and rule kind.")
 
 
+def _specialty_parameter(test, parameters):
+    """The structured result is entered in microbiology; the laboratory result carries one text line."""
+    parameters = parameters or [{
+        "code": "REPORT", "name": f"{test.get_specialty_display()} result", "position": 1, "required": True,
+        "value_type": LabParameter.ValueType.TEXT, "unit_id": None, "precision": None, "allowed_values": [],
+    }]
+    if (len(parameters) != 1 or parameters[0]["value_type"] != LabParameter.ValueType.TEXT
+            or not parameters[0]["required"]):
+        raise ValidationError("A culture or histopathology test has exactly one required text parameter.")
+    return parameters
+
+
 def _save_definition(request, facility, version, data):
     laboratory_test = version.test
     fields = dict(data)
@@ -168,6 +180,8 @@ def _save_definition(request, facility, version, data):
         _panel_members(facility, version, members)
     elif members:
         raise ValidationError("An individual test cannot contain panel members.")
+    if laboratory_test.specialty:
+        parameters = _specialty_parameter(laboratory_test, parameters)
     _validate_parameters(facility, parameters)
     _verify_unique(requirements, "code", "Specimen requirement codes must be unique.")
     for requirement in requirements:
@@ -210,7 +224,9 @@ def _save_definition(request, facility, version, data):
 @transaction.atomic
 def create_test(request, data):
     facility, _ = authorize(request, CONFIGURE, lock=True)
-    test = _create_code_record(LabTest, facility, {"code": data["code"], "kind": data["kind"]})
+    if data["specialty"] and data["kind"] != LabTest.Kind.SINGLE:
+        raise ValidationError("A culture or histopathology test cannot be a panel.")
+    test = _create_code_record(LabTest, facility, {key: data[key] for key in ("code", "kind", "specialty")})
     _audit(request, facility, "test_created", test)
     return _save_definition(request, facility, LabTestVersion(test=test, number=1), data["draft"])
 

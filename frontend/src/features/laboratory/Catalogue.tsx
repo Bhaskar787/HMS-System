@@ -110,21 +110,22 @@ function DefinitionForm({ mode, row, close, done }: {
       } catch { setValidation("Enter a valid JSON array for each definition section."); return; }
       setValidation("");
       const path = !row ? "tests/" : mode === "new-version" ? `tests/${row.test_id}/versions/` : `versions/${row.id}/`;
-      const payload = !row ? { code: data.get("code"), kind: data.get("kind"), draft: body }
+      const payload = !row ? { code: data.get("code"), kind: data.get("kind"), specialty: data.get("specialty"), draft: body }
         : mode === "new-version" ? body : { ...body, expected_revision: row.revision };
       void cmd.run(signal => writeLab<CatalogueVersion>("catalogue/" + path, payload, signal,
         { facilityWide: true, method: mode === "edit-version" ? "PATCH" : "POST" }), done);
     }}>
       <div className="lab-fields">
         {!row && <><label>Test code<TextInput name="code" maxLength={32} required /></label>
-          <label>Kind<SelectInput name="kind"><option value="single">Test</option><option value="panel">Panel</option></SelectInput></label></>}
+          <label>Kind<SelectInput name="kind"><option value="single">Test</option><option value="panel">Panel</option></SelectInput></label>
+          <label>Result type<SelectInput name="specialty"><option value="">Ordinary values</option><option value="culture">Culture (microbiology)</option><option value="histopathology">Histopathology</option></SelectInput></label></>}
         <label>Name<TextInput name="name" defaultValue={row?.name} required /></label>
         <label>Category UUID<TextInput name="category_id" defaultValue={row?.category_id} pattern="[0-9a-fA-F-]{36}" required /></label>
         <label>Performing department ID<TextInput name="department_id" defaultValue={row?.department_id} type="number" min={1} required /></label>
         <label>Method code<TextInput name="method" defaultValue={row?.method} /></label>
         <label>Instructions<TextInput name="instructions" defaultValue={row?.instructions} maxLength={1000} /></label>
       </div>
-      <p>Use the catalogue API definition arrays for the approved synthetic configuration.</p>
+      <p>Use the catalogue API definition arrays for the approved synthetic configuration. A culture or histopathology test can leave the parameters empty.</p>
       <div className="lab-fields">{nestedFields.map(field => <label key={field}>{words(field)} (JSON array)
         <textarea name={field} rows={4} className="text-input" required spellCheck={false}
           defaultValue={JSON.stringify((row?.[field] ?? []).map(entry =>
