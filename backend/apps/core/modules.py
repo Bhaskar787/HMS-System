@@ -121,6 +121,11 @@ def set_module_enabled(facility: Facility, module_code: str, is_enabled: bool) -
         blocker = support_blocker(facility, module_code)
         if blocker:
             raise ModuleLockedError(blocker)
+    if module_code in ("edge", "ai_pilots") and not is_enabled:
+        from apps.platform_ops.selectors import module_blocker as platform_blocker
+        blocker = platform_blocker(facility, module_code)
+        if blocker:
+            raise ModuleLockedError(blocker)
     flag.is_enabled = is_enabled
     flag.save(update_fields=["is_enabled", "updated_at"])
     return flag

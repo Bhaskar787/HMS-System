@@ -14,6 +14,7 @@ from apps.charges.services import capture_charge, release_source
 from apps.core.audit import record_security_event
 from apps.core.models import Department
 from apps.core.services import next_number
+from apps.platform_ops.outbox import emit_event
 from apps.portal.local_sms import allowed_phone
 from apps.portal.models import PatientAccount, SyntheticPortalProvenance
 from apps.portal.otp import keyed
@@ -214,6 +215,7 @@ def submit(request, payload):
     _capture_charges(order, plans)
     LabCommandReceipt.objects.create(order=order, **receipt_fields)
     _audit(request, order, "submitted")
+    emit_event(facility=order.facility, event_type="order.placed", aggregate_type="lab_order", aggregate_id=order.pk, payload={"accession": order.accession, "priority": order.priority, "status": order.status})
     return order, True
 
 

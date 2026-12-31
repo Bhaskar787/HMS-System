@@ -2,7 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../features/auth/AuthProvider";
-import { canAccessOwnPractitionerSetup, canUseQueue, canManagePatientAccess, canViewOwnClinicSessions, canOpenBloodBank, canOpenClaims, canOpenEmergency, canOpenFinance, canOpenHr, canOpenIcu, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenRadiology, canOpenReports, canOpenSupport, canOpenTheatre, hasPermission, isModuleEnabled } from "../features/auth/access";
+import { canAccessOwnPractitionerSetup, canUseQueue, canManagePatientAccess, canViewOwnClinicSessions, canOpenBloodBank, canOpenClaims, canOpenEmergency, canOpenFinance, canOpenHr, canOpenIcu, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenPlatform, canOpenRadiology, canOpenReports, canOpenSupport, canOpenTheatre, hasPermission, isModuleEnabled } from "../features/auth/access";
 import { routes, staffReturnPath } from "./routePaths";
 import { canAccessAdminFeatures } from "./workspaceAccess";
 
@@ -109,6 +109,11 @@ export function FinanceRoute() {
 export function ReportsRoute() {
   const { user } = useAuth();
   return canOpenReports(user) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
+}
+
+export function PlatformRoute() {
+  const { user } = useAuth();
+  return canOpenPlatform(user) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
 }
 
 export function AdminFeatureAccessRoute() {

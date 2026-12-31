@@ -128,4 +128,9 @@ urlpatterns = [
     path("api/v1/narcotics/", include("apps.pharmacy.narcotics_urls")),
     path("api/v1/hr/", include("apps.hr.urls")),
     path("api/v1/support/", include("apps.support.urls")),
+    path("api/v1/outbox/", include("apps.platform_ops.urls_outbox")),
+    path("api/v1/edge/", include("apps.platform_ops.urls_edge")),
+    path("api/v1/fhir/r4/", include("apps.platform_ops.urls_fhir")),
+    path("fhir/r4/", include("apps.platform_ops.urls_fhir_alias")),
+    path("api/v1/ai/", include("apps.platform_ops.urls_ai")),
 ]

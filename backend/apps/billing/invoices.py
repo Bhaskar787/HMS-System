@@ -5,6 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.charges import services as charges
+from apps.platform_ops.outbox import emit_event
 from apps.charges.models import PendingCharge
 from apps.core.services import next_number
 from apps.ipd.models import Admission
@@ -264,6 +265,7 @@ def finalise(*, facility, invoice_id, version, user, request=None, now=None) -> 
     invoice.save()
     audit(request, user, facility, "billing.invoice.finalised", "invoice", invoice.pk, number=invoice.number, total=str(invoice.total),
           discount=str(invoice.discount))
+    emit_event(facility=facility, event_type="invoice.finalised", aggregate_type="invoice", aggregate_id=invoice.pk, payload={"number": invoice.number, "kind": invoice.kind, "total": str(invoice.total)})
     return invoice
 
 

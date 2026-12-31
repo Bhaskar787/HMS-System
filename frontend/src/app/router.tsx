@@ -2,7 +2,7 @@
 import { createBrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
-import { AdminFeatureAccessRoute, AuthenticatedRoute, BloodBankRoute, ClaimsRoute, EmergencyRoute, FacilityAuditRoute, FinanceRoute, HrRoute, IcuRoute, InpatientsRoute, MicrobiologyRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, RadiologyRoute, ReportsRoute, SupportRoute, SystemSuperuserRoute, TheatreRoute } from "./RouteGuards";
+import { AdminFeatureAccessRoute, AuthenticatedRoute, BloodBankRoute, ClaimsRoute, EmergencyRoute, FacilityAuditRoute, FinanceRoute, HrRoute, IcuRoute, InpatientsRoute, MicrobiologyRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, PlatformRoute, QueuePermissionRoute, PublicOnlyRoute, RadiologyRoute, ReportsRoute, SupportRoute, SystemSuperuserRoute, TheatreRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
 import { routes, staffReturnPath } from "./routePaths";
 
@@ -74,6 +74,7 @@ const StoresWorkspacePage = lazy(() => import("../features/stores/StoresWorkspac
 const PharmacyWorkspacePage = lazy(() => import("../features/pharmacy/PharmacyWorkspacePage"));
 const NarcoticsPage = lazy(() => import("../features/pharmacy/NarcoticsPage"));
 const SupportWorkspacePage = lazy(() => import("../features/support/SupportWorkspacePage"));
+const PlatformWorkspacePage = lazy(() => import("../features/platform/PlatformWorkspacePage"));
 
 const DashboardPage = lazy(() => import("./DashboardPage"));
 
@@ -211,6 +212,9 @@ export const router = createBrowserRouter([
       { element: <PermissionRoute permission="narcotics.read" />, children: [{ path: routes.narcotics, element: <NarcoticsPage /> }] },
     ] },
     { element: <SupportRoute />, children: [{ path: routes.support, element: <SupportWorkspacePage /> }] },
+    { element: <PlatformRoute />, children: [
+      { path: routes.platform, element: <PlatformWorkspacePage /> },
+    ] },
     { element: <OwnPractitionerSetupRoute />, children: [
       { path: routes.myClinicalSetup, element: <DoctorSetupPage scope="self" /> },
       { path: routes.myClinicalSetupWorkflow, element: <DoctorSetupPage scope="self" /> },

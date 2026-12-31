@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     "apps.call_centre",
     "apps.hr",
     "apps.support",
+    "apps.platform_ops",
 ]
 
 MIDDLEWARE = [

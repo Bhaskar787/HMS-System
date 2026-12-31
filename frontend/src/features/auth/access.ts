@@ -75,6 +75,26 @@ export function canOpenSupport(user: Me | null): boolean {
   return SUPPORT_MODULES.some((moduleCode) => isModuleEnabled(user, moduleCode) && hasPermission(user, `${moduleCode}.read`));
 }
 
+export function canOpenOutbox(user: Me | null): boolean {
+  return isModuleEnabled(user, "outbox") && hasPermission(user, "outbox.read");
+}
+
+export function canOpenEdge(user: Me | null): boolean {
+  return isModuleEnabled(user, "edge") && hasPermission(user, "edge.read");
+}
+
+export function canOpenFhir(user: Me | null): boolean {
+  return isModuleEnabled(user, "fhir") && hasPermission(user, "fhir.read");
+}
+
+export function canOpenAiPilots(user: Me | null): boolean {
+  return isModuleEnabled(user, "ai_pilots") && hasPermission(user, "ai_pilots.read");
+}
+
+export function canOpenPlatform(user: Me | null): boolean {
+  return canOpenOutbox(user) || canOpenEdge(user) || canOpenFhir(user) || canOpenAiPilots(user);
+}
+
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
     user
