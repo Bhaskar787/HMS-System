@@ -128,7 +128,7 @@ ENUMS = {
     "MealSlot": choices_for("apps.support.models", "MealDelivery", "MealSlot"),
     "MealDeliveryStatus": choices_for("apps.support.models", "MealDelivery", "Status"),
     "MealDeliveryActionStatus": (("delivered", "Delivered"), ("skipped", "Skipped")),
-    "CleaningTaskPriority": choices_for("apps.support.models", "CleaningTask", "Priority"),
+    # CleaningTaskPriority shares identical choices with ImagingOrderPriority.
     "CleaningTaskStatus": choices_for("apps.support.models", "CleaningTask", "Status"),
     "CleaningTaskNextStatus": (("in_progress", "In progress"), ("completed", "Completed"), ("verified", "Verified")),
     "CleaningTaskSource": choices_for("apps.support.models", "CleaningTask", "Source"),

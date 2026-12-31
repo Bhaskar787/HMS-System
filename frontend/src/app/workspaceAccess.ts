@@ -1,4 +1,4 @@
-import { canOpenBloodBank, canOpenClaims, canOpenEmergency, canOpenFinance, canOpenHr, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenPlatform, canOpenRadiology, canOpenReports, canOpenSupport, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
+import { canOpenAiPilots, canOpenBloodBank, canOpenClaims, canOpenEdge, canOpenEmergency, canOpenFhir, canOpenFinance, canOpenHr, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenOutbox, canOpenPlatform, canOpenRadiology, canOpenReports, canOpenSupport, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
