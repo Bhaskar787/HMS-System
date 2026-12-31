@@ -2,13 +2,13 @@ import { bookingKey, clearBookingKey } from "../../shared/api/bookingIntent";
 import { ConfirmDialog } from "../../shared/components/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { CalendarDays, ChevronRight, CircleUserRound, Clock3, FileText, LogOut, Stethoscope } from "lucide-react";
+import { CalendarDays, ChevronRight, CircleUserRound, Clock3, CreditCard, FileText, LogOut, Share2, Stethoscope, Ticket, Video } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError } from "../../shared/api/session";
 import { formatHospitalTime } from "../../shared/formatting";
-import { portalAppointmentActions } from "./portalPresentation";
+import { canJoinTeleconsult, portalAppointmentActions, portalP3Sections } from "./portalPresentation";
 import { usePortalAuth } from "./PortalProvider";
-import { portalAppointments, portalBook, portalCancel, portalDoctors, portalPay, portalSlots, type PortalAppointment, type PortalDoctor, type PortalSlot } from "./api";
+import { portalAppointments, portalBook, portalCancel, portalDoctors, portalPay, portalSlots, portalTeleconsultJoin, type PortalAppointment, type PortalDoctor, type PortalSlot } from "./api";
 
 const EMPTY_SLOTS: PortalSlot[] = [];
 
@@ -70,9 +70,10 @@ export function PortalGuard() {
 function PortalLayout() {
   const { patient, signOut, capabilities } = usePortalAuth();
   const navigate = useNavigate();
+  const sections = portalP3Sections(capabilities);
   return <div className="portal-app">
     <a className="skip-link" href="#portal-main-content">Skip to main content</a>
-    <header className="portal-topbar"><Link className="portal-brand" to="/portal"><span className="portal-brand-mark">+</span><span>Carepoint<small>Patient portal</small></span></Link><nav className="portal-nav"><NavLink end to="/portal">Overview</NavLink>{capabilities?.booking_available && <NavLink to="/portal/book">Book appointment</NavLink>}<NavLink to="/portal/appointments">My appointments</NavLink>{capabilities?.lab_reports_available && <NavLink to="/portal/reports">My Reports</NavLink>}</nav><div className="portal-user"><span className="portal-avatar"><CircleUserRound size={20}/></span><span className="portal-user-name">{patient?.name}<small>{patient?.uhid}</small></span><button className="portal-signout" onClick={() => { const result = signOut(); navigate("/login", { replace: true, state: { audience: "patient" } }); void result.catch(() => toast.error("Signed out locally. Server revocation could not be confirmed.")); }} aria-label="Sign out"><LogOut size={17}/></button></div></header>
+    <header className="portal-topbar"><Link className="portal-brand" to="/portal"><span className="portal-brand-mark">+</span><span>Carepoint<small>Patient portal</small></span></Link><nav className="portal-nav"><NavLink end to="/portal">Overview</NavLink>{capabilities?.booking_available && <NavLink to="/portal/book">Book appointment</NavLink>}<NavLink to="/portal/appointments">My appointments</NavLink>{sections.queue && <NavLink to="/portal/queue">Queue</NavLink>}{sections.payments && <NavLink to="/portal/payments">Payments</NavLink>}{capabilities?.lab_reports_available && <NavLink to="/portal/reports">My Reports</NavLink>}<NavLink to="/portal/share">Share records</NavLink></nav><div className="portal-user"><span className="portal-avatar"><CircleUserRound size={20}/></span><span className="portal-user-name">{patient?.name}<small>{patient?.uhid}</small></span><button className="portal-signout" onClick={() => { const result = signOut(); navigate("/login", { replace: true, state: { audience: "patient" } }); void result.catch(() => toast.error("Signed out locally. Server revocation could not be confirmed.")); }} aria-label="Sign out"><LogOut size={17}/></button></div></header>
     <main id="portal-main-content" tabIndex={-1} className="portal-main"><Outlet /></main>
     <footer className="portal-footer"><span>Carepoint · Patient portal</span><span>For emergencies, call your local emergency service or hospital.</span></footer>
   </div>;
@@ -80,13 +81,14 @@ function PortalLayout() {
 
 export function PortalHomePage() {
   const { patient, capabilities } = usePortalAuth();
+  const sections = portalP3Sections(capabilities);
   const [items, setItems] = useState<PortalAppointment[]>([]);
   const [error, setError] = useState("");
   useEffect(() => { portalAppointments().then(p => setItems(p.results)).catch(e => setError(e.message)); }, []);
   const next = useMemo(() => items.filter(x => ["booked", "held"].includes(x.status)).sort((a,b) => a.start_at.localeCompare(b.start_at))[0], [items]);
   return <>
     <section className="portal-welcome"><div><p className="portal-eyebrow">PATIENT DASHBOARD</p><h1>Hello, {patient?.name?.split(" ")[0] ?? "there"}</h1><p>{capabilities?.lab_reports_available ? "Manage appointments and review your laboratory reports." : "Manage your appointments and plan your next visit."}</p></div><span className="portal-welcome-icon"><Stethoscope size={32}/></span></section>
-    <div className="portal-quick-grid">{capabilities?.booking_available && <Link className="portal-quick-card" to="/portal/book"><span className="portal-quick-icon"><CalendarDays/></span><strong>Book an appointment</strong><span>Find a doctor and choose a time <ChevronRight size={16}/></span></Link>}<Link className="portal-quick-card" to="/portal/appointments"><span className="portal-quick-icon"><Clock3/></span><strong>My appointments</strong><span>View or manage your visits <ChevronRight size={16}/></span></Link>{capabilities?.lab_reports_available && <Link className="portal-quick-card" to="/portal/reports"><span className="portal-quick-icon"><FileText/></span><strong>My Reports</strong><span>View available laboratory reports <ChevronRight size={16}/></span></Link>}</div>
+    <div className="portal-quick-grid">{capabilities?.booking_available && <Link className="portal-quick-card" to="/portal/book"><span className="portal-quick-icon"><CalendarDays/></span><strong>Book an appointment</strong><span>Find a doctor and choose a time <ChevronRight size={16}/></span></Link>}<Link className="portal-quick-card" to="/portal/appointments"><span className="portal-quick-icon"><Clock3/></span><strong>My appointments</strong><span>View or manage your visits <ChevronRight size={16}/></span></Link>{sections.queue && <Link className="portal-quick-card" to="/portal/queue"><span className="portal-quick-icon"><Ticket/></span><strong>Live e-Token queue</strong><span>Check your walk-in queue position <ChevronRight size={16}/></span></Link>}{sections.payments && <Link className="portal-quick-card" to="/portal/payments"><span className="portal-quick-icon"><CreditCard/></span><strong>Payments & IP deposits</strong><span>Pay invoices or top up advance deposit <ChevronRight size={16}/></span></Link>}{capabilities?.lab_reports_available && <Link className="portal-quick-card" to="/portal/reports"><span className="portal-quick-icon"><FileText/></span><strong>My Reports</strong><span>View available laboratory reports <ChevronRight size={16}/></span></Link>}<Link className="portal-quick-card" to="/portal/share"><span className="portal-quick-icon"><Share2/></span><strong>Share records</strong><span>Create time-limited read-only links <ChevronRight size={16}/></span></Link></div>
     <section className="portal-panel"><div className="portal-panel-heading"><div><h2>Next appointment</h2><p>Your upcoming visit at a glance.</p></div><Link to="/portal/appointments">View all</Link></div>
       {error ? <ErrorNote>{error}</ErrorNote> : next ? <AppointmentCard item={next} /> : <div className="portal-empty"><CalendarDays size={25}/><strong>No upcoming appointment</strong><span>Choose a doctor and book a time that works for you.</span>{capabilities?.booking_available && <Link className="portal-secondary" to="/portal/book">Find a doctor</Link>}</div>}
     </section>
@@ -220,13 +222,16 @@ export function PortalAppointmentsPage() {
     portalAppointments(page).then(p => { if (active) { setItems(p.results); setTotal(p.count); setHasNext(Boolean(p.next)); setError(""); setLoading(false); } }).catch(e => { if (active) { setError(e.message); setLoading(false); } });
     return () => { active = false; };
   }, [page]);
-  async function act(id: number, action: "pay" | "cancel") {
+  async function act(id: number, action: "pay" | "cancel" | "teleconsult") {
     if (actionInFlight.current) return;
     actionInFlight.current = true;
     setBusyId(id); setError("");
     try {
       if (action === "pay") await portalPay(id);
-      else { await portalCancel(id); setCancelTarget(null); }
+      else if (action === "teleconsult") {
+        const res = await portalTeleconsultJoin(id);
+        if (res.teleconsult_url) window.open(res.teleconsult_url, "_blank", "noopener,noreferrer");
+      } else { await portalCancel(id); setCancelTarget(null); }
       await reload();
     }
     catch (e) { setError(e instanceof Error ? e.message : "Could not update appointment."); }
@@ -236,7 +241,7 @@ export function PortalAppointmentsPage() {
     <header className="portal-page-heading"><p className="portal-eyebrow">YOUR CARE</p><h1>My appointments</h1><p>Review your bookings and manage upcoming visits.</p></header>
     <section className="portal-panel"><div className="portal-panel-heading"><div><h2>Appointment history</h2><p>{total} {total === 1 ? "appointment" : "appointments"}</p></div>{capabilities?.booking_available && <Link className="portal-primary portal-inline-button" to="/portal/book">Book appointment</Link>}</div>
       {error && <ErrorNote>{error}</ErrorNote>}
-      {loading ? <p className="portal-muted" role="status">Loading appointments…</p> : !items.length ? <div className="portal-empty"><CalendarDays size={25}/><strong>No appointments yet</strong><span>Your booked visits will appear here.</span>{capabilities?.booking_available && <Link className="portal-secondary" to="/portal/book">Find a doctor</Link>}</div> : <div className="portal-appointment-list">{items.map(item => <article className="portal-appointment-row" key={item.id}><span className="portal-appointment-icon"><CalendarDays/></span><div className="portal-appointment-copy"><strong>{item.doctor}</strong><span>{item.department}</span><span>{dateInNepal(item.start_at)} · {timeInNepal(item.start_at)}–{timeInNepal(item.end_at)}</span>{item.status === "held" && item.hold_expires_at && <span className="portal-hold-expiry">Reserved until {timeInNepal(item.hold_expires_at)}</span>}</div><span className={`portal-status portal-status-${item.status}`}>{item.status.replaceAll("_", " ")}</span><div className="portal-appointment-actions">{portalAppointmentActions(item, capabilities).confirmDemo && <button type="button" className="portal-secondary" disabled={busyId !== null} onClick={() => void act(item.id, "pay")}>{busyId === item.id ? "Confirming…" : "Confirm demo booking"}</button>}{portalAppointmentActions(item, capabilities).cancel && <button type="button" className="portal-text-danger" aria-label={`Cancel appointment with ${item.doctor} on ${dateInNepal(item.start_at)}`} disabled={busyId !== null} onClick={() => setCancelTarget(item)}>Cancel</button>}</div></article>)}</div>}
+      {loading ? <p className="portal-muted" role="status">Loading appointments…</p> : !items.length ? <div className="portal-empty"><CalendarDays size={25}/><strong>No appointments yet</strong><span>Your booked visits will appear here.</span>{capabilities?.booking_available && <Link className="portal-secondary" to="/portal/book">Find a doctor</Link>}</div> : <div className="portal-appointment-list">{items.map(item => <article className="portal-appointment-row" key={item.id}><span className="portal-appointment-icon"><CalendarDays/></span><div className="portal-appointment-copy"><strong>{item.doctor}</strong><span>{item.department}</span><span>{dateInNepal(item.start_at)} · {timeInNepal(item.start_at)}–{timeInNepal(item.end_at)}</span>{item.status === "held" && item.hold_expires_at && <span className="portal-hold-expiry">Reserved until {timeInNepal(item.hold_expires_at)}</span>}{item.teleconsult_status && <span>Tele-consult: {item.teleconsult_status}{item.teleconsult_can_join ? " (join window open)" : " (outside join window)"}</span>}</div><span className={`portal-status portal-status-${item.status}`}>{item.status.replaceAll("_", " ")}</span><div className="portal-appointment-actions">{canJoinTeleconsult(item, capabilities) && <button type="button" className="portal-primary" disabled={busyId !== null} onClick={() => void act(item.id, "teleconsult")}><Video size={15}/> Join tele-consult</button>}{portalAppointmentActions(item, capabilities).confirmDemo && <button type="button" className="portal-secondary" disabled={busyId !== null} onClick={() => void act(item.id, "pay")}>{busyId === item.id ? "Confirming…" : "Confirm demo booking"}</button>}{portalAppointmentActions(item, capabilities).cancel && <button type="button" className="portal-text-danger" aria-label={`Cancel appointment with ${item.doctor} on ${dateInNepal(item.start_at)}`} disabled={busyId !== null} onClick={() => setCancelTarget(item)}>Cancel</button>}</div></article>)}</div>}
     </section>
     <div className="portal-actions"><span>Page {page} · {total} appointments</span><button type="button" className="portal-secondary" disabled={loading || busyId !== null || page <= 1} onClick={() => { setLoading(true); setError(""); setPage(p => p - 1); }}>Previous</button><button type="button" className="portal-secondary" disabled={loading || busyId !== null || !hasNext} onClick={() => { setLoading(true); setError(""); setPage(p => p + 1); }}>Next</button></div>
     <ConfirmDialog open={Boolean(cancelTarget)} title="Cancel this appointment?" description={cancelTarget ? `Your ${dateInNepal(cancelTarget.start_at)} at ${timeInNepal(cancelTarget.start_at)} booking with ${cancelTarget.doctor} will be released.` : undefined} cancelLabel="Keep appointment" confirmLabel={busyId !== null ? "Cancelling…" : "Yes, cancel appointment"} confirmDisabled={busyId !== null} onCancel={() => { if (busyId === null) setCancelTarget(null); }} onConfirm={() => { if (cancelTarget) void act(cancelTarget.id, "cancel"); }} />

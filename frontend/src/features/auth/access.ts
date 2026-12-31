@@ -69,6 +69,12 @@ export function canOpenHr(user: Me | null): boolean {
     && ["read", "write", "approve", "configure", "roster", "attendance_ingest", "payroll_run", "payroll_approve"].some((action) => hasPermission(user, `hr.${action}`));
 }
 
+export const SUPPORT_MODULES = ["cssd", "dietary", "housekeeping", "ambulance", "biomedical", "mrd", "feedback"] as const;
+
+export function canOpenSupport(user: Me | null): boolean {
+  return SUPPORT_MODULES.some((moduleCode) => isModuleEnabled(user, moduleCode) && hasPermission(user, `${moduleCode}.read`));
+}
+
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
     user

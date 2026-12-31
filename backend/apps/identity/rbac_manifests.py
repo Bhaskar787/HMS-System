@@ -173,7 +173,7 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
     ModuleRBACManifest(
         module="feedback",
         role_levels={
-            "Front office": "read",
+            "Front office": "write",
             "Hospital administrator": "write",
         },
     ),
@@ -555,11 +555,17 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
     ),
     ModuleRBACManifest(
         module="cssd",
-        role_levels={"Hospital administrator": "write"},
+        role_levels={
+            "Nurse": "read",
+            "Hospital administrator": "write",
+        },
     ),
     ModuleRBACManifest(
         module="dietary",
-        role_levels={"Nurse": "write", "Hospital administrator": "read"},
+        role_levels={
+            "Nurse": "write",
+            "Hospital administrator": "write",
+        },
     ),
     ModuleRBACManifest(
         module="housekeeping",
@@ -567,11 +573,17 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
     ),
     ModuleRBACManifest(
         module="ambulance",
-        role_levels={"Hospital administrator": "write"},
+        role_levels={
+            "Front office": "write",
+            "Hospital administrator": "write",
+        },
     ),
     ModuleRBACManifest(
         module="biomedical",
-        role_levels={"Hospital administrator": "write"},
+        role_levels={
+            "Nurse": "read",
+            "Hospital administrator": "write",
+        },
     ),
     ModuleRBACManifest(
         module="mrd",

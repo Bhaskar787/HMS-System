@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import lab_report_views, otp_views, views, lifecycle_views
+from . import lab_report_views, otp_views, p3_views, views, lifecycle_views
 
 urlpatterns = [
     path("lab-reports/", lab_report_views.PortalLabReportsView.as_view(), name="portal-lab-reports"),
@@ -23,4 +23,14 @@ urlpatterns = [
     path("appointments/<int:appointment_id>/", views.my_appointment, name="portal-appointment"),
     path("appointments/<int:appointment_id>/cancel/", views.cancel_my_appointment, name="portal-appointment-cancel"),
     path("appointments/<int:appointment_id>/pay/", views.pay_my_appointment, name="portal-appointment-pay"),
+    path("appointments/<int:appointment_id>/teleconsult/", p3_views.teleconsult_detail, name="portal-appointment-teleconsult"),
+    path("appointments/<int:appointment_id>/teleconsult/join/", p3_views.teleconsult_join, name="portal-appointment-teleconsult-join"),
+    path("appointments/<int:appointment_id>/teleconsult/configure/", p3_views.configure_teleconsult, name="portal-appointment-teleconsult-configure"),
+    path("billing/", p3_views.billing_summary, name="portal-billing-summary"),
+    path("billing/invoices/<uuid:invoice_id>/pay/", p3_views.pay_invoice, name="portal-invoice-pay"),
+    path("billing/deposits/topup/", p3_views.topup_deposit, name="portal-deposit-topup"),
+    path("queue-tokens/", p3_views.queue_tokens, name="portal-queue-tokens"),
+    path("share-links/", p3_views.share_links, name="portal-share-links"),
+    path("share-links/<uuid:link_id>/revoke/", p3_views.revoke_share_link, name="portal-share-link-revoke"),
+    path("shared/<str:token>/", p3_views.shared_record_public, name="portal-shared-record"),
 ]
