@@ -171,7 +171,7 @@ export default function WalkInDeskPage() {
   const today = kathmanduToday();
 
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care · Queue" title="Walk-in tickets" description="Give walk-in patients a token for the doctor's next walk-in session, then check them in, cancel or reprint." />
+    <PageHeader title="Walk-in tickets" description="Give walk-in patients a token for the doctor's next walk-in session, then check them in, cancel or reprint." />
     {discoveryState === "loading" && <p role="status">Loading walk-in sessions…</p>}
     {discoveryState === "denied" && <FeedbackMessage kind="error">You do not have access to walk-in discovery.</FeedbackMessage>}
     {discoveryState === "error" && <FeedbackMessage kind="error">Could not load walk-in sessions. Please try again.</FeedbackMessage>}

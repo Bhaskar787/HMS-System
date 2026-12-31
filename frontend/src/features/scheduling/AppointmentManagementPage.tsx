@@ -269,7 +269,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
 
   if (mode === "book") return <div className="page-stack appointment-workflow">
     <Link className="appointment-back" to={routes.appointments}><ArrowLeft size={16}/> Back to appointments</Link>
-    <PageHeader eyebrow="Patient care · Scheduling" title={rescheduleId ? "Reschedule appointment" : "Book an appointment"} description="Choose a doctor to see available times in Nepal time." />
+    <PageHeader title={rescheduleId ? "Reschedule appointment" : "Book an appointment"} description="Choose a doctor to see available times in Nepal time." />
     {!validReschedule && <FeedbackMessage kind="error">Invalid appointment reference.</FeedbackMessage>}
     {uncertain && <div className="card" role="status">
       <p>We couldn’t confirm whether your booking went through. Check or retry the same request without creating a duplicate.</p>
@@ -358,10 +358,7 @@ function AppointmentWorkspace({ mode }: { mode: "list" | "book" }) {
   const filtered = Boolean(filters.department || filters.doctor || filters.status || filters.patient);
   const clearFilters = () => { setFilters(noFilters); setPatientText(""); };
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care · Scheduling" title="Appointments" />
-    {canBook && <div className="appointment-page-tools">
-      <Link className="appointment-primary-link" to={routes.appointmentBook}><CalendarPlus size={17}/> Find appointment time</Link>
-    </div>}
+    <PageHeader title="Appointments" actions={canBook && <Link className="button button-primary" to={routes.appointmentBook}><CalendarPlus size={17}/> Find appointment time</Link>} />
     {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
     <section className="card appointment-list" aria-labelledby="appointment-list-title">
       <div className="appointment-list-header appointment-day-header">

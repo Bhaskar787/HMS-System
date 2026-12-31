@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { Inbox } from "lucide-react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 
 export function Icon({ name, size = 18 }: { name: "home" | "patients" | "search" | "calendar" | "shield" | "settings" | "menu" | "chevron" | "logout" | "user"; size?: number }) {
@@ -37,16 +38,17 @@ export function SelectInput({ className = "", ...props }: SelectHTMLAttributes<H
   return <select className={`select-input ${className}`.trim()} {...props} />;
 }
 
-export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "success" | "warning" | "info" }) {
+export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "success" | "warning" | "info" | "danger" }) {
   return <span className={`badge badge-${tone}`}>{children}</span>;
 }
 
 export function EmptyState({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
-  return <div className="empty-state"><span className="empty-state-icon"><Icon name="calendar" size={22}/></span><h3>{title}</h3><p>{description}</p>{action}</div>;
+  return <div className="empty-state"><span className="empty-state-icon"><Inbox size={22} aria-hidden="true"/></span><h3>{title}</h3><p>{description}</p>{action}</div>;
 }
 
 export function LoadingState({ label = "Loading…" }: { label?: string }) {
-  return <div className="loading-state" role="status"><span className="spinner"/>{label}</div>;
+  return <div className="skeleton-state" role="status"><span className="sr-only">{label}</span>
+    {[0, 1, 2, 3].map((row) => <span className="skeleton-row" aria-hidden="true" key={row}><span className="skeleton"/><span className="skeleton"/><span className="skeleton"/></span>)}</div>;
 }
 
 export function SearchField({ label, className = "", ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {

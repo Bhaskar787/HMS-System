@@ -3,7 +3,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { hasPermission } from "../auth/access";
 import { searchPatients, type PatientSearchResult } from "../patients/api";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
-import { Badge, Button, Card, PageHeader } from "../../shared/components/ui";
+import { Badge, Button, Card, PageHeader, LoadingState  } from "../../shared/components/ui";
 import {
   collectDonation, completeTransfusion, createBloodRequest, createDonor,
   discardComponent, fetchBbSettings, fetchBloodRequests, fetchComponents,
@@ -17,6 +17,12 @@ import {
   bloodGroupLabel, canCrossmatchUnit, canReleaseUnit, componentTypeLabel,
   expiryAlertCounts, unitStatusTone,
 } from "./presentation";
+
+// A crossmatch result has no safe default: the technician must choose each one, for each unit.
+const NO_RESULT = { major: "", minor: "" };
+// The same holds for donor checks and infection tests: all-negative markers can release a unit for use.
+const NO_SCREENING = { haemoglobin_g_dl: "", bp_systolic: "", bp_diastolic: "", weight_kg: "", questionnaire: "", outcome: "", deferred_reason: "" };
+const NO_MARKERS = { hiv_status: "", hbv_status: "", hcv_status: "", syphilis_status: "", malaria_status: "" };
 
 type Tab = "requests" | "inventory" | "donors" | "alerts" | "settings";
 
@@ -48,21 +54,15 @@ export default function BloodBankPage() {
     patient_id: "", component_type: "prbc", units_requested: "1", urgency: "routine",
     patient_abo: "O", patient_rh: "pos", indication: "",
   });
-  const [cmForm, setCmForm] = useState({ request_id: "", component_id: "", major_compatible: true, minor_compatible: true });
+  const [cmForm, setCmForm] = useState({ request_id: "", component_id: "", ...NO_RESULT });
   const [issuedTo, setIssuedTo] = useState("Ward / OT");
 
   const [donorForm, setDonorForm] = useState({ full_name: "", phone: "", abo_group: "O", rh_factor: "pos", age_years: "28" });
-  const [screenForm, setScreenForm] = useState({
-    donor_id: "", haemoglobin_g_dl: "13.5", bp_systolic: "120", bp_diastolic: "80",
-    weight_kg: "65", questionnaire_passed: true, passed: true, deferred_reason: "",
-  });
+  const [screenForm, setScreenForm] = useState({ donor_id: "", ...NO_SCREENING });
   const [donateForm, setDonateForm] = useState({
     donor_id: "", screening_id: "", volume_ml: "450", component_type: "prbc", comp_volume_ml: "280", expires_at: "",
   });
-  const [ttiForm, setTtiForm] = useState({
-    donation_id: "", hiv_status: "negative", hbv_status: "negative", hcv_status: "negative",
-    syphilis_status: "negative", malaria_status: "negative",
-  });
+  const [ttiForm, setTtiForm] = useState({ donation_id: "", ...NO_MARKERS });
   const [reactionForm, setReactionForm] = useState({
     transfusion_id: "", severity: "mild", reaction_type: "", symptoms: "", action_taken: "", stop_transfusion: false,
   });
@@ -124,11 +124,10 @@ export default function BloodBankPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="DIAGNOSTICS · BLOOD BANK"
         title="Blood bank & transfusion"
         description="Donor screening, TTI quarantine, component inventory, crossmatch reservation, issue billing, and haemovigilance."
       />
-      <div className="rbac-tabs" role="tablist" aria-label="Blood bank sections">
+      <div className="tabs" role="tablist" aria-label="Blood bank sections">
         {([
           ["requests", "Requests & issue"],
           ["inventory", "Component inventory"],
@@ -145,7 +144,7 @@ export default function BloodBankPage() {
 
       {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
       {notice && <FeedbackMessage kind="notice">{notice}</FeedbackMessage>}
-      {loading && <Card><p className="loading-state" role="status">Loading blood bank workspace…</p></Card>}
+      {loading && <Card><LoadingState label="Loading blood bank workspace…" /></Card>}
 
       {!loading && tab === "requests" && (
         <>
@@ -220,13 +219,14 @@ export default function BloodBankPage() {
                 e.preventDefault();
                 void runAction(() => performCrossmatch(cmForm.request_id, {
                   component_id: cmForm.component_id,
-                  major_compatible: cmForm.major_compatible,
-                  minor_compatible: cmForm.minor_compatible,
-                }).then(() => setCmForm((f) => ({ ...f, component_id: "" }))), "Crossmatch recorded.");
+                  major_compatible: cmForm.major === "yes",
+                  minor_compatible: cmForm.minor === "yes",
+                }).then(() => setCmForm((f) => ({ ...f, component_id: "", ...NO_RESULT }))),
+                  cmForm.major === "yes" && cmForm.minor === "yes" ? "Crossmatch recorded as compatible. Unit reserved." : "Crossmatch recorded as incompatible. Unit not reserved.");
               }}>
                 <label>
                   Open request
-                  <select required value={cmForm.request_id} onChange={(e) => setCmForm({ ...cmForm, request_id: e.target.value, component_id: "" })}>
+                  <select required value={cmForm.request_id} onChange={(e) => setCmForm({ ...cmForm, request_id: e.target.value, component_id: "", ...NO_RESULT })}>
                     <option value="">Select request</option>
                     {requests.filter((r) => r.status !== "issued" && r.status !== "cancelled").map((r) => (
                       <option key={r.id} value={r.id}>{r.request_number} · {r.patient_uhid} ({componentTypeLabel(r.component_type)}, {bloodGroupLabel(r.patient_abo, r.patient_rh)})</option>
@@ -235,7 +235,7 @@ export default function BloodBankPage() {
                 </label>
                 <label>
                   Available TTI-cleared component
-                  <select required value={cmForm.component_id} onChange={(e) => setCmForm({ ...cmForm, component_id: e.target.value })}>
+                  <select required value={cmForm.component_id} onChange={(e) => setCmForm({ ...cmForm, component_id: e.target.value, ...NO_RESULT })}>
                     <option value="">Select component</option>
                     {components
                       .filter((c) => {
@@ -247,8 +247,22 @@ export default function BloodBankPage() {
                       ))}
                   </select>
                 </label>
-                <label className="check-option"><input type="checkbox" checked={cmForm.major_compatible} onChange={(e) => setCmForm({ ...cmForm, major_compatible: e.target.checked })} />Major compatible</label>
-                <label className="check-option"><input type="checkbox" checked={cmForm.minor_compatible} onChange={(e) => setCmForm({ ...cmForm, minor_compatible: e.target.checked })} />Minor compatible</label>
+                <label>
+                  Major crossmatch result
+                  <select required value={cmForm.major} onChange={(e) => setCmForm({ ...cmForm, major: e.target.value })}>
+                    <option value="">Select result</option>
+                    <option value="yes">Compatible</option>
+                    <option value="no">Incompatible</option>
+                  </select>
+                </label>
+                <label>
+                  Minor crossmatch result
+                  <select required value={cmForm.minor} onChange={(e) => setCmForm({ ...cmForm, minor: e.target.value })}>
+                    <option value="">Select result</option>
+                    <option value="yes">Compatible</option>
+                    <option value="no">Incompatible</option>
+                  </select>
+                </label>
                 <div className="form-actions"><Button type="submit">Record crossmatch</Button></div>
               </form>
             </Card>
@@ -403,18 +417,19 @@ export default function BloodBankPage() {
                     bp_systolic: Number(screenForm.bp_systolic),
                     bp_diastolic: Number(screenForm.bp_diastolic),
                     weight_kg: screenForm.weight_kg,
-                    questionnaire_passed: screenForm.questionnaire_passed,
-                    passed: screenForm.passed,
-                    deferred_reason: screenForm.deferred_reason,
-                  }).then(() => undefined), "Donor screening recorded.");
+                    questionnaire_passed: screenForm.questionnaire === "yes",
+                    passed: screenForm.outcome === "yes",
+                    deferred_reason: screenForm.outcome === "no" ? screenForm.deferred_reason : "",
+                  }).then(() => setScreenForm({ donor_id: "", ...NO_SCREENING })), "Donor screening recorded.");
                 }}>
-                  <label>Donor<select required value={screenForm.donor_id} onChange={(e) => setScreenForm({ ...screenForm, donor_id: e.target.value })}><option value="">Select donor</option>{donors.map((d) => <option key={d.id} value={d.id}>{d.donor_code} · {d.full_name} ({d.deferral_status})</option>)}</select></label>
+                  <label>Donor<select required value={screenForm.donor_id} onChange={(e) => setScreenForm({ donor_id: e.target.value, ...NO_SCREENING })}><option value="">Select donor</option>{donors.map((d) => <option key={d.id} value={d.id}>{d.donor_code} · {d.full_name} ({d.deferral_status})</option>)}</select></label>
                   <label>Haemoglobin (g/dL)<input required value={screenForm.haemoglobin_g_dl} onChange={(e) => setScreenForm({ ...screenForm, haemoglobin_g_dl: e.target.value })} /></label>
                   <label>BP systolic<input type="number" required value={screenForm.bp_systolic} onChange={(e) => setScreenForm({ ...screenForm, bp_systolic: e.target.value })} /></label>
                   <label>BP diastolic<input type="number" required value={screenForm.bp_diastolic} onChange={(e) => setScreenForm({ ...screenForm, bp_diastolic: e.target.value })} /></label>
                   <label>Weight (kg)<input required value={screenForm.weight_kg} onChange={(e) => setScreenForm({ ...screenForm, weight_kg: e.target.value })} /></label>
-                  <label className="check-option"><input type="checkbox" checked={screenForm.passed} onChange={(e) => setScreenForm({ ...screenForm, passed: e.target.checked })} />Screening passed</label>
-                  <label>Deferral reason (if failed)<input value={screenForm.deferred_reason} onChange={(e) => setScreenForm({ ...screenForm, deferred_reason: e.target.value })} /></label>
+                  <label>Health questionnaire<select required value={screenForm.questionnaire} onChange={(e) => setScreenForm({ ...screenForm, questionnaire: e.target.value })}><option value="">Select result</option><option value="yes">Passed</option><option value="no">Failed</option></select></label>
+                  <label>Overall screening result<select required value={screenForm.outcome} onChange={(e) => setScreenForm({ ...screenForm, outcome: e.target.value })}><option value="">Select result</option><option value="yes">Passed</option><option value="no">Failed</option></select></label>
+                  {screenForm.outcome === "no" && <label>Deferral reason<input required value={screenForm.deferred_reason} onChange={(e) => setScreenForm({ ...screenForm, deferred_reason: e.target.value })} /></label>}
                   <div className="form-actions"><Button type="submit">Save screening</Button></div>
                 </form>
               </Card>
@@ -450,13 +465,14 @@ export default function BloodBankPage() {
                   void runAction(() => recordTti(ttiForm.donation_id, {
                     hiv_status: ttiForm.hiv_status, hbv_status: ttiForm.hbv_status, hcv_status: ttiForm.hcv_status,
                     syphilis_status: ttiForm.syphilis_status, malaria_status: ttiForm.malaria_status,
-                  }).then(() => undefined), "TTI screening recorded.");
+                  }).then(() => setTtiForm({ donation_id: "", ...NO_MARKERS })), "TTI screening recorded.");
                 }}>
-                  <label>Donation unit<select required value={ttiForm.donation_id} onChange={(e) => setTtiForm({ ...ttiForm, donation_id: e.target.value })}><option value="">Select unit</option>{donations.map((d) => <option key={d.id} value={d.id}>{d.unit_number} · {d.donor_name} ({d.tti_status})</option>)}</select></label>
+                  <label>Donation unit<select required value={ttiForm.donation_id} onChange={(e) => setTtiForm({ donation_id: e.target.value, ...NO_MARKERS })}><option value="">Select unit</option>{donations.map((d) => <option key={d.id} value={d.id}>{d.unit_number} · {d.donor_name} ({d.tti_status})</option>)}</select></label>
                   {(["hiv_status", "hbv_status", "hcv_status", "syphilis_status", "malaria_status"] as const).map((field) => (
                     <label key={field}>
                       {field.replace("_status", "").toUpperCase()}
-                      <select value={ttiForm[field]} onChange={(e) => setTtiForm({ ...ttiForm, [field]: e.target.value })}>
+                      <select required value={ttiForm[field]} onChange={(e) => setTtiForm({ ...ttiForm, [field]: e.target.value })}>
+                        <option value="">Select result</option>
                         <option value="negative">Negative</option>
                         <option value="reactive">Reactive (Quarantine)</option>
                         <option value="pending">Pending</option>

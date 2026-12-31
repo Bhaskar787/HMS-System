@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import LanguageSwitch from "../../shared/i18n/LanguageSwitch";
 
 const hospitalName = import.meta.env.VITE_HOSPITAL_NAME || "Carepoint";
 
@@ -9,5 +10,6 @@ export function AuthLayout({ children }: { children: ReactNode }) {
       <strong>{hospitalName}</strong>
     </div>
     <section className="auth-card">{children}</section>
+    <LanguageSwitch />
   </main>;
 }

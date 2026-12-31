@@ -1,3 +1,5 @@
+import LanguageSwitch from "../../shared/i18n/LanguageSwitch";
+import { patientSexLabel } from "../patients/patientFormatting";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CreditCard, Link2, RefreshCw, Share2, Ticket, Wallet } from "lucide-react";
@@ -108,7 +110,7 @@ export function PortalPaymentsPage() {
   return (
     <>
       <header className="portal-page-heading">
-        <p className="portal-eyebrow">BILLING & DEPOSITS</p>
+        <p className="portal-eyebrow">Billing & deposits</p>
         <h1>Payments & IP deposits</h1>
         <p>Pay outstanding hospital invoices or top up your inpatient deposit balance.</p>
       </header>
@@ -272,7 +274,7 @@ export function PortalQueuePage() {
   return (
     <>
       <header className="portal-page-heading">
-        <p className="portal-eyebrow">LIVE E-TOKEN QUEUE</p>
+        <p className="portal-eyebrow">Live e-token queue</p>
         <h1>My walk-in queue position</h1>
         <p>Check the token currently serving and how many patients are ahead of you.</p>
       </header>
@@ -382,7 +384,7 @@ export function PortalShareLinksPage() {
   return (
     <>
       <header className="portal-page-heading">
-        <p className="portal-eyebrow">RECORD SHARING</p>
+        <p className="portal-eyebrow">Record sharing</p>
         <h1>Time-limited share links</h1>
         <p>Create read-only links for another clinician or caregiver, and revoke them anytime.</p>
       </header>
@@ -480,6 +482,7 @@ export function PortalSharedRecordPage() {
     <div className="portal-app">
       <header className="portal-topbar">
         <span className="portal-brand"><span className="portal-brand-mark">+</span><span>Carepoint<small>Shared patient record</small></span></span>
+        <LanguageSwitch />
       </header>
       <main className="portal-main">
         {loading && <section className="portal-panel"><p className="portal-muted" role="status">Loading shared record…</p></section>}
@@ -492,10 +495,10 @@ export function PortalSharedRecordPage() {
         {!loading && payload && (
           <div className="portal-p3-stack">
             <section className="portal-panel">
-              <p className="portal-eyebrow">READ-ONLY SHARED RECORD ({payload.scope.toUpperCase()})</p>
+              <p className="portal-eyebrow">Read-only shared record ({payload.scope})</p>
               <h1>{payload.patient.name}</h1>
               <p className="portal-muted">
-                UHID: {payload.patient.uhid} · Sex: {payload.patient.sex} · DOB: {payload.patient.dob} · Expires: {formatHospitalDateTime(payload.expires_at)}
+                UHID: {payload.patient.uhid} · Sex: {patientSexLabel(payload.patient.sex)} · DOB: {payload.patient.dob} · Expires: {formatHospitalDateTime(payload.expires_at)}
               </p>
             </section>
 

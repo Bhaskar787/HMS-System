@@ -33,7 +33,7 @@ export default function CashierPage() {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const billing = isModuleEnabled(user, "billing") && hasPermission(user, "billing.read");
   return <div className="page-stack">
-    <PageHeader eyebrow="Billing" title="Cashier" description="Your cash drawer, receipts, refunds and handover." />
+    <PageHeader title="Cashier" description="Your cash drawer, receipts, refunds and handover." />
     {receipt && <ReceiptSlip receipt={receipt} onClose={() => setReceipt(null)} />}
     {works && billing && <Card className="er-stack"><h2>Take a payment or deposit</h2>
       <PatientPicker onPick={(patient) => navigate(`/billing/patients/${patient.id}`)} /></Card>}

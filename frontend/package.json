@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "node --test tests/*.test.mjs",
+    "i18n:check": "node i18n/keys.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

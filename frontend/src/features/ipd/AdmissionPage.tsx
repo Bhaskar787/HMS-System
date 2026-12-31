@@ -56,7 +56,7 @@ function Admission({ id }: { id: string }) {
   const show = (next: Tab) => { setTab(next); if (!opened.includes(next)) setOpened([...opened, next]); };
   const { patient } = data;
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care · Admission" title={patient.name}
+    <PageHeader title={patient.name}
       description={`${patient.uhid} · ${data.number} · ${patientSexLabel(patient.sex)}, ${ageText(patient.dob, patient.dob_is_estimated, now)}`}
       actions={<>{back}{data.is_my_patient && data.status !== "cancelled" && isModuleEnabled(user, "emr") && hasPermission(user, "emr.read")
         && <Link className="button button-primary" to={`/visits/${data.encounter_id}`}>Notes, tests and prescriptions</Link>}</>} />

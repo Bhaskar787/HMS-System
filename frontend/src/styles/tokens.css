@@ -1,0 +1,58 @@
+/* The design system in one place. Use these names in feature styles; do not write hex colours or pixel font sizes there.
+   Brand teal means "Carepoint" and "you can press this". Blue, green, amber and red only ever mean status. */
+:root {
+  /* Text */
+  --ink: #12272b;
+  --text: #2f464b;
+  --muted: #526a6f;
+  --on-brand: #fff;
+
+  /* Surfaces */
+  --canvas: #f2f6f6;
+  --surface: #fff;
+  --surface-2: #f6f9f9;
+  --surface-3: #e9efef;
+  --line: #d9e3e4;
+  --line-strong: #7f9498; /* control edges: 3:1 on white */
+
+  /* Brand */
+  --brand: #0b5c66;
+  --brand-hover: #084650;
+  --brand-soft: #e3f0f1;
+  --brand-line: #aed0d4;
+
+  /* Navigation */
+  --nav: #0a363d;
+  --nav-raised: #134952;
+  --nav-line: #1f545d;
+  --nav-text: #c8dcde;
+  --nav-muted: #93b4b8;
+  --marker: #f2b441; /* "you are here", nothing else */
+
+  /* Status: text, tint, edge */
+  --info: #2457a0;      --info-soft: #e8f0fb;    --info-line: #bdd2f0;
+  --success: #1a6638;   --success-soft: #e5f4ea; --success-line: #b5dac1;
+  --warning: #855000;   --warning-soft: #fdf2dc; --warning-line: #ebd09a;
+  --danger: #b3261e;    --danger-soft: #fdeceb;  --danger-line: #f0bfba;
+
+  /* Type: seven steps, 12px floor. --hms-text-scale is the reader's own text-size setting. */
+  --font-body: "Roboto", "Noto Sans Devanagari", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-body);
+  --font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --fs-xs: calc(12px * var(--hms-text-scale, 1));
+  --fs-sm: calc(13px * var(--hms-text-scale, 1));
+  --fs-md: calc(14px * var(--hms-text-scale, 1));
+  --fs-base: calc(16px * var(--hms-text-scale, 1));
+  --fs-lg: calc(18px * var(--hms-text-scale, 1));
+  --fs-xl: calc(22px * var(--hms-text-scale, 1));
+  --fs-2xl: calc(28px * var(--hms-text-scale, 1));
+
+  /* Shape and depth: controls are tighter than the panels that hold them */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --shadow-soft: 0 1px 2px rgba(10, 54, 61, .06);
+  --shadow: 0 12px 32px rgba(10, 54, 61, .16);
+  --ring: 0 0 0 3px rgba(11, 92, 102, .28);
+}

@@ -208,7 +208,6 @@ export default function ClaimsPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="REVENUE & INSURANCE"
         title="Insurance claims (HIB · SSF · Corporate)"
         description="Facility-configured schemes, policy enrollment, eligibility checks, pre-authorisations, claim packs, remittances and payer ageing."
       />

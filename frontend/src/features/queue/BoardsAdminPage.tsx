@@ -56,7 +56,7 @@ export default function BoardsAdminPage() {
   }
 
   return <div className="page-stack">
-    <PageHeader eyebrow="Administration · Queue" title="Waiting-hall boards"
+    <PageHeader title="Waiting-hall boards"
       description="A board is a TV screen in a department's waiting hall. It opens a link with a secret code and shows tokens and rooms only, never patient names." />
 
     <form className="card boards-create" onSubmit={(event) => void create(event)}>

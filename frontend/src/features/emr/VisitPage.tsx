@@ -45,7 +45,7 @@ export default function VisitPage() {
     && (hasPermission(user, "emr.write") || (isModuleEnabled(user, "nursing") && hasPermission(user, "nursing.write")));
 
   return <div className="page-stack emr-page">
-    <PageHeader eyebrow="Patient care · Visit record" title={encounter.patient_name}
+    <PageHeader title={encounter.patient_name}
       description={`${encounter.patient_uhid} · ${encounter.number} · ${encounter.doctor_name} · ${encounter.department_name}`}
       actions={encounter.walk_in_ticket_id && doctor ? <Link className="button button-secondary" to={routes.myQueue}>Back to my queue</Link>
         : encounter.source === "emergency" && canOpenEmergency(user) ? <Link className="button button-secondary" to={routes.emergency}>Back to emergency</Link>

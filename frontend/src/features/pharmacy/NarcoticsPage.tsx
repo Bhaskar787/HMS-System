@@ -31,7 +31,7 @@ export default function NarcoticsPage() {
   const current = rows?.find((row) => key(row) === selected);
   const uncounted = rows?.filter((row) => !row.counted_today).length ?? 0;
   return <div className="page-stack pharmacy-page">
-    <PageHeader eyebrow="PHARMACY & SUPPLY" title="Controlled drugs" description="The register of every movement, and the daily count by two people." />
+    <PageHeader title="Controlled drugs" description="The register of every movement, and the daily count by two people." />
     <Messages error={error} notice={notice} />
     {current ? <>
       <Card><div className="rx-head"><div className="rx-patient"><strong>{current.item_name}</strong><small>{current.store_code} · {current.store_name}</small></div>

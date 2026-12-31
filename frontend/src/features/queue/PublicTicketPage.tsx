@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import LanguageSwitch from "../../shared/i18n/LanguageSwitch";
 import { fetchTicketStatus, kathmanduToday, PublicQueueError, type TicketStatusData } from "./api";
 import "./queue.css";
 
@@ -100,6 +101,7 @@ function TicketStatus({ code }: { code: string }) {
       <p className="ticket-footnote">Last updated {new Intl.DateTimeFormat("en-GB", {
         timeZone: "Asia/Kathmandu", hour: "2-digit", minute: "2-digit", second: "2-digit",
       }).format(new Date(ticket.checked_at))} · Nepal time</p>
+      <LanguageSwitch />
     </>}
   </section></main>;
 }

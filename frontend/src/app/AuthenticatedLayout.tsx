@@ -1,17 +1,19 @@
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Suspense, type CSSProperties, useEffect, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { toast } from "sonner";
-import { Check, ChevronDown, ChevronRight, LogOut, Minus, Plus, Type, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronDown, ChevronRight, LogOut, X } from "lucide-react";
 import { useAuth } from "../features/auth/AuthProvider";
 import { authorizationScope, hasDepartmentChoice } from "../features/auth/access";
 import FeedbackMessage from "../shared/components/FeedbackMessage";
-import { Icon } from "../shared/components/ui";
+import HmsCommandDialog from "../shared/components/HmsCommandDialog";
+import { Icon, LoadingState } from "../shared/components/ui";
+import DisplayMenu, { type DisplayScale } from "./DisplayMenu";
+import NavIcon from "./NavIcon";
 import { routes } from "./routePaths";
-import { sidebarGroups } from "./workspaceAccess";
-import { useI18n, type CalendarMode, type LocaleCode } from "../shared/i18n/I18nProvider";
-
-type DisplayScale = "90" | "100" | "110";
+import StaffTabBar from "./PhoneTabBar";
+import { commandItems, phoneTabs, sidebarGroups } from "./workspaceAccess";
+import { useI18n } from "../shared/i18n/I18nProvider";
 
 function readDisplayPreference(key: string, allowed: readonly string[], fallback: string) {
   try {
@@ -24,7 +26,7 @@ function readDisplayPreference(key: string, allowed: readonly string[], fallback
 
 export default function AuthenticatedLayout() {
   const { user, facility, department: selectedDepartment, switchDepartment, signOut } = useAuth();
-  const { locale, setLocale, calendarMode, setCalendarMode, t, translateLabel } = useI18n();
+  const { translateLabel } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState<string | null>(null);
@@ -76,10 +78,19 @@ export default function AuthenticatedLayout() {
     [routes.changePassword]: "Password update required",
     [routes.facilities]: "Hospital facilities",
   };
-  const currentPage = pageNames[location.pathname] ?? (location.pathname.startsWith("/laboratory") ? "Laboratory" : location.pathname.startsWith("/emergency/") ? "Emergency visit" : location.pathname.startsWith("/inpatients/") ? "Admission" : location.pathname.startsWith("/theatre/") ? "Operation" : location.pathname.startsWith("/icu/") ? "ICU flowsheet" : location.pathname.startsWith("/billing/invoices/") ? "Invoice" : location.pathname.startsWith("/billing/") ? "Patient account" : location.pathname.startsWith(`${routes.doctors}/`) || location.pathname.startsWith(`${routes.myClinicalSetup}/`) ? "Doctor setup" : location.pathname.startsWith("/patients/") ? "Patient profile" : location.pathname === routes.staffCreate ? "Add staff member" : location.pathname.startsWith(`${routes.staff}/`) ? "Staff profile" : "Workspace");
+  const currentPage = pageNames[location.pathname] ?? (location.pathname.startsWith("/laboratory") ? "Laboratory" : location.pathname.startsWith("/emergency/") ? "Emergency visit" : location.pathname.startsWith("/inpatients/") ? "Admission" : location.pathname.startsWith("/theatre/") ? "Operation" : location.pathname.startsWith("/icu/") ? "ICU flowsheet" : location.pathname.startsWith("/billing/invoices/") ? "Invoice" : location.pathname.startsWith("/billing/") ? "Patient account" : location.pathname.startsWith(`${routes.doctors}/`) || location.pathname.startsWith(`${routes.myClinicalSetup}/`) ? "Doctor setup" : location.pathname.startsWith("/patients/") ? "Patient profile" : location.pathname === routes.staffCreate ? "Add staff member" : location.pathname.startsWith(`${routes.staff}/`) ? "Staff profile" : groups.flatMap(group => group.items).find(item => item.to === location.pathname)?.label ?? "Workspace");
   const department = selectedDepartment;
   const facilityName = user.facility_name ?? user.facility ?? facility;
   const departmentName = user.operational_departments?.find(item => item.code === department)?.name ?? department;
+  const section = groups.find(group => group.title && group.items.some(item => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)));
+  const parent = section?.items.find(item => location.pathname.startsWith(`${item.to}/`) && translateLabel(item.label) !== translateLabel(currentPage));
+  const departmentOptions = [
+    ...(user.facility_wide_scope ? [{ value: "", label: "All departments" }] : []),
+    ...(user.operational_departments ?? []).map(item => ({ value: item.code, label: item.name })),
+  ];
+  function changeDepartment(value: string) {
+    void switchDepartment(value || null).catch(reason => toast.error(reason instanceof Error ? reason.message : "Could not change department."));
+  }
   const displayStyle = {
     "--hms-text-scale": Number(textScale) / 100,
     "--hms-page-scale": Number(pageScale) / 100,
@@ -102,37 +113,28 @@ export default function AuthenticatedLayout() {
     <a className="skip-link" href="#main-content">Skip to main content</a>
     {mobileOpen && <button type="button" className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
     <aside className={`app-sidebar ${mobileOpen ? "mobile-open" : ""}`} aria-label="Main navigation">
-      <div className="sidebar-brand"><span className="brand-symbol"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12"/><path d="M18 9h4v9h9v4h-9v9h-4v-9H9v-4h9z"/></svg></span><span className="brand-copy"><strong>Carepoint</strong><small>Hospital workspace</small></span><button className="collapse-control" type="button" aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}><ChevronRight size={17} className={collapsed ? "" : "collapse-chevron-open"}/></button>{mobileOpen && <button className="mobile-drawer-close" type="button" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X size={18}/></button>}</div>
-      <div className="sidebar-facility"><span className="facility-mark">{facilityName.slice(0, 1)}</span><span className="facility-copy"><strong>{facilityName}</strong>{departmentName && <small>{departmentName}</small>}</span></div>
-      <nav className="sidebar-nav">{groups.map((group) => { const expanded = openGroups[group.title] ?? true; return <div className={`nav-group ${expanded ? "nav-group-expanded" : ""}`} key={group.title}>{group.title && <button className="nav-group-label" type="button" aria-expanded={expanded} onClick={() => setOpenGroups((current) => ({ ...current, [group.title]: !expanded }))}><span>{translateLabel(group.title)}</span>{!collapsed && (expanded ? <ChevronDown size={13}/> : <ChevronRight size={13}/>)}</button>}{expanded && <div className="nav-group-items">{group.items.map((item) => <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`} title={collapsed ? translateLabel(item.label) : undefined}><Icon name={item.icon}/><span>{translateLabel(item.label)}</span></NavLink>)}</div>}</div>; })}</nav>
+      <div className="sidebar-brand"><span className="brand-symbol"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12"/><path d="M18 9h4v9h9v4h-9v9h-4v-9H9v-4h9z"/></svg></span><span className="brand-copy"><strong>Carepoint</strong><small title={facilityName}>{facilityName}</small></span><button className="collapse-control" type="button" aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}><ChevronRight size={17} className={collapsed ? "" : "collapse-chevron-open"}/></button>{mobileOpen && <button className="mobile-drawer-close" type="button" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X size={18}/></button>}</div>
+      <nav className="sidebar-nav" aria-label="Workspaces">{groups.map((group) => { const expanded = openGroups[group.title] ?? true; return <div className={`nav-group ${expanded ? "nav-group-expanded" : ""}`} key={group.title}>{group.title && <button className="nav-group-label" type="button" aria-expanded={expanded} onClick={() => setOpenGroups((current) => ({ ...current, [group.title]: !expanded }))}><span>{translateLabel(group.title)}</span>{!collapsed && (expanded ? <ChevronDown size={13}/> : <ChevronRight size={13}/>)}</button>}{expanded && <div className="nav-group-items">{group.items.map((item) => <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`} title={collapsed ? translateLabel(item.label) : undefined}><NavIcon to={item.to}/><span>{translateLabel(item.label)}</span></NavLink>)}</div>}</div>; })}</nav>
     </aside>
     <div className="app-main">
       <header className="topbar">
-        <div className="topbar-leading"><button className="mobile-menu" type="button" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Icon name="menu"/></button><div className="breadcrumb"><span>HMS</span><Icon name="chevron" size={14}/><strong>{translateLabel(currentPage)}</strong></div></div>
+        <div className="topbar-leading"><nav className="breadcrumb" aria-label="Breadcrumb"><ol>
+          {section && translateLabel(section.title) !== translateLabel(currentPage) && <li>{translateLabel(section.title)}<Icon name="chevron" size={14}/></li>}
+          {parent && <li><Link to={parent.to}>{translateLabel(parent.label)}</Link><Icon name="chevron" size={14}/></li>}
+          <li><span aria-current="page">{translateLabel(currentPage)}</span></li></ol></nav></div>
         <div className="topbar-actions">
-          <label className="language-picker"><span className="sr-only">{t("app.language")}</span>
-            <select aria-label={t("app.language")} value={locale} onChange={(e) => setLocale(e.target.value as LocaleCode)}>
-              <option value="en">EN</option>
-              <option value="ne">नेपाली</option>
-            </select>
-          </label>
-          <label className="language-picker"><span className="sr-only">{t("app.calendar")}</span>
-            <select aria-label={t("app.calendar")} value={calendarMode} onChange={(e) => setCalendarMode(e.target.value as CalendarMode)}>
-              <option value="both">{t("app.calendarBoth")}</option>
-              <option value="bs">BS</option>
-              <option value="ad">AD</option>
-            </select>
-          </label>
+          <HmsCommandDialog items={commandItems(user)} />
           {hasDepartmentChoice(user) && <label className="language-picker"><span className="sr-only">Operational department</span>
-            <select aria-label="Operational department" value={department ?? ""} onChange={event => {
-              void switchDepartment(event.target.value || null).catch(reason => toast.error(reason instanceof Error ? reason.message : "Could not change department."));
-            }}>
-              {user.facility_wide_scope && <option value="">All departments</option>}
-              {user.operational_departments?.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}
-            </select></label>}<DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="display-trigger" type="button" aria-label="Display settings" title="Display settings"><Type size={17}/></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="display-dropdown" align="end" sideOffset={9}><DropdownMenu.Label className="display-dropdown-title">Display settings</DropdownMenu.Label><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Label className="display-setting-label">Text size</DropdownMenu.Label><DropdownMenu.RadioGroup value={textScale} onValueChange={(value) => updateDisplayPreference("text", value as DisplayScale)} className="display-options">{(["90", "100", "110"] as const).map((value) => <DropdownMenu.RadioItem className="display-option" key={`text-${value}`} value={value}><span>{value === "90" ? <Minus size={14}/> : value === "110" ? <Plus size={14}/> : <Type size={14}/>} {value === "90" ? "Smaller" : value === "110" ? "Larger" : "Default"}</span><small>{value}%</small><DropdownMenu.ItemIndicator><Check size={14}/></DropdownMenu.ItemIndicator></DropdownMenu.RadioItem>)}</DropdownMenu.RadioGroup><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Label className="display-setting-label">Dashboard scale</DropdownMenu.Label><DropdownMenu.RadioGroup value={pageScale} onValueChange={(value) => updateDisplayPreference("page", value as DisplayScale)} className="display-options">{(["90", "100", "110"] as const).map((value) => <DropdownMenu.RadioItem className="display-option" key={`page-${value}`} value={value}><span>{value === "90" ? <ZoomOut size={14}/> : value === "110" ? <ZoomIn size={14}/> : <Type size={14}/>} {value === "90" ? "Zoom out" : value === "110" ? "Zoom in" : "Default"}</span><small>{value}%</small><DropdownMenu.ItemIndicator><Check size={14}/></DropdownMenu.ItemIndicator></DropdownMenu.RadioItem>)}</DropdownMenu.RadioGroup></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root><DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="profile-trigger" type="button" aria-label="Open account menu"><span className="avatar">{(user.staff?.full_name ?? user.username).slice(0, 1).toUpperCase()}</span><span className="profile-copy"><strong>{user.staff?.full_name ?? user.username}</strong><small>{user.username}</small></span><ChevronDown size={15} className="profile-caret"/></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="profile-dropdown" align="end" sideOffset={10}><DropdownMenu.Label className="profile-dropdown-head"><strong>{user.staff?.full_name ?? user.username}</strong><span>{user.roles.map((role) => role.role).join(", ") || "Staff account"}</span></DropdownMenu.Label><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Group className="profile-context"><DropdownMenu.Label className="profile-context-label">CURRENT FACILITY</DropdownMenu.Label><div className="profile-context-value"><span>Facility</span><strong>{facilityName}</strong></div>{departmentName && <div className="profile-context-value"><span>Department</span><strong>{departmentName}</strong></div>}</DropdownMenu.Group><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Item className="profile-logout" onSelect={() => void logout()}><LogOut size={16}/>Sign out</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root></div>
+            <select aria-label="Operational department" value={department ?? ""} onChange={event => changeDepartment(event.target.value)}>
+              {departmentOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select></label>}
+          <DisplayMenu textScale={textScale} pageScale={pageScale} onScale={updateDisplayPreference}
+            department={hasDepartmentChoice(user) ? { value: department ?? "", options: departmentOptions, onChange: changeDepartment } : undefined} />
+          <DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="profile-trigger" type="button" aria-label="Open account menu"><span className="avatar">{(user.staff?.full_name ?? user.username).slice(0, 1).toUpperCase()}</span><span className="profile-copy"><strong>{user.staff?.full_name ?? user.username}</strong><small>{user.username}</small></span><ChevronDown size={15} className="profile-caret"/></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="profile-dropdown" align="end" sideOffset={10}><DropdownMenu.Label className="profile-dropdown-head"><strong>{user.staff?.full_name ?? user.username}</strong><span>{user.roles.map((role) => role.role).join(", ") || "Staff account"}</span></DropdownMenu.Label><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Group className="profile-context"><div className="profile-context-value"><span>Facility</span><strong>{facilityName}</strong></div>{departmentName && <div className="profile-context-value"><span>Department</span><strong>{departmentName}</strong></div>}</DropdownMenu.Group><DropdownMenu.Separator className="profile-separator"/><DropdownMenu.Item className="profile-logout" onSelect={() => void logout()}><LogOut size={16}/>Sign out</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root></div>
       </header>
-      <main id="main-content" tabIndex={-1} className="content-area" key={authorizationScope(user) + ":" + (department ?? "")}>{error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}<Suspense fallback={<p className="loading-state" role="status">Loading page…</p>}><Outlet /></Suspense></main>
+      <main id="main-content" tabIndex={-1} className="content-area" key={authorizationScope(user) + ":" + (department ?? "")}>{error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}<Suspense fallback={<LoadingState label="Loading page…" />}><Outlet /></Suspense></main>
       <footer className="app-footer"><span>Authorized hospital staff only</span><span>{facilityName}</span></footer>
     </div>
+    <StaffTabBar items={phoneTabs(user)} menuOpen={mobileOpen} onMenu={() => setMobileOpen(true)} />
   </div>;
 }

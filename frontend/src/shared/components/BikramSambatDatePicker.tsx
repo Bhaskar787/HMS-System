@@ -93,7 +93,7 @@ export function BikramSambatDatePicker({
         </button>
       </div>
       {calendarMode !== "ad" && value && (
-        <span className="hint" style={{ fontSize: "0.78rem" }}>
+        <span className="hint" style={{ fontSize: "var(--fs-sm)" }}>
           {formatBsDate(value, locale)}
         </span>
       )}
@@ -108,8 +108,8 @@ export function BikramSambatDatePicker({
             zIndex: 40,
             marginTop: 4,
             width: 280,
-            background: "var(--surface, #fff)",
-            border: "1px solid var(--border, #cbd5e1)",
+            background: "var(--surface)",
+            border: "1px solid var(--line)",
             borderRadius: 10,
             padding: 10,
             boxShadow: "0 10px 28px rgba(15, 23, 42, 0.16)",
@@ -139,7 +139,7 @@ export function BikramSambatDatePicker({
               ))}
             </select>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 2, textAlign: "center", fontSize: "0.74rem", fontWeight: 600, marginBottom: 4 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 2, textAlign: "center", fontSize: "var(--fs-xs)", fontWeight: 600, marginBottom: 4 }}>
             {weekdays.map((wd) => <div key={wd}>{wd}</div>)}
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 2 }}>
@@ -157,8 +157,8 @@ export function BikramSambatDatePicker({
                     borderRadius: 6,
                     border: "none",
                     cursor: "pointer",
-                    fontSize: "0.82rem",
-                    background: isSelected ? "var(--accent, #0f766e)" : "transparent",
+                    fontSize: "var(--fs-sm)",
+                    background: isSelected ? "var(--brand)" : "transparent",
                     color: isSelected ? "#fff" : "inherit",
                     fontWeight: isSelected ? 700 : 400,
                   }}
@@ -168,7 +168,7 @@ export function BikramSambatDatePicker({
               );
             })}
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--border, #e2e8f0)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--line)" }}>
             <button type="button" className="button button-quiet" onClick={() => { onChange(todayAdIso()); setOpen(false); }}>
               {t("common.today")}
             </button>

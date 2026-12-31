@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { hasPermission } from "../auth/access";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
-import { Badge, Button, Card, PageHeader } from "../../shared/components/ui";
+import { Badge, Button, Card, PageHeader, LoadingState  } from "../../shared/components/ui";
 import {
   approvePayRun, assignDutyRoster, calculatePayRun, cancelDutyRoster, completeClearance,
   createCredential, createPayRun, createShiftTemplate, fetchAttendanceLogs,
@@ -118,11 +118,10 @@ export default function HrPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="FINANCE & PEOPLE · HR"
         title="HR, credentials, rosters & payroll"
         description="Manage council credentials, clinical privileges, duty rosters, biometric attendance, Decimal payroll, and leaver clearance."
       />
-      <div className="rbac-tabs" role="tablist" aria-label="HR sections">
+      <div className="tabs" role="tablist" aria-label="HR sections">
         {([
           ["credentials", `Credentials & privileges (${alertCounts.total})`],
           ["rosters", "Rosters & attendance"],
@@ -138,7 +137,7 @@ export default function HrPage() {
 
       {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
       {notice && <FeedbackMessage kind="notice">{notice}</FeedbackMessage>}
-      {loading && <Card><p className="loading-state" role="status">Loading HR workspace…</p></Card>}
+      {loading && <Card><LoadingState label="Loading HR workspace…" /></Card>}
 
       {!loading && tab === "credentials" && (
         <div className="page-stack">

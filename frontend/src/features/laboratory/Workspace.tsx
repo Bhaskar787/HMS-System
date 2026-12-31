@@ -13,7 +13,7 @@ export default function Workspace() {
   return <div className="lab-workspace">
     <PageHeader title="Laboratory" description={`${user?.facility} · ${department ?? "Facility-wide context"}`}
       actions={<Badge tone="warning">Synthetic only</Badge>} />
-    <nav className="lab-tabs" aria-label="Laboratory workspace">
+    <nav className="tabs" aria-label="Laboratory workspace">
       <NavLink end to="/laboratory">Overview</NavLink>
       {allowed.map(item => <NavLink key={item.key} to={`/laboratory/${item.key}`}>{item.title}</NavLink>)}
     </nav>

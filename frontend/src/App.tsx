@@ -6,6 +6,8 @@ import { Toaster } from "sonner";
 import { PortalProvider } from "./features/portal/PortalProvider";
 import { I18nProvider } from "./shared/i18n/I18nProvider";
 import "./App.css";
+import "./styles/components.css";
+import "./styles/shell.css";
 import "./features/portal/portal.css";
 import "./features/auth/auth.css";
 

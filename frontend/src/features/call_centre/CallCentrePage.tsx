@@ -25,7 +25,7 @@ export default function CallCentrePage() {
   const [opened, setOpened] = useState("");
   const show = (next: Tab) => { setTab(next); setOpened(""); };
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient access" title="Call centre" description="Write down each call, ring people back on time, and book for them while they wait." />
+    <PageHeader title="Call centre" description="Write down each call, ring people back on time, and book for them while they wait." />
     <div className="tabs er-tabs" role="tablist" aria-label="Call centre sections">
       {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key}
         className={tab === key ? "on" : ""} onClick={() => show(key)}>{label}</button>)}

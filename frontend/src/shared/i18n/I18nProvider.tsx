@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import enMessages from "./locales/en.json";
 import neMessages from "./locales/ne.json";
+import { loadContent } from "./content";
 import { adIsoToBs, formatBsDate } from "../nepali/bikramSambat";
 
 export type LocaleCode = "en" | "ne";
@@ -70,6 +71,9 @@ type I18nContextValue = {
   formatDualDate: (adIso: string) => string;
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
+export const savedLocale = (): LocaleCode => readPref("hms-locale", ["en", "ne"] as const, "en");
+
 function readPref<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
     const raw = window.localStorage.getItem(key) as T | null;
@@ -90,7 +94,7 @@ const I18nContext = createContext<I18nContextValue>({
 });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<LocaleCode>(() => readPref("hms-locale", ["en", "ne"] as const, "en"));
+  const [locale, setLocaleState] = useState<LocaleCode>(savedLocale);
   const [calendarMode, setCalendarModeState] = useState<CalendarMode>(() => readPref("hms-calendar-mode", ["both", "bs", "ad"] as const, "both"));
 
   useEffect(() => {
@@ -101,6 +105,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   function setLocale(next: LocaleCode) {
     setLocaleState(next);
+    // Offline before the first use of Nepali: the menu changes and page text stays in English.
+    void loadContent(next).catch(() => undefined);
     try { window.localStorage.setItem("hms-locale", next); } catch { /* ignore */ }
   }
 

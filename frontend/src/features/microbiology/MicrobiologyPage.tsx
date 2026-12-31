@@ -28,7 +28,7 @@ export default function MicrobiologyPage() {
   const open = (id: string) => setParams(id ? { item: id } : {});
 
   return <div className="page-stack">
-    <PageHeader eyebrow="Laboratory" title="Microbiology & histopathology"
+    <PageHeader title="Microbiology & histopathology"
       description="Enter cultures and tissue reports. Orders, specimens, review and release stay in the laboratory."
       actions={<Badge tone="warning">Synthetic only</Badge>} />
     {tabs.length > 1 && <div className="tabs er-tabs" role="tablist" aria-label="Microbiology sections">

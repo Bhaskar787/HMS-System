@@ -7,7 +7,7 @@ import { CalendarPlus, Clock3, FileText, MoreHorizontal, UserRoundPlus } from "l
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { routes } from "../../../app/routePaths";
 import { useAuth } from "../../auth/AuthProvider";
-import { Badge, Button, Card, PageHeader, TextInput } from "../../../shared/components/ui";
+import { Badge, Button, Card, PageHeader, TextInput, LoadingState  } from "../../../shared/components/ui";
 import { createClinicalSchedule, fetchClinicalSchedules, fetchClinicalDepartments, fetchDoctorSetup, registerPractitioner, type ClinicalSchedule, type DepartmentChoice, type DoctorSetup, type LifecycleTarget } from "../api";
 import { LifecycleActionDialog } from "../components/LifecycleActionDialog";
 import { ScheduleSlotDialog } from "../components/ScheduleSlotDialog";
@@ -165,7 +165,7 @@ export default function DoctorSetupPage({ scope = "facility" }: { scope?: "facil
     />
     {isWorkflowPage && <Link className="button button-secondary doctor-workflow-back" to={isSelf ? routes.myClinicalSetup : routes.doctors}><span aria-hidden="true">←</span> Back to doctor setup</Link>}
     {workflow && !isWorkflowPage && <Card><h2>Setup page not found</h2><p className="lead">Choose registration or clinic hours from Doctor Setup.</p><Link className="button button-secondary" to={isSelf ? routes.myClinicalSetup : routes.doctors}>Back to Doctor Setup</Link></Card>}
-    {!loaded && (loadError ? <Card><p role="alert">{loadError}</p><Button type="button" variant="secondary" onClick={() => void load().catch((reason: Error) => { setLoadError(reason.message); toast.error(reason.message); })}>Retry</Button></Card> : <Card><p className="loading-state" role="status">Loading doctor setup…</p></Card>)}
+    {!loaded && (loadError ? <Card><p role="alert">{loadError}</p><Button type="button" variant="secondary" onClick={() => void load().catch((reason: Error) => { setLoadError(reason.message); toast.error(reason.message); })}>Retry</Button></Card> : <Card><LoadingState label="Loading doctor setup…" /></Card>)}
 
     {!isWorkflowPage && !workflow && (isSelf ? <Card className="clinical-setup-explainer"><h2>Your setup stays linked to your staff account</h2><p>Use your verified professional registration details, then set the clinic days and hours when appointments should be offered. Your facility and department come from your staff profile.</p></Card> : <Card className="clinical-setup-explainer"><h2>Three steps, one staff record</h2><ol><li><strong>Assign Doctor role</strong><span>In Staff assignments, give the staff member the Doctor role and select their department.</span></li><li><strong>Add practitioner registration</strong><span>Record the relevant council and registration number for that same staff member.</span></li><li><strong>Set weekly clinic hours</strong><span>Choose a department, weekday, session times and slot length. The system generates upcoming appointment slots.</span></li></ol><p>The role is for permissions; practitioner registration is clinical identity. No duplicate staff account is created here.</p></Card>)}
 

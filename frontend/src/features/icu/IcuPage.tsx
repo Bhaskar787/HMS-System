@@ -21,7 +21,7 @@ export default function IcuPage() {
   const tabs = ([["patients", "Patients", "read"], ["setup", "Setup", "configure"]] as [Tab, string, string][]).filter(([, , action]) => hasPermission(user, `icu.${action}`));
   const [tab, setTab] = useState<Tab>(tabs[0]?.[0] ?? "patients");
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care" title="Intensive care" description="Hourly charts for patients in ICU and HDU beds." />
+    <PageHeader title="Intensive care" description="Hourly charts for patients in ICU and HDU beds." />
     {tabs.length > 1 && <div className="tabs er-tabs" role="tablist" aria-label="Intensive care sections">
       {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>{label}</button>)}</div>}
     {tab === "patients" ? <Patients /> : <Setup />}

@@ -265,12 +265,11 @@ export default function PlatformWorkspacePage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="PHASE 4 PLATFORM"
         title="Platform, interoperability & AI governance"
         description="Transactional outbox relay, on-site edge & downtime reconciliation, FHIR R4 facade, and human-in-the-loop AI pilots."
       />
 
-      <div className="rbac-tabs" role="tablist" aria-label="Platform sections">
+      <div className="tabs" role="tablist" aria-label="Platform sections">
         {tabs.map((tab) => (
           <button
             key={tab.key}

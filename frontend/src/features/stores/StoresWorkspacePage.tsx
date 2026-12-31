@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { hasPermission } from "../auth/access";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
-import { BikramSambatDatePicker, Button, Card, PageHeader } from "../../shared/components/ui";
+import { BikramSambatDatePicker, Button, Card, PageHeader, LoadingState  } from "../../shared/components/ui";
 import {
   approvePurchaseOrder, createGrn, createIndent, createItem, createPurchaseOrder,
   createStore, createVendor, decideBatchCorrection, fetchBatchCorrections, fetchBatches,
@@ -100,11 +100,10 @@ export default function StoresWorkspacePage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="PHARMACY & SUPPLY"
         title="Central store & procurement"
         description="Manage stores, vendors, purchase orders, batch GRNs, FEFO indents, and the immutable stock ledger."
       />
-      <div className="rbac-tabs" role="tablist" aria-label="Stores sections">
+      <div className="tabs" role="tablist" aria-label="Stores sections">
         {([
           ["stock", "Stock & alerts"],
           ["procurement", "Purchase orders & GRN"],
@@ -122,7 +121,7 @@ export default function StoresWorkspacePage() {
 
       {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
       {notice && <FeedbackMessage kind="notice">{notice}</FeedbackMessage>}
-      {loading && <Card><p className="loading-state" role="status">Loading inventory workspace…</p></Card>}
+      {loading && <Card><LoadingState label="Loading inventory workspace…" /></Card>}
 
       {!loading && tab === "stock" && (
         <>

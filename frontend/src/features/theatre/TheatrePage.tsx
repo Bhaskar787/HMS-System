@@ -18,7 +18,7 @@ export default function TheatrePage() {
     .filter(([, , action]) => hasPermission(user, `ot.${action}`));
   const [tab, setTab] = useState<Tab>(tabs[0]?.[0] ?? "list");
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care" title="Operating theatre" description="Bookings, safety checklists, anaesthesia, implants and recovery." />
+    <PageHeader title="Operating theatre" description="Bookings, safety checklists, anaesthesia, implants and recovery." />
     {tabs.length > 1 && <div className="tabs er-tabs" role="tablist" aria-label="Theatre sections">
       {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>{label}</button>)}
     </div>}

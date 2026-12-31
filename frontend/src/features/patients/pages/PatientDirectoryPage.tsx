@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Eye, MoreHorizontal, Pencil } from "lucide-react";
+import { Eye, MoreHorizontal, Pencil, SlidersHorizontal } from "lucide-react";
 import { PatientStatus } from "../PatientStatus";
 import { patientDate, patientSexLabel } from "../patientFormatting";
 import { useAuth } from "../../auth/AuthProvider";
@@ -23,6 +23,8 @@ export default function PatientDirectoryPage() {
   const [ordering, setOrdering] = useState<NonNullable<PatientDirectoryFilters["ordering"]>>("-registration_date");
   const [pageSize, setPageSize] = useState(20);
   const [page, setPage] = useState(1);
+  const [moreFilters, setMoreFilters] = useState(false);
+  const activeFilters = [gender, dateFrom, dateTo].filter(Boolean).length;
   const [result, setResult] = useState<PatientDirectoryResponse | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +99,6 @@ export default function PatientDirectoryPage() {
 
   return <div className="page-stack patient-directory-page">
     <PageHeader
-      eyebrow="Patient management"
       title="Patients"
       description="Search and review patient records available to your facility."
       actions={<div className="patient-profile-actions">{(hasPermission(user, "registration.review_duplicates") || hasPermission(user, "registration.merge_patient") || hasPermission(user, "registration.read_merge_history")) &&
@@ -111,13 +112,17 @@ export default function PatientDirectoryPage() {
         {result && <span className="patient-directory-total">{result.count.toLocaleString()} records</span>}
       </div>
       <div className="patient-directory-filters">
-        <div className="patient-directory-search-field"><span>Search patients</span><SearchField label="Search by patient name, UHID, or phone" maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Name, UHID, or phone number" /></div>
+        <div className="patient-directory-search-field"><span aria-hidden="true">Search patients</span><SearchField label="Search by patient name, UHID, or phone" maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Name, UHID, or phone number" /></div>
+        <Button className="patient-directory-more" variant="secondary" type="button" aria-expanded={moreFilters} aria-controls="patient-more-filters" onClick={() => setMoreFilters(open => !open)}>
+          <SlidersHorizontal size={16}/> {moreFilters ? "Fewer filters" : "More filters"}{activeFilters > 0 && <span className="patient-directory-active">{activeFilters} on</span>}</Button>
+        {hasFilters && <Button className="patient-directory-clear" variant="quiet" type="button" onClick={clearFilters}>Clear filters</Button>}
+      </div>
+      <div className="patient-directory-filters patient-directory-extra" id="patient-more-filters" hidden={!moreFilters}>
         <label><span>Gender</span><SelectInput value={gender} onChange={(event) => updateFilter(() => setGender(event.target.value))}><option value="">All</option><option value="M">Male</option><option value="F">Female</option><option value="O">Other</option><option value="U">Unknown</option></SelectInput></label>
         <label><span>Registered from</span><input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => updateFilter(() => setDateFrom(event.target.value))} /></label>
         <label><span>Registered to</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => updateFilter(() => setDateTo(event.target.value))} /></label>
         <label><span>Sort by</span><SelectInput value={ordering} onChange={(event) => updateFilter(() => setOrdering(event.target.value as NonNullable<PatientDirectoryFilters["ordering"]>))}><option value="-registration_date">Newest registered</option><option value="registration_date">Oldest registered</option><option value="name">Name A to Z</option><option value="-name">Name Z to A</option><option value="uhid">UHID ascending</option><option value="-uhid">UHID descending</option><option value="date_of_birth">Date of birth ascending</option><option value="-date_of_birth">Date of birth descending</option></SelectInput></label>
         <label><span>Rows per page</span><SelectInput value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}>{PAGE_SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}</SelectInput></label>
-        {hasFilters && <Button className="patient-directory-clear" variant="secondary" type="button" onClick={clearFilters}>Clear filters</Button>}
       </div>
     </Card>
 

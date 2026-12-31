@@ -47,7 +47,7 @@ export default function MyClinicSessionsPage() {
   }
 
   return <div className="page-stack">
-    <PageHeader eyebrow="My clinical schedule" title="My clinic sessions"
+    <PageHeader title="My clinic sessions"
       description="Review your weekly clinic hours and upcoming bookable slots in Nepal time."
       actions={canAccessOwnPractitionerSetup(user) && <Link className="button button-secondary" to={routes.myClinicalSetup}><CalendarDays size={16}/> Manage practitioner setup</Link>} />
     <Card>

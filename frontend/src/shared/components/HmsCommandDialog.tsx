@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowDown, ArrowUp, Command, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Search, X } from "lucide-react";
 import type { WorkspaceShortcut } from "../../app/workspaceAccess";
 import { cn } from "../lib/utils";
 
@@ -14,7 +14,8 @@ export default function HmsCommandDialog({ items }: { items: CommandItem[] }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const matches = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase();
-    return items.filter((item) => !normalized || `${item.title} ${item.description} ${item.label}`.toLocaleLowerCase().includes(normalized));
+    // The address keeps English words findable when the menu is in Nepali.
+    return items.filter((item) => !normalized || `${item.title} ${item.description} ${item.label} ${item.to}`.toLocaleLowerCase().includes(normalized));
   }, [items, query]);
 
   useEffect(() => {
@@ -34,16 +35,16 @@ export default function HmsCommandDialog({ items }: { items: CommandItem[] }) {
   }
 
   return <Dialog.Root open={open} onOpenChange={(value) => { setOpen(value); if (!value) { setQuery(""); setActiveIndex(0); } }}>
-    <Dialog.Trigger asChild><button type="button" className="dashboard-search-trigger" aria-label="Search pages and actions"><Search size={17}/><span>Search pages and actions</span><kbd><Command size={11}/> K</kbd></button></Dialog.Trigger>
+    <Dialog.Trigger asChild><button type="button" className="dashboard-search-trigger" aria-label="Search pages and actions"><Search size={17}/><span>Go to a page</span><kbd>Ctrl K</kbd></button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="hms-command-overlay" />
       <Dialog.Content className="hms-command-dialog" aria-describedby="hms-command-description">
         <Dialog.Title className="sr-only">Search pages and actions</Dialog.Title>
         <Dialog.Description id="hms-command-description" className="sr-only">Navigate to a workspace you are allowed to access.</Dialog.Description>
-        <div className="hms-command-input-wrap"><Search size={18}/><input autoFocus role="combobox" aria-label="Search pages and actions" aria-expanded="true" aria-controls="hms-command-results" aria-activedescendant={matches[activeIndex] ? `hms-command-${activeIndex}` : undefined} placeholder="Search workspace…" value={query} onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); }} onKeyDown={onKeyDown}/><Dialog.Close asChild><button type="button" className="hms-command-close" aria-label="Close search"><X size={17}/></button></Dialog.Close></div>
-        <div className="hms-command-label">YOUR WORKSPACE</div>
+        <div className="hms-command-input-wrap"><Search size={18}/><input autoFocus role="combobox" aria-label="Search pages and actions" aria-expanded="true" aria-controls="hms-command-results" aria-activedescendant={matches[activeIndex] ? `hms-command-${activeIndex}` : undefined} placeholder="Type a page or task" value={query} onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); }} onKeyDown={onKeyDown}/><Dialog.Close asChild><button type="button" className="hms-command-close" aria-label="Close search"><X size={17}/></button></Dialog.Close></div>
+        <div className="hms-command-label">Go to</div>
         <div className="hms-command-results" id="hms-command-results" role="listbox" aria-label="Available pages">
-          {matches.map((item, index) => <Dialog.Close asChild key={item.to}><Link id={`hms-command-${index}`} role="option" aria-selected={index === activeIndex} className={cn("hms-command-option", index === activeIndex && "is-active")} to={item.to} onMouseEnter={() => setActiveIndex(index)}><span className="hms-command-option-icon"><Search size={15}/></span><span><strong>{item.title}</strong><small>{item.description}</small></span><kbd>{item.label}</kbd></Link></Dialog.Close>)}
+          {matches.map((item, index) => <Dialog.Close asChild key={item.to}><Link id={`hms-command-${index}`} role="option" aria-selected={index === activeIndex} className={cn("hms-command-option", index === activeIndex && "is-active")} to={item.to} onMouseEnter={() => setActiveIndex(index)}><span className="hms-command-option-icon"><Search size={15}/></span><span><strong>{item.title}</strong>{item.description && <small>{item.description}</small>}</span><kbd>{item.label}</kbd></Link></Dialog.Close>)}
           {matches.length === 0 && <p className="hms-command-empty">No pages match “{query}”.</p>}
         </div>
         <div className="hms-command-footer"><span><kbd><ArrowUp size={10}/></kbd><kbd><ArrowDown size={10}/></kbd> to navigate</span><span>Enter to open</span></div>

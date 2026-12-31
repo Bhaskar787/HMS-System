@@ -2,7 +2,7 @@
 
 .call-form label { display: grid; gap: 6px; min-width: 0; }
 .call-form fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.call-form legend { margin-bottom: 6px; padding: 0; color: #40536d; }
+.call-form legend { margin-bottom: 6px; padding: 0; color: var(--text); }
 .call-check { display: flex !important; gap: 8px; align-items: center; }
 .call-check input { width: 18px; height: 18px; min-height: 0; flex: none; }
 .call-slots { display: flex; flex-wrap: wrap; gap: 8px; }

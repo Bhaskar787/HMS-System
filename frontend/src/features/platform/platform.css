@@ -12,7 +12,7 @@
 .platform-form label {
   display: grid;
   gap: 4px;
-  font-size: calc(13px * var(--hms-text-scale, 1));
+  font-size: var(--fs-sm);
 }
 
 .platform-inline-actions {
@@ -25,11 +25,11 @@
 .platform-pre {
   margin: 0;
   padding: 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg-subtle, rgba(0, 0, 0, 0.03));
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
   overflow-x: auto;
   max-height: 320px;
@@ -38,10 +38,10 @@
 .platform-textarea {
   font: inherit;
   padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
   min-height: 88px;
   resize: vertical;
 }

@@ -110,7 +110,7 @@ function PatientProfile({ patientId }: { patientId: string }) {
 
   return <div className="page-stack patient-profile-page">
     <Link className="patient-profile-back" to="/patients"><ArrowLeft size={16}/> Patient directory</Link>
-    <PageHeader eyebrow="Patient record" title={editing ? "Edit patient profile" : "Patient profile"}
+    <PageHeader title={editing ? "Edit patient profile" : "Patient profile"}
       description={editing ? "Update demographic details for this record." : "Review the patient’s registered information."}
       actions={canEdit && !editing ? <Button onClick={() => { setDraft(draftFrom(patient)); setError(""); setEditing(true); }}><Pencil size={16}/> Edit profile</Button> : undefined}/>
     {!editing && canManagePatientAccess(user) && <Link className="button button-secondary" to={`/patients/department-access?patient=${encodeURIComponent(patientId)}`}>Request department access</Link>}
