@@ -118,3 +118,58 @@ class HmisConfigEnvelopeSerializer(serializers.Serializer):
     configured = serializers.BooleanField()
     config = Dhis2FacilityConfigSerializer(allow_null=True)
     available_metrics = serializers.ListField(child=serializers.DictField())
+
+
+class CustomReportRunInputSerializer(serializers.Serializer):
+    data_source = serializers.CharField(max_length=30)
+    columns = serializers.ListField(child=serializers.CharField(max_length=64), required=False, default=list)
+    filters = serializers.DictField(required=False, default=dict)
+    sort_by = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
+    sort_dir = serializers.ChoiceField(choices=["asc", "desc"], required=False, default="asc")
+
+
+class CustomReportResultSerializer(serializers.Serializer):
+    data_source = serializers.CharField()
+    label = serializers.CharField()
+    columns = serializers.ListField(child=serializers.DictField())
+    rows = serializers.ListField(child=serializers.DictField())
+    total_rows = serializers.IntegerField()
+
+
+class SavedReportTemplateSerializer(serializers.Serializer):
+    id = serializers.UUIDField(read_only=True)
+    name = serializers.CharField(max_length=120)
+    data_source = serializers.CharField(max_length=30)
+    columns = serializers.ListField(child=serializers.CharField(max_length=64), source="columns_json", required=False, default=list)
+    filters = serializers.DictField(source="filters_json", required=False, default=dict)
+    sort_by = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
+    sort_dir = serializers.ChoiceField(choices=["asc", "desc"], required=False, default="asc")
+    is_shared = serializers.BooleanField(required=False, default=True)
+    created_at = serializers.DateTimeField(read_only=True)
+
+
+class ReportDigestScheduleSerializer(serializers.Serializer):
+    id = serializers.UUIDField(read_only=True)
+    name = serializers.CharField(max_length=120)
+    template_id = serializers.UUIDField(required=False, allow_null=True)
+    report_key = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
+    frequency = serializers.ChoiceField(
+        choices=[("daily", "Daily"), ("weekly", "Weekly"), ("monthly", "Monthly")], default="daily"
+    )
+    send_hour_nepal = serializers.IntegerField(min_value=0, max_value=23, default=7)
+    recipients = serializers.ListField(child=serializers.EmailField(), source="recipients_json")
+    is_active = serializers.BooleanField(required=False, default=True)
+    last_sent_at = serializers.DateTimeField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
+
+
+class ReportDigestRunSerializer(serializers.Serializer):
+    id = serializers.UUIDField(read_only=True)
+    schedule_id = serializers.UUIDField(read_only=True)
+    schedule_name = serializers.CharField(source="schedule.name", read_only=True)
+    status = serializers.CharField(read_only=True)
+    recipient_count = serializers.IntegerField(read_only=True)
+    subject = serializers.CharField(read_only=True)
+    body_preview = serializers.CharField(read_only=True)
+    error_message = serializers.CharField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)

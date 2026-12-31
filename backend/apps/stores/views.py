@@ -1,10 +1,12 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.identity.access import facility_for_request
 from apps.identity.permissions import require_module, require_permission
@@ -14,6 +16,7 @@ from .models import (
     InventoryItem,
     PurchaseOrder,
     StockBatch,
+    StockBatchCorrection,
     Store,
     StoreIndent,
     Vendor,
@@ -24,8 +27,10 @@ from .services import (
     approve_purchase_order,
     create_indent,
     create_purchase_order,
+    decide_batch_correction,
     issue_indent,
     receive_grn,
+    request_batch_correction,
 )
 
 STORES_READ = [require_module("stores"), require_permission("stores.read")]
@@ -361,3 +366,114 @@ def stock_adjustment(request):
     except (DjangoValidationError, ValueError, ArithmeticError) as exc:
         return Response({"detail": _message(exc)}, status=status.HTTP_400_BAD_REQUEST)
     return Response({"id": str(entry.id), "qty_delta": str(entry.qty_delta)}, status=status.HTTP_201_CREATED)
+
+
+class StockBatchItemSerializer(serializers.ModelSerializer):
+    item_id = serializers.UUIDField(read_only=True)
+    sku = serializers.CharField(source="item.sku", read_only=True)
+    item_name = serializers.CharField(source="item.name", read_only=True)
+    vendor_name = serializers.CharField(source="vendor.name", read_only=True, default=None)
+
+    class Meta:
+        model = StockBatch
+        fields = ("id", "item_id", "sku", "item_name", "vendor_name", "batch_no", "expiry_date", "unit_cost", "mrp")
+
+
+class StockBatchCorrectionRequestSerializer(serializers.Serializer):
+    batch_id = serializers.UUIDField()
+    expiry_date = serializers.DateField(required=False, allow_null=True)
+    unit_cost = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, allow_null=True)
+    mrp = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, allow_null=True)
+    reason = serializers.CharField(max_length=250)
+
+
+class StockBatchCorrectionDecisionSerializer(serializers.Serializer):
+    approve = serializers.BooleanField()
+    decision_note = serializers.CharField(max_length=250, required=False, allow_blank=True, default="")
+
+
+class StockBatchCorrectionSerializer(serializers.ModelSerializer):
+    batch_no = serializers.CharField(source="batch.batch_no", read_only=True)
+    sku = serializers.CharField(source="batch.item.sku", read_only=True)
+    item_name = serializers.CharField(source="batch.item.name", read_only=True)
+    requested_by = serializers.CharField(source="created_by.username", read_only=True, default=None)
+    decided_by_username = serializers.CharField(source="decided_by.username", read_only=True, default=None)
+
+    class Meta:
+        model = StockBatchCorrection
+        fields = (
+            "id", "batch_id", "batch_no", "sku", "item_name", "status",
+            "old_expiry_date", "old_unit_cost", "old_mrp",
+            "new_expiry_date", "new_unit_cost", "new_mrp",
+            "reason", "requested_by", "created_at",
+            "decided_by_username", "decided_at", "decision_note",
+        )
+
+
+class StoreBatchListView(APIView):
+    permission_classes = STORES_READ
+
+    @extend_schema(responses=StockBatchItemSerializer(many=True))
+    def get(self, request):
+        facility = _facility(request)
+        rows = StockBatch.objects.filter(facility=facility).select_related("item", "vendor")[:200]
+        return Response(StockBatchItemSerializer(rows, many=True).data)
+
+
+class StockBatchCorrectionView(APIView):
+    def get_permissions(self):
+        return [p() for p in (STORES_READ if self.request.method == "GET" else STORES_WRITE)]
+
+    @extend_schema(responses=StockBatchCorrectionSerializer(many=True))
+    def get(self, request):
+        facility = _facility(request)
+        rows = StockBatchCorrection.objects.filter(facility=facility).select_related(
+            "batch__item", "created_by", "decided_by"
+        )[:100]
+        return Response(StockBatchCorrectionSerializer(rows, many=True).data)
+
+    @extend_schema(request=StockBatchCorrectionRequestSerializer, responses=StockBatchCorrectionSerializer)
+    def post(self, request):
+        facility = _facility(request)
+        form = StockBatchCorrectionRequestSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        data = form.validated_data
+        kwargs = {"facility": facility, "batch_id": data["batch_id"], "reason": data["reason"], "actor": request.user, "request": request}
+        if "expiry_date" in data:
+            kwargs["expiry_date"] = data["expiry_date"]
+        if data.get("unit_cost") is not None:
+            kwargs["unit_cost"] = data["unit_cost"]
+        if data.get("mrp") is not None:
+            kwargs["mrp"] = data["mrp"]
+        try:
+            row = request_batch_correction(**kwargs)
+        except StockBatch.DoesNotExist:
+            return Response({"detail": "Batch not found."}, status=status.HTTP_404_NOT_FOUND)
+        except DjangoValidationError as exc:
+            return Response({"detail": _message(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(StockBatchCorrectionSerializer(row).data, status=status.HTTP_201_CREATED)
+
+
+class StockBatchCorrectionDecideView(APIView):
+    permission_classes = STORES_APPROVE
+
+    @extend_schema(request=StockBatchCorrectionDecisionSerializer, responses=StockBatchCorrectionSerializer)
+    def post(self, request, correction_id):
+        facility = _facility(request)
+        form = StockBatchCorrectionDecisionSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        data = form.validated_data
+        try:
+            row = decide_batch_correction(
+                facility=facility,
+                correction_id=correction_id,
+                approve=data["approve"],
+                decision_note=data.get("decision_note", ""),
+                actor=request.user,
+                request=request,
+            )
+        except StockBatchCorrection.DoesNotExist:
+            return Response({"detail": "Batch correction request not found."}, status=status.HTTP_404_NOT_FOUND)
+        except DjangoValidationError as exc:
+            return Response({"detail": _message(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(StockBatchCorrectionSerializer(row).data)

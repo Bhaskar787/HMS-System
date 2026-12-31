@@ -96,6 +96,18 @@ class ReportsTests(BillingBase, TestCase):
             ("post", "hmis/exports/", self.admin, self.nurse),
             ("get", f"hmis/exports/{x}/", self.admin, self.it_admin),
             ("get", f"hmis/exports/{x}/download/", self.admin, self.nurse),
+            ("get", "custom-builder/catalog/", self.doctor, self.it_admin),
+            ("post", "custom-builder/run/", self.doctor, self.it_admin),
+            ("get", "custom-builder/templates/", self.doctor, self.it_admin),
+            ("post", "custom-builder/templates/", self.doctor, self.it_admin),
+            ("get", f"custom-builder/templates/{x}/", self.doctor, self.it_admin),
+            ("delete", f"custom-builder/templates/{x}/", self.doctor, self.it_admin),
+            ("get", "digests/", self.admin, self.it_admin),
+            ("post", "digests/", self.admin, self.nurse),
+            ("get", "digests/runs/", self.admin, self.it_admin),
+            ("patch", f"digests/{x}/", self.admin, self.nurse),
+            ("delete", f"digests/{x}/", self.admin, self.nurse),
+            ("post", f"digests/{x}/send-now/", self.admin, self.nurse),
         ]
 
     def test_every_endpoint_permission_and_module_off(self):
@@ -346,4 +358,83 @@ class ReportsTests(BillingBase, TestCase):
             self.assertEqual(HmisExport.objects.count(), 0)
             self.assertEqual(Dhis2FacilityConfig.objects.count(), 0)
             self.assertEqual(HmisIndicatorMapping.objects.count(), 0)
-        self.assertEqual(len(list(apps.get_app_config("reports").get_models())), 3)
+        self.assertEqual(len(list(apps.get_app_config("reports").get_models())), 6)
+
+    def test_custom_report_builder_and_email_digests(self):
+        from django.core import mail
+        from django.core.management import call_command
+
+        catalog = self.api(self.doctor, "get", "reports/custom-builder/catalog/")
+        keys = [s["key"] for s in catalog["sources"]]
+        self.assertIn("census", keys)
+        self.assertIn("unbilled", keys)
+
+        # Save a custom column-ordered template
+        tpl = self.api(
+            self.admin,
+            "post",
+            "reports/custom-builder/templates/",
+            {
+                "name": "Daily Exec Census",
+                "data_source": "census",
+                "columns": ["value", "metric"],
+                "filters": {},
+                "sort_by": "metric",
+                "sort_dir": "asc",
+            },
+            expect=201,
+        )
+        self.assertEqual(tpl["columns"], ["value", "metric"])
+
+        # Run custom builder in JSON mode (exact column order) & invalid column rejected
+        preview = self.api(
+            self.doctor,
+            "post",
+            "reports/custom-builder/run/",
+            {"data_source": "census", "columns": ["value", "metric"]},
+        )
+        self.assertEqual([c["key"] for c in preview["columns"]], ["value", "metric"])
+        self.assertGreaterEqual(preview["total_rows"], 1)
+        self.api(
+            self.doctor,
+            "post",
+            "reports/custom-builder/run/",
+            {"data_source": "census", "columns": ["nonexistent"]},
+            expect=400,
+        )
+
+        # CSV download works cleanly
+        c = self.client_for(self.admin)
+        csv_resp = c.post(
+            "/api/v1/reports/custom-builder/run/?format=csv",
+            {"data_source": "census", "columns": ["metric", "value"]},
+            format="json",
+        )
+        self.assertEqual(csv_resp.status_code, 200)
+        self.assertIn("Metric,Value", csv_resp.content.decode())
+
+        # Create email digest schedule and trigger send-now + command
+        sched = self.api(
+            self.admin,
+            "post",
+            "reports/digests/",
+            {
+                "name": "Morning CEO Digest",
+                "template_id": tpl["id"],
+                "frequency": "daily",
+                "send_hour_nepal": 7,
+                "recipients": ["director@hospital.local", "accounts@hospital.local"],
+            },
+            expect=201,
+        )
+        run = self.api(self.admin, "post", f"reports/digests/{sched['id']}/send-now/", {}, expect=200)
+        self.assertEqual(run["status"], "sent")
+        self.assertEqual(run["recipient_count"], 2)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["director@hospital.local", "accounts@hospital.local"])
+        self.assertEqual(len(mail.outbox[0].attachments), 1)
+
+        call_command("send_report_digests", all=True)
+        self.assertEqual(len(mail.outbox), 2)
+        runs = self.api(self.admin, "get", "reports/digests/runs/")
+        self.assertEqual(len(runs), 2)

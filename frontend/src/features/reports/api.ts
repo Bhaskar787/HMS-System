@@ -216,3 +216,63 @@ export const saveHmisMapping = (body: { indicator_key: string; data_element_code
 export const fetchHmisExports = () => reports<HmisExport[]>("hmis/exports/");
 export const generateHmisExport = (body: { period: string; period_start: string; period_end: string }) =>
   reports<HmisExport>("hmis/exports/", "POST", body);
+
+export type BuilderColumn = { key: string; label: string; type: string };
+export type BuilderSource = { key: string; label: string; columns: BuilderColumn[] };
+export type CustomReportResult = {
+  data_source: string;
+  label: string;
+  columns: BuilderColumn[];
+  rows: Record<string, unknown>[];
+  total_rows: number;
+};
+export type SavedReportTemplate = {
+  id: string;
+  name: string;
+  data_source: string;
+  columns: string[];
+  filters: Record<string, string>;
+  sort_by: string;
+  sort_dir: "asc" | "desc";
+  is_shared: boolean;
+  created_at: string;
+};
+export type ReportDigestSchedule = {
+  id: string;
+  name: string;
+  template_id: string | null;
+  report_key: string;
+  frequency: "daily" | "weekly" | "monthly";
+  send_hour_nepal: number;
+  recipients: string[];
+  is_active: boolean;
+  last_sent_at: string | null;
+  created_at: string;
+};
+export type ReportDigestRun = {
+  id: string;
+  schedule_id: string;
+  schedule_name: string;
+  status: string;
+  recipient_count: number;
+  subject: string;
+  body_preview: string;
+  error_message: string;
+  created_at: string;
+};
+
+export const fetchBuilderCatalog = () => reports<{ sources: BuilderSource[] }>("custom-builder/catalog/");
+export const runCustomReport = (body: { data_source: string; columns: string[]; filters?: Record<string, string>; sort_by?: string; sort_dir?: "asc" | "desc" }) =>
+  reports<CustomReportResult>("custom-builder/run/", "POST", body);
+export const fetchReportTemplates = () => reports<SavedReportTemplate[]>("custom-builder/templates/");
+export const saveReportTemplate = (body: { name: string; data_source: string; columns: string[]; filters?: Record<string, string>; sort_by?: string; sort_dir?: "asc" | "desc"; is_shared?: boolean }) =>
+  reports<SavedReportTemplate>("custom-builder/templates/", "POST", body);
+export const deleteReportTemplate = (id: string) => reports<void>(`custom-builder/templates/${id}/`, "DELETE");
+
+export const fetchReportDigests = () => reports<ReportDigestSchedule[]>("digests/");
+export const createReportDigest = (body: { name: string; template_id?: string | null; report_key?: string; frequency: "daily" | "weekly" | "monthly"; send_hour_nepal: number; recipients: string[]; is_active?: boolean }) =>
+  reports<ReportDigestSchedule>("digests/", "POST", body);
+export const toggleReportDigest = (id: string, is_active: boolean) =>
+  reports<ReportDigestSchedule>(`digests/${id}/`, "PATCH", { is_active });
+export const sendReportDigestNow = (id: string) => reports<ReportDigestRun>(`digests/${id}/send-now/`, "POST", {});
+export const fetchDigestRuns = () => reports<ReportDigestRun[]>("digests/runs/");

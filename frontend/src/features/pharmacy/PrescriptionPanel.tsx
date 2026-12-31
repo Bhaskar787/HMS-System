@@ -221,7 +221,17 @@ function History({ rx, onSaved }: { rx: PrescriptionDetail; onSaved: Saved }) {
       {row.overrides.map((item) => <small key={item.message}>Alert accepted: {item.message} Reason: {item.reason}</small>)}
       {row.lines.map((line) => <div className="rx-dispensed" key={line.id}>
         <div><span>{line.item_name}: <strong>{amount(line.quantity)}</strong> {line.issue_unit} from {line.batch_no}{Number(line.returned) > 0 && `, ${amount(line.returned)} returned`}</span>
-          <small>{Number(line.pack_excess) > 0 && `Sealed pack: ${amount(line.pack_excess)} more than prescribed · `}{line.unit_price ? `NPR ${line.unit_price} each` : "Price set by billing"} · charge {line.charge_status}{line.substitution_reason && ` · substitution: ${line.substitution_reason}`}{line.batch_override_reason && ` · batch choice: ${line.batch_override_reason}`}{line.controlled_mismatch_reason && ` · controlled flag: ${line.controlled_mismatch_reason}`}</small></div>
+          <small>{Number(line.pack_excess) > 0 && `Sealed pack: ${amount(line.pack_excess)} more than prescribed · `}{line.unit_price ? `NPR ${line.unit_price} each` : "Price set by billing"} · charge {line.charge_status}{line.substitution_reason && ` · substitution: ${line.substitution_reason}`}{line.batch_override_reason && ` · batch choice: ${line.batch_override_reason}`}{line.controlled_mismatch_reason && ` · controlled flag: ${line.controlled_mismatch_reason}`}</small>
+          {line.returns.some((r) => r.credit_note_number || r.refund_amount) && (
+            <small>
+              {line.returns.map((r) => [
+                r.number,
+                r.credit_note_number && `Credit note ${r.credit_note_number} (NPR ${r.credit_note_total ?? "0"})`,
+                r.refund_amount && `Cashier refund NPR ${r.refund_amount} (${r.refund_status})`,
+              ].filter(Boolean).join(" · ")).join(" | ")}
+            </small>
+          )}
+        </div>
         {Number(line.returned) < Number(line.quantity) && returning !== line.id && <Button type="button" variant="secondary" onClick={() => setReturning(line.id)}>Return</Button>}
         {returning === line.id && <ReturnForm line={line} onCancel={() => setReturning(null)} onSaved={(next, message) => { setReturning(null); onSaved(next, message); }} />}
       </div>)}

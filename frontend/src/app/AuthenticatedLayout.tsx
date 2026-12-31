@@ -9,6 +9,7 @@ import FeedbackMessage from "../shared/components/FeedbackMessage";
 import { Icon } from "../shared/components/ui";
 import { routes } from "./routePaths";
 import { sidebarGroups } from "./workspaceAccess";
+import { useI18n, type CalendarMode, type LocaleCode } from "../shared/i18n/I18nProvider";
 
 type DisplayScale = "90" | "100" | "110";
 
@@ -23,6 +24,7 @@ function readDisplayPreference(key: string, allowed: readonly string[], fallback
 
 export default function AuthenticatedLayout() {
   const { user, facility, department: selectedDepartment, switchDepartment, signOut } = useAuth();
+  const { locale, setLocale, calendarMode, setCalendarMode, t, translateLabel } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState<string | null>(null);
@@ -102,12 +104,25 @@ export default function AuthenticatedLayout() {
     <aside className={`app-sidebar ${mobileOpen ? "mobile-open" : ""}`} aria-label="Main navigation">
       <div className="sidebar-brand"><span className="brand-symbol"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12"/><path d="M18 9h4v9h9v4h-9v9h-4v-9H9v-4h9z"/></svg></span><span className="brand-copy"><strong>Carepoint</strong><small>Hospital workspace</small></span><button className="collapse-control" type="button" aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}><ChevronRight size={17} className={collapsed ? "" : "collapse-chevron-open"}/></button>{mobileOpen && <button className="mobile-drawer-close" type="button" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X size={18}/></button>}</div>
       <div className="sidebar-facility"><span className="facility-mark">{facilityName.slice(0, 1)}</span><span className="facility-copy"><strong>{facilityName}</strong>{departmentName && <small>{departmentName}</small>}</span></div>
-      <nav className="sidebar-nav">{groups.map((group) => { const expanded = openGroups[group.title] ?? true; return <div className={`nav-group ${expanded ? "nav-group-expanded" : ""}`} key={group.title}>{group.title && <button className="nav-group-label" type="button" aria-expanded={expanded} onClick={() => setOpenGroups((current) => ({ ...current, [group.title]: !expanded }))}><span>{group.title}</span>{!collapsed && (expanded ? <ChevronDown size={13}/> : <ChevronRight size={13}/>)}</button>}{expanded && <div className="nav-group-items">{group.items.map((item) => <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`} title={collapsed ? item.label : undefined}><Icon name={item.icon}/><span>{item.label}</span></NavLink>)}</div>}</div>; })}</nav>
+      <nav className="sidebar-nav">{groups.map((group) => { const expanded = openGroups[group.title] ?? true; return <div className={`nav-group ${expanded ? "nav-group-expanded" : ""}`} key={group.title}>{group.title && <button className="nav-group-label" type="button" aria-expanded={expanded} onClick={() => setOpenGroups((current) => ({ ...current, [group.title]: !expanded }))}><span>{translateLabel(group.title)}</span>{!collapsed && (expanded ? <ChevronDown size={13}/> : <ChevronRight size={13}/>)}</button>}{expanded && <div className="nav-group-items">{group.items.map((item) => <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`} title={collapsed ? translateLabel(item.label) : undefined}><Icon name={item.icon}/><span>{translateLabel(item.label)}</span></NavLink>)}</div>}</div>; })}</nav>
     </aside>
     <div className="app-main">
       <header className="topbar">
-        <div className="topbar-leading"><button className="mobile-menu" type="button" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Icon name="menu"/></button><div className="breadcrumb"><span>HMS</span><Icon name="chevron" size={14}/><strong>{currentPage}</strong></div></div>
+        <div className="topbar-leading"><button className="mobile-menu" type="button" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><Icon name="menu"/></button><div className="breadcrumb"><span>HMS</span><Icon name="chevron" size={14}/><strong>{translateLabel(currentPage)}</strong></div></div>
         <div className="topbar-actions">
+          <label className="language-picker"><span className="sr-only">{t("app.language")}</span>
+            <select aria-label={t("app.language")} value={locale} onChange={(e) => setLocale(e.target.value as LocaleCode)}>
+              <option value="en">EN</option>
+              <option value="ne">नेपाली</option>
+            </select>
+          </label>
+          <label className="language-picker"><span className="sr-only">{t("app.calendar")}</span>
+            <select aria-label={t("app.calendar")} value={calendarMode} onChange={(e) => setCalendarMode(e.target.value as CalendarMode)}>
+              <option value="both">{t("app.calendarBoth")}</option>
+              <option value="bs">BS</option>
+              <option value="ad">AD</option>
+            </select>
+          </label>
           {hasDepartmentChoice(user) && <label className="language-picker"><span className="sr-only">Operational department</span>
             <select aria-label="Operational department" value={department ?? ""} onChange={event => {
               void switchDepartment(event.target.value || null).catch(reason => toast.error(reason instanceof Error ? reason.message : "Could not change department."));

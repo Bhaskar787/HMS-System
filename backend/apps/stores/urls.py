@@ -14,4 +14,7 @@ urlpatterns = [
     path("indents/", views.indents, name="stores-indents"),
     path("indents/<uuid:indent_id>/issue/", views.indent_issue, name="stores-indent-issue"),
     path("adjustments/", views.stock_adjustment, name="stores-adjustment"),
+    path("batches/", views.StoreBatchListView.as_view(), name="stores-batches"),
+    path("batch-corrections/", views.StockBatchCorrectionView.as_view(), name="stores-batch-corrections"),
+    path("batch-corrections/<uuid:correction_id>/decide/", views.StockBatchCorrectionDecideView.as_view(), name="stores-batch-correction-decide"),
 ]

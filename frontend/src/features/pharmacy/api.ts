@@ -28,7 +28,11 @@ export type DispensedLine = {
   id: string; prescription_item_id: number; item_name: string; issue_unit: string; is_narcotic: boolean; batch_no: string;
   expiry_date: string | null; quantity: string; pack_excess: string; returned: string; unit_price: string | null; charge_status: "pending" | "billed" | "cancelled";
   substitution_reason: string; batch_override_reason: string; controlled_mismatch_reason: string;
-  returns: { number: string; quantity: string; is_resaleable: boolean; reason: string; created_at: string }[];
+  returns: {
+    number: string; quantity: string; is_resaleable: boolean; reason: string; created_at: string;
+    credit_note_number?: string | null; credit_note_total?: string | null;
+    refund_amount?: string | null; refund_status?: string | null;
+  }[];
 };
 export type DispenseRecord = {
   id: string; number: string; store_code: string; created_at: string; dispensed_by: string; witness: string | null;

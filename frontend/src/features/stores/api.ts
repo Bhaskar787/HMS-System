@@ -70,3 +70,23 @@ export const createIndent = (body: Record<string, unknown>) =>
   postJson<IndentRecord>("/api/v1/stores/indents/", body);
 export const issueIndent = (indentId: string) =>
   postJson<IndentRecord>(`/api/v1/stores/indents/${indentId}/issue/`);
+
+export type BatchRecord = {
+  id: string; item_id: string; sku: string; item_name: string; vendor_name: string | null;
+  batch_no: string; expiry_date: string | null; unit_cost: string; mrp: string;
+};
+export type BatchCorrectionRecord = {
+  id: string; batch_id: string; batch_no: string; sku: string; item_name: string;
+  status: "pending" | "approved" | "rejected";
+  old_expiry_date: string | null; old_unit_cost: string; old_mrp: string;
+  new_expiry_date: string | null; new_unit_cost: string; new_mrp: string;
+  reason: string; requested_by: string | null; created_at: string;
+  decided_by_username: string | null; decided_at: string | null; decision_note: string;
+};
+export const fetchBatches = () => api<BatchRecord[]>("/api/v1/stores/batches/");
+export const fetchBatchCorrections = () => api<BatchCorrectionRecord[]>("/api/v1/stores/batch-corrections/");
+export const requestBatchCorrection = (body: {
+  batch_id: string; expiry_date?: string | null; unit_cost?: string; mrp?: string; reason: string;
+}) => postJson<BatchCorrectionRecord>("/api/v1/stores/batch-corrections/", body);
+export const decideBatchCorrection = (correctionId: string, body: { approve: boolean; decision_note?: string }) =>
+  postJson<BatchCorrectionRecord>(`/api/v1/stores/batch-corrections/${correctionId}/decide/`, body);

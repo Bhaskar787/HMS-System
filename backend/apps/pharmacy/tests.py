@@ -520,6 +520,52 @@ class ReturnTests(PharmacyBase):
         self.assertFalse(DispenseReturn.objects.exists())
         self.assertEqual(self.balance(self.item), 100)
 
+    def test_billed_medicine_return_auto_creates_credit_note_and_cashier_refund(self):
+        from apps.billing import cashdesk, invoices, pricing
+        from apps.billing.models import CreditNote, Invoice, Refund
+        from apps.core.modules import set_module_enabled
+
+        for code in ("billing", "cashier"):
+            set_module_enabled(self.facility, code, True)
+        billing_admin = self.staff("bill-admin-ret", "Hospital administrator")
+        pricing.save_settings(
+            facility=self.facility, user=billing_admin, legal_name="Synthetic Hospital", address="Road 1",
+            tax_number="000000000", medicine_tax_id=None, discount_limit_percent=Decimal("10"),
+            refund_limit=Decimal("500"), low_deposit_level=Decimal("2000"),
+        )
+        # First verify partial return on a DRAFT invoice keeps the draft updated automatically
+        draft = invoices.create_draft(facility=self.facility, patient_id=self.sita.pk, user=billing_admin)
+        self.assertEqual(draft.lines.get().quantity, Decimal("10.00"))
+        self.assertEqual(self.give_back(self.row, "2").status_code, 201)
+        draft.refresh_from_db()
+        self.assertEqual(draft.lines.get().quantity, Decimal("8.00"))
+
+        # Finalise and pay in full at cashier
+        issued = invoices.finalise(facility=self.facility, invoice_id=draft.pk, version=draft.version, user=billing_admin)
+        cashdesk.open_shift(facility=self.facility, counter="C1", opening_cash=Decimal("0"), user=billing_admin)
+        cashdesk.take_payment(
+            facility=self.facility, invoice_id=issued.pk,
+            tenders=[{"method": "cash", "amount": issued.total}],
+            key=str(uuid.uuid4()), user=billing_admin,
+        )
+
+        # Pharmacist (without billing.write) returns 3 more -> triggers linked CreditNote + Refund
+        res = self.give_back(self.row, "3")
+        self.assertEqual(res.status_code, 201, res.content)
+        ret = DispenseReturn.objects.order_by("created_at").last()
+        self.assertIsNotNone(ret.credit_note_id)
+        self.assertIsNotNone(ret.refund_id)
+        cn = CreditNote.objects.get(pk=ret.credit_note_id)
+        ref = Refund.objects.get(pk=ret.refund_id)
+        self.assertEqual(cn.invoice_id, issued.pk)
+        self.assertEqual(ref.invoice_id, issued.pk)
+        self.assertEqual(ref.amount, cn.total)
+        api_ret = res.data["dispenses"][0]["lines"][0]["returns"][-1]
+        self.assertEqual(api_ret["credit_note_number"], cn.number)
+        self.assertEqual(Decimal(api_ret["refund_amount"]), ref.amount)
+        self.assertEqual(self.balance(self.item), 105)
+        self.assertEqual(Invoice.objects.get(pk=issued.pk).status, Invoice.Status.FINALISED)
+
     def test_repeated_request_returns_once(self):
         request_id = str(uuid.uuid4())
         for _ in range(2):

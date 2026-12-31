@@ -1,14 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { fetchPatientRegistrationOptions, registerPatient, type RegistrationOptions } from "./api";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
-import { Button } from "../../shared/components/ui";
+import { BikramSambatDatePicker, Button } from "../../shared/components/ui";
 import { Link } from "react-router-dom";
-
-function nepalToday() {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
-  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
 
 type Props = { facility: string; onError: (message: string | null) => void; onNotice: (message: string | null) => void };
 const emptyOptions: RegistrationOptions = { categories: [], provinces: [], districts: [], local_levels: [] };
@@ -59,7 +53,7 @@ export default function PatientRegistrationForm({ facility, onError, onNotice }:
     <h2>Patient identity</h2><p className="lead">Register a patient at facility {facility}. Fields marked with * are required.</p>
     {optionsFailed && <div className="patient-profile-actions"><Button type="button" variant="secondary" onClick={() => { setLoadingOptions(true); setOptionsFailed(false); onError(null); setOptionsRetry((n) => n + 1); }}>Retry loading options</Button></div>}
     <div className="form-grid"><label>Full name *<input required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></label><label>Full name in local language<input maxLength={200} value={nameLocal} onChange={(e) => setNameLocal(e.target.value)} /></label>
-      <label>Sex *<select value={sex} onChange={(e) => setSex(e.target.value as "M" | "F" | "O" | "U")}><option value="F">Female</option><option value="M">Male</option><option value="O">Other</option><option value="U">Unknown</option></select></label><label>Date of birth *<input required type="date" value={dob} max={nepalToday()} onChange={(e) => setDob(e.target.value)} /></label>
+      <label>Sex *<select value={sex} onChange={(e) => setSex(e.target.value as "M" | "F" | "O" | "U")}><option value="F">Female</option><option value="M">Male</option><option value="O">Other</option><option value="U">Unknown</option></select></label><label>Date of birth *<BikramSambatDatePicker required allowClear={false} value={dob} onChange={setDob} aria-label="Date of birth" /></label>
       <label className="check-option"><input type="checkbox" checked={estimated} onChange={(e) => setEstimated(e.target.checked)} />Date of birth is estimated</label><label>Patient category<select value={category} onChange={(e) => setCategory(e.target.value)}><option value="">Select category</option>{options.categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
     <h3>Contact details</h3><div className="form-grid"><label>Mobile phone<input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" /></label><label>Email address<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label></div>
     <h3>Address (optional)</h3><div className="form-grid"><label>Address type<select value={addressKind} onChange={(e) => setAddressKind(e.target.value as "permanent" | "temporary")}><option value="permanent">Permanent</option><option value="temporary">Temporary</option></select></label><label>Province<select value={province} onChange={(e) => { setProvince(e.target.value); setDistrict(""); setLocalLevel(""); }}><option value="">Select province</option>{options.provinces.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label><label>District<select value={district} onChange={(e) => { setDistrict(e.target.value); setLocalLevel(""); }}><option value="">Select district</option>{districts.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label><label>Local level<select value={localLevel} onChange={(e) => setLocalLevel(e.target.value)}><option value="">Select local level</option>{localLevels.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.kind}</option>)}</select></label><label>Ward number<input type="number" min="1" max="99" value={ward} onChange={(e) => setWard(e.target.value)} /></label><label>Street / locality<input maxLength={200} value={street} onChange={(e) => setStreet(e.target.value)} autoComplete="street-address" /></label></div>

@@ -117,10 +117,13 @@ class BilledReturnTests(PharmacyBase):
             self.give_back(self.row, "4", request_id=key)
         self.assertEqual((DispenseReturn.objects.count(), self.balance_of(self.bill)), (1, D("15")))
 
-    def test_without_the_billing_permission_the_return_is_refused(self):
+    def test_pharmacist_without_billing_permission_auto_credits_when_billing_enabled(self):
         RolePermission.objects.filter(permission__code="billing.write").delete()
-        self.assertRefused(self.give_back(self.row, "1"), "Billing must refund it")
-        self.assertEqual(self.balance(self.item), 100)
+        res = self.give_back(self.row, "1")
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(self.balance(self.item), 101)
+        self.assertEqual(self.bill.credit_notes.count(), 1)
+        self.assertEqual(self.balance_of(self.bill), D("22.50"))
 
     def test_a_return_after_the_bill_was_replaced_reaches_the_new_charge(self):
         invoices.issue_credit_note(facility=self.facility, invoice_id=self.bill.pk, reason="Wrong payer", user=self.boss, bill_again=True)

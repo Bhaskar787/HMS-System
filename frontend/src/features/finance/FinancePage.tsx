@@ -4,7 +4,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { rupees } from "../billing/presentation";
 import { triggerDownload } from "../reports/presentation";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
-import { Badge, Button, Card, DataTable, EmptyState, LoadingState, PageHeader, SelectInput, TextInput } from "../../shared/components/ui";
+import { Badge, BikramSambatDatePicker, Button, Card, DataTable, EmptyState, LoadingState, PageHeader, SelectInput, TextInput } from "../../shared/components/ui";
 import {
   approveDoctorPayout, closePeriod, createAccount, createBankStatement, createJournal, createPeriod,
   createShareRule, fetchAccounts, fetchBalanceSheet, fetchBankStatements, fetchDoctorPayouts,
@@ -483,8 +483,8 @@ export default function FinancePage() {
                 }}>
                   <label>Name<TextInput required value={periodForm.name} onChange={(e) => setPeriodForm({ ...periodForm, name: e.target.value })} placeholder="e.g. Shrawan 2083" /></label>
                   <label>Fiscal year<TextInput required value={periodForm.fiscal_year} onChange={(e) => setPeriodForm({ ...periodForm, fiscal_year: e.target.value })} /></label>
-                  <label>Start date<TextInput type="date" required value={periodForm.start_date} onChange={(e) => setPeriodForm({ ...periodForm, start_date: e.target.value })} /></label>
-                  <label>End date<TextInput type="date" required value={periodForm.end_date} onChange={(e) => setPeriodForm({ ...periodForm, end_date: e.target.value })} /></label>
+                  <label>Start date<BikramSambatDatePicker required allowClear={false} value={periodForm.start_date} onChange={(v) => setPeriodForm({ ...periodForm, start_date: v })} /></label>
+                  <label>End date<BikramSambatDatePicker required allowClear={false} value={periodForm.end_date} onChange={(v) => setPeriodForm({ ...periodForm, end_date: v })} /></label>
                   <Button type="submit">Create period</Button>
                 </form>
               </Card>

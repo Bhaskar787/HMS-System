@@ -2,16 +2,19 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { hasPermission } from "../auth/access";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
-import { Button, Card, PageHeader } from "../../shared/components/ui";
+import { BikramSambatDatePicker, Button, Card, PageHeader } from "../../shared/components/ui";
 import {
   approvePurchaseOrder, createGrn, createIndent, createItem, createPurchaseOrder,
-  createStore, createVendor, fetchGrns, fetchIndents, fetchItems, fetchLedger,
+  createStore, createVendor, decideBatchCorrection, fetchBatchCorrections, fetchBatches,
+  fetchGrns, fetchIndents, fetchItems, fetchLedger,
   fetchPurchaseOrders, fetchStockSummary, fetchStores, fetchVendors, issueIndent,
+  requestBatchCorrection,
+  type BatchCorrectionRecord, type BatchRecord,
   type GrnRecord, type IndentRecord, type InventoryItemRecord, type PurchaseOrderRecord,
   type StockLedgerRow, type StockSummary, type StoreLocation, type VendorRecord,
 } from "./api";
 
-type Tab = "stock" | "procurement" | "indents" | "ledger" | "setup";
+type Tab = "stock" | "procurement" | "indents" | "corrections" | "ledger" | "setup";
 
 export default function StoresWorkspacePage() {
   const { user, facility } = useAuth();
@@ -30,7 +33,11 @@ export default function StoresWorkspacePage() {
   const [grns, setGrns] = useState<GrnRecord[]>([]);
   const [indents, setIndents] = useState<IndentRecord[]>([]);
   const [ledger, setLedger] = useState<StockLedgerRow[]>([]);
+  const [batches, setBatches] = useState<BatchRecord[]>([]);
+  const [corrections, setCorrections] = useState<BatchCorrectionRecord[]>([]);
   const [recallBatch, setRecallBatch] = useState("");
+  const [corrForm, setCorrForm] = useState({ batch_id: "", expiry_date: "", unit_cost: "", mrp: "", reason: "" });
+  const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
 
   // Compact forms state
   const [storeForm, setStoreForm] = useState({ code: "", name: "", kind: "central" });
@@ -42,12 +49,14 @@ export default function StoresWorkspacePage() {
 
   const loadAll = useCallback(async (batchQuery = "") => {
     try {
-      const [s, v, i, st, po, g, ind, led] = await Promise.all([
+      const [s, v, i, st, po, g, ind, led, bt, corr] = await Promise.all([
         fetchStores(), fetchVendors(), fetchItems(), fetchStockSummary(),
         fetchPurchaseOrders(), fetchGrns(), fetchIndents(), fetchLedger(batchQuery),
+        fetchBatches(), fetchBatchCorrections(),
       ]);
       setError(null);
       setStores(s); setVendors(v); setItems(i); setStock(st); setPos(po); setGrns(g); setIndents(ind); setLedger(led);
+      setBatches(bt); setCorrections(corr);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load store inventory data.");
     } finally {
@@ -60,11 +69,13 @@ export default function StoresWorkspacePage() {
     void Promise.all([
       fetchStores(), fetchVendors(), fetchItems(), fetchStockSummary(),
       fetchPurchaseOrders(), fetchGrns(), fetchIndents(), fetchLedger(""),
+      fetchBatches(), fetchBatchCorrections(),
     ])
-      .then(([s, v, i, st, po, g, ind, led]) => {
+      .then(([s, v, i, st, po, g, ind, led, bt, corr]) => {
         if (!active) return;
         setError(null);
         setStores(s); setVendors(v); setItems(i); setStock(st); setPos(po); setGrns(g); setIndents(ind); setLedger(led);
+        setBatches(bt); setCorrections(corr);
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : "Could not load store inventory data.");
@@ -98,6 +109,7 @@ export default function StoresWorkspacePage() {
           ["stock", "Stock & alerts"],
           ["procurement", "Purchase orders & GRN"],
           ["indents", "Indents & transfers"],
+          ["corrections", "Batch corrections"],
           ["ledger", "Ledger & recall"],
           ["setup", "Stores, vendors & items"],
         ] as const).map(([key, label]) => (
@@ -214,7 +226,7 @@ export default function StoresWorkspacePage() {
                 <label>Qty received (purchase unit)<input type="number" min="0.01" step="0.01" required value={grnForm.qty_received} onChange={(e) => setGrnForm({ ...grnForm, qty_received: e.target.value })} /></label>
                 <label>Cost per purchase unit<input type="number" min="0" step="0.01" required value={grnForm.unit_cost} onChange={(e) => setGrnForm({ ...grnForm, unit_cost: e.target.value })} /></label>
                 <label>MRP per purchase unit<input type="number" min="0" step="0.01" required value={grnForm.mrp} onChange={(e) => setGrnForm({ ...grnForm, mrp: e.target.value })} /></label>
-                <label>Expiry date<input type="date" value={grnForm.expiry_date} onChange={(e) => setGrnForm({ ...grnForm, expiry_date: e.target.value })} /></label>
+                <label>Expiry date<BikramSambatDatePicker value={grnForm.expiry_date} onChange={(v) => setGrnForm({ ...grnForm, expiry_date: v })} /></label>
                 <div className="form-actions"><Button type="submit">Post GRN</Button></div>
               </form>
               {!!grns.length && <p className="hint" style={{ marginTop: 12 }}>Latest GRNs: {grns.slice(0, 5).map((g) => g.grn_number).join(", ")}</p>}
@@ -257,6 +269,86 @@ export default function StoresWorkspacePage() {
                       <td>{ind.status === "requested" && canApprove ? <Button type="button" variant="secondary" onClick={() => void runAction(() => issueIndent(ind.id).then(() => undefined), `Issued ${ind.indent_number} (FEFO).`)}>Issue FEFO</Button> : "—"}</td>
                     </tr>
                   )) : <tr><td colSpan={6} className="empty">No indents recorded.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </>
+      )}
+
+      {!loading && tab === "corrections" && (
+        <>
+          {canWrite && (
+            <Card>
+              <h2>Request received batch correction</h2>
+              <p className="hint">Fix a mistyped expiry date or per-unit price after GRN receipt. A second supervisor must approve before changes take effect.</p>
+              <form className="form-grid" onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                void runAction(() => requestBatchCorrection({
+                  batch_id: corrForm.batch_id,
+                  expiry_date: corrForm.expiry_date || null,
+                  ...(corrForm.unit_cost !== "" ? { unit_cost: corrForm.unit_cost } : {}),
+                  ...(corrForm.mrp !== "" ? { mrp: corrForm.mrp } : {}),
+                  reason: corrForm.reason,
+                }).then(() => { setCorrForm({ batch_id: "", expiry_date: "", unit_cost: "", mrp: "", reason: "" }); }), "Batch correction submitted for supervisor approval.");
+              }}>
+                <label>Batch
+                  <select required value={corrForm.batch_id} onChange={(e) => {
+                    const selected = batches.find((b) => b.id === e.target.value);
+                    setCorrForm({
+                      batch_id: e.target.value,
+                      expiry_date: selected?.expiry_date ?? "",
+                      unit_cost: selected?.unit_cost ?? "",
+                      mrp: selected?.mrp ?? "",
+                      reason: corrForm.reason,
+                    });
+                  }}>
+                    <option value="">Select batch</option>
+                    {batches.map((b) => <option key={b.id} value={b.id}>{b.sku} · {b.item_name} [{b.batch_no}] (exp {b.expiry_date ?? "—"}, MRP {b.mrp})</option>)}
+                  </select>
+                </label>
+                <label>Corrected expiry date<BikramSambatDatePicker value={corrForm.expiry_date} onChange={(v) => setCorrForm({ ...corrForm, expiry_date: v })} /></label>
+                <label>Corrected unit cost (NPR / issue unit)<input type="number" min="0" step="0.01" value={corrForm.unit_cost} onChange={(e) => setCorrForm({ ...corrForm, unit_cost: e.target.value })} /></label>
+                <label>Corrected MRP (NPR / issue unit)<input type="number" min="0" step="0.01" value={corrForm.mrp} onChange={(e) => setCorrForm({ ...corrForm, mrp: e.target.value })} /></label>
+                <label>Reason<input required value={corrForm.reason} onChange={(e) => setCorrForm({ ...corrForm, reason: e.target.value })} placeholder="e.g. Box sticker misread during GRN" /></label>
+                <div className="form-actions"><Button type="submit">Submit for approval</Button></div>
+              </form>
+            </Card>
+          )}
+          <Card>
+            <h2>Batch correction requests & audit trail</h2>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Item / Batch</th><th>Previous</th><th>Proposed</th><th>Reason</th><th>Status</th><th>Decision</th></tr></thead>
+                <tbody>
+                  {corrections.length ? corrections.map((c) => {
+                    const isSelf = c.requested_by === user?.username;
+                    return (
+                      <tr key={c.id}>
+                        <td><strong>{c.sku}</strong> · {c.item_name}<br /><span className="hint">{c.batch_no} · by {c.requested_by ?? "—"}</span></td>
+                        <td>Exp {c.old_expiry_date ?? "—"} · Cost {c.old_unit_cost} · MRP {c.old_mrp}</td>
+                        <td>Exp {c.new_expiry_date ?? "—"} · Cost {c.new_unit_cost} · MRP {c.new_mrp}</td>
+                        <td>{c.reason}</td>
+                        <td><span className="badge">{c.status}</span>{c.decided_by_username ? <div className="hint">by {c.decided_by_username}</div> : null}</td>
+                        <td>
+                          {c.status === "pending" && canApprove ? (
+                            isSelf ? <span className="hint">Awaiting second supervisor</span> : (
+                              <div className="actions-row">
+                                <input
+                                  aria-label={`Decision note for ${c.batch_no}`}
+                                  placeholder="Note (required to reject)"
+                                  value={decisionNotes[c.id] ?? ""}
+                                  onChange={(e) => setDecisionNotes({ ...decisionNotes, [c.id]: e.target.value })}
+                                />
+                                <Button type="button" variant="secondary" onClick={() => void runAction(() => decideBatchCorrection(c.id, { approve: true, decision_note: decisionNotes[c.id] ?? "" }).then(() => undefined), `Approved correction for ${c.batch_no}.`)}>Approve</Button>
+                                <Button type="button" variant="secondary" onClick={() => void runAction(() => decideBatchCorrection(c.id, { approve: false, decision_note: decisionNotes[c.id] ?? "" }).then(() => undefined), `Rejected correction for ${c.batch_no}.`)}>Reject</Button>
+                              </div>
+                            )
+                          ) : (c.decision_note || "—")}
+                        </td>
+                      </tr>
+                    );
+                  }) : <tr><td colSpan={6} className="empty">No batch corrections requested.</td></tr>}
                 </tbody>
               </table>
             </div>
