@@ -4,6 +4,7 @@ from django.conf import settings
 from django.db import models
 
 from apps.core.models import AuditedModel
+from apps.stores.models import TenantOwnedMixin
 
 
 class PatientAccount(AuditedModel):
@@ -116,3 +117,63 @@ class AssistedVerification(models.Model):
     verified_in_person_at = models.DateTimeField()
     expires_at = models.DateTimeField()
     consumed_at = models.DateTimeField(null=True, blank=True)
+
+
+class TeleconsultSession(TenantOwnedMixin, AuditedModel):
+    """Tele-consultation link and join window attached to a scheduled appointment."""
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        LIVE = "live", "Live"
+        ENDED = "ended", "Ended"
+        CANCELLED = "cancelled", "Cancelled"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    appointment = models.OneToOneField(
+        "scheduling.Appointment", on_delete=models.PROTECT, related_name="teleconsult_session"
+    )
+    teleconsult_url = models.URLField(max_length=500)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.SCHEDULED)
+    join_window_minutes_before = models.PositiveSmallIntegerField(default=15)
+    join_window_minutes_after = models.PositiveSmallIntegerField(default=30)
+    started_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(join_window_minutes_before__lte=180, join_window_minutes_after__lte=240),
+                name="portal_teleconsult_window_range",
+            ),
+        ]
+
+
+class RecordShareLink(TenantOwnedMixin, AuditedModel):
+    """Time-limited, revocable read-only share link for a patient's summary or released reports."""
+
+    class Scope(models.TextChoices):
+        SUMMARY = "summary", "Visit summary"
+        REPORTS = "reports", "Released lab reports"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    patient = models.ForeignKey(
+        "patients.Patient", on_delete=models.PROTECT, related_name="record_share_links"
+    )
+    account = models.ForeignKey(
+        PatientAccount, on_delete=models.PROTECT, related_name="record_share_links"
+    )
+    token_hash = models.CharField(max_length=64, unique=True, editable=False)
+    token_prefix = models.CharField(max_length=12, editable=False)
+    scope = models.CharField(max_length=16, choices=Scope.choices)
+    recipient_label = models.CharField(max_length=120, blank=True)
+    expires_at = models.DateTimeField(db_index=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    access_count = models.PositiveIntegerField(default=0)
+    last_accessed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["facility", "patient", "-created_at"], name="portal_share_patient_idx"),
+        ]

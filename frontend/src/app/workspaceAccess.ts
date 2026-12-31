@@ -1,4 +1,4 @@
-import { canOpenBloodBank, canOpenClaims, canOpenEmergency, canOpenFinance, canOpenHr, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenRadiology, canOpenReports, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
+import { canOpenBloodBank, canOpenClaims, canOpenEmergency, canOpenFinance, canOpenHr, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenRadiology, canOpenReports, canOpenSupport, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -72,6 +72,9 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   }
   if (isModuleEnabled(user, "stores") && hasPermission(user, "stores.read")) {
     shortcuts.push({ title: "Stores & procurement", description: "Manage store stock batches, POs, GRNs, indents, and ledger.", to: routes.stores, icon: "settings", label: "Pharmacy & supply" });
+  }
+  if (canOpenSupport(user)) {
+    shortcuts.push({ title: "Support services", description: "CSSD, dietary kitchen, housekeeping, ambulance, biomedical, MRD, and feedback.", to: routes.support, icon: "settings", label: "Support" });
   }
 
   if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.read")) {
@@ -167,6 +170,7 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   if (canOpenFinance(user)) money.push({ label: "Accounts & GL", to: routes.finance, icon: "settings" });
   const governance: NavigationItem[] = [];
   if (canOpenReports(user)) governance.push({ label: "Reports & HMIS", to: routes.reports, icon: "calendar" });
+  const support: NavigationItem[] = canOpenSupport(user) ? [{ label: "Support services", to: routes.support, icon: "settings" }] : [];
   const groups: NavigationGroup[] = [
     { title: "", items: [
       { label: "Home", to: routes.home, icon: "home", end: true },
@@ -177,6 +181,7 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
     ...(supply.length ? [{ title: "Pharmacy & supply", items: supply }] : []),
     ...(laboratory.length ? [{ title: "Laboratory", items: laboratory }] : []),
     ...(governance.length ? [{ title: "Reports", items: governance }] : []),
+    ...(support.length ? [{ title: "Support", items: support }] : []),
     ...(own.length ? [{ title: "My setup", items: own }] : []),
     ...(administration.length ? [{ title: "Administration", items: administration }] : []),
     ...(user.is_superuser ? [{ title: "System", items: [{ label: "Hospital facilities", to: routes.facilities, icon: "settings" as const }] }] : []),

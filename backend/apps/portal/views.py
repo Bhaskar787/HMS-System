@@ -49,6 +49,7 @@ def _audit_appointment(request, account, action, result, appointment=None, previ
     key: serializers.BooleanField() for key in (
         "portal_available", "registration_available", "appointments_available",
         "online_confirmation_available", "booking_available", "lab_reports_available",
+        "queue_available", "billing_available", "deposits_available", "online_payments_available",
     )
 }))
 @api_view(["GET"])

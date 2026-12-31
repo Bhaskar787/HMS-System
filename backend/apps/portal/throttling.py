@@ -38,3 +38,11 @@ class PortalCancelThrottle(PortalPatientThrottle):
 
 class PortalPatientIPThrottle(PortalIPThrottle):
     scope = "portal_patient_ip"
+
+
+class PortalPaymentThrottle(PortalPatientThrottle):
+    scope = "portal_payment"
+
+
+class PortalShareReadThrottle(PortalIPThrottle):
+    scope = "portal_share_read"

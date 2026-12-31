@@ -170,6 +170,9 @@ def _set_bed(bed, status, *, user, request, now, reason="", admission=None):
     BedEvent.objects.create(
         facility=bed.facility, bed=bed, from_status=previous, to_status=status, reason=reason, admission=admission, at=now,
         created_by=user)
+    if status == S.VACATED and is_module_enabled(bed.facility, "housekeeping"):
+        from apps.support.services import create_vacated_bed_cleaning_task
+        create_vacated_bed_cleaning_task(bed=bed, user=user, now=now, reason=reason)
     audit(request, user, bed.facility, "ipd.bed.status_changed", "bed", bed.pk, before=previous, after=status)
 
 
