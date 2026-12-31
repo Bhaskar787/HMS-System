@@ -111,7 +111,7 @@ def set_module_enabled(facility: Facility, module_code: str, is_enabled: bool) -
         blocker = money_blocker(facility, module_code)
         if blocker:
             raise ModuleLockedError(blocker)
-    if module_code in ("ot", "icu", "microbiology", "call_centre", "claims", "finance", "reports") and not is_enabled:
+    if module_code in ("ot", "icu", "microbiology", "call_centre", "claims", "finance", "reports", "radiology", "blood_bank", "hr") and not is_enabled:
         from importlib import import_module
         blocker = import_module(f"apps.{module_code}.selectors").module_blocker(facility)
         if blocker:
