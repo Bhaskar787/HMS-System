@@ -346,6 +346,44 @@ def credit_returned_charge(*, facility, charge, quantity, reason, user, request=
 
 
 @transaction.atomic
+def settle_returned_charge(*, facility, charge, quantity, reason, user, request=None) -> tuple[CreditNote | None, object | None]:
+    """Credit a returned billed medicine on its finalised invoice and queue a cashier refund if overpaid."""
+    note = credit_returned_charge(facility=facility, charge=charge, quantity=quantity, reason=reason, user=user, request=request)
+    refund = None
+    if note is not None and current_settings(facility) is not None:
+        amount = selectors.refundable(note.invoice)
+        if amount > money.ZERO:
+            from . import cashdesk
+            refund = cashdesk.request_refund(
+                facility=facility, invoice_id=note.invoice_id, amount=amount, reason=reason, user=user, request=request
+            )
+    return note, refund
+
+
+@transaction.atomic
+def sync_draft_after_return(*, facility, charge, replacement=None, user, request=None) -> None:
+    """If a returned pending charge sat on a draft invoice, reprice the draft or discard it if empty."""
+    draft_line = InvoiceLine.objects.select_related("invoice").filter(
+        charge=charge, facility=facility, invoice__status=Invoice.Status.DRAFT
+    ).first()
+    if draft_line is None:
+        return
+    invoice = _lock_draft(facility, draft_line.invoice_id)
+    keep_ids = list(
+        PendingCharge.objects.filter(invoice_line__invoice=invoice, status=PendingCharge.Status.PENDING)
+        .exclude(pk=charge.pk)
+        .values_list("pk", flat=True)
+    )
+    if replacement is not None:
+        keep_ids.append(replacement.pk)
+    if keep_ids:
+        update_draft(facility=facility, invoice_id=invoice.pk, version=invoice.version, user=user,
+                     charge_ids=keep_ids, request=request)
+    else:
+        discard_draft(facility=facility, invoice_id=invoice.pk, user=user, request=request)
+
+
+@transaction.atomic
 def approve_credit(*, facility, invoice_id, amount, reason, user, payer_id=None, due_date=None, request=None) -> CreditApproval:
     """Accept that `amount` of this bill is paid later. The newest approval counts; zero withdraws
     it. Needs the approve permission, and not from the person who issued the bill."""

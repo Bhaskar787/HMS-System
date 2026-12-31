@@ -14,6 +14,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from apps.core.audit import record_security_event
+from apps.core.modules import is_module_enabled
 from apps.emr.models import Prescription
 from apps.identity.access import department_for_request, facility_for_request, user_has_permission
 from apps.identity.permissions import require_module, require_permission
@@ -103,7 +104,8 @@ def _detail(prescription):
     allergies = safety.active_allergies(patient)
     fulfilment = getattr(prescription, "fulfilment", None)
     dispenses = prescription.dispenses.select_related("store", "created_by", "witness").prefetch_related(
-        "lines__item", "lines__batch", "lines__charge", "lines__returns", "lines__returns__replacement_charge", "overrides")
+        "lines__item", "lines__batch", "lines__charge", "lines__returns",
+        "lines__returns__replacement_charge", "lines__returns__credit_note", "lines__returns__refund", "overrides")
     return {
         **_summary(prescription), "advice": prescription.advice,
         "cancel_reason": prescription.cancel_reason, "close_reason": fulfilment.close_reason if fulfilment else "",
@@ -140,8 +142,14 @@ def _line_data(line):
         "charge_status": charge.status if charge else "cancelled",
         "substitution_reason": line.substitution_reason, "batch_override_reason": line.batch_override_reason,
         "controlled_mismatch_reason": line.controlled_mismatch_reason,
-        "returns": [{"number": r.number, "quantity": str(r.quantity), "is_resaleable": r.is_resaleable, "reason": r.reason,
-                     "created_at": r.created_at.isoformat()} for r in returns],
+        "returns": [{
+            "number": r.number, "quantity": str(r.quantity), "is_resaleable": r.is_resaleable, "reason": r.reason,
+            "created_at": r.created_at.isoformat(),
+            "credit_note_number": r.credit_note.number if r.credit_note_id else None,
+            "credit_note_total": str(r.credit_note.total) if r.credit_note_id else None,
+            "refund_amount": str(r.refund.amount) if r.refund_id else None,
+            "refund_status": r.refund.status if r.refund_id else None,
+        } for r in returns],
     }
 
 
@@ -264,7 +272,7 @@ def dispense_line_return(request, line_id):
     services.return_line(
         facility=facility, line_id=line.pk, actor=request.user, witness=witness, request=request,
         can_handle_controlled=may(request, facility, "narcotics.write"),
-        can_credit=may(request, facility, "billing.write"), **data,
+        can_credit=is_module_enabled(facility, "billing"), **data,
     )
     return Response(_detail(_prescription(request, facility, prescription_id)), status=201)
 

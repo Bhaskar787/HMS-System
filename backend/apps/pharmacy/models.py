@@ -186,6 +186,14 @@ class DispenseReturn(AppendOnlyRecord):
         "charges.PendingCharge", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
         help_text="Charge for what the patient kept. Empty when everything came back.",
     )
+    credit_note = models.ForeignKey(
+        "billing.CreditNote", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+        help_text="Linked billing credit note when returning an already-billed medicine.",
+    )
+    refund = models.ForeignKey(
+        "billing.Refund", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+        help_text="Linked cashier refund created when an overpaid invoice results from the return.",
+    )
 
     class Meta:
         ordering = ["created_at", "id"]

@@ -3,20 +3,27 @@ import { hasPermission } from "../auth/access";
 import { useAuth } from "../auth/AuthProvider";
 import { rupees } from "../billing/presentation";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
-import { Badge, Button, Card, DataTable, EmptyState, LoadingState, PageHeader, SelectInput, TextInput } from "../../shared/components/ui";
+import { Badge, BikramSambatDatePicker, Button, Card, DataTable, EmptyState, LoadingState, PageHeader, SelectInput, TextInput } from "../../shared/components/ui";
 import { formatHospitalDateTime } from "../../shared/formatting";
+import { useI18n } from "../../shared/i18n/I18nProvider";
+import { bsPeriodForAd } from "../../shared/nepali/bikramSambat";
 import {
-  fetchCensus, fetchCollections, fetchDiagnostics, fetchHmisConfig, fetchHmisExports,
-  fetchHmisMappings, fetchStockAlerts, fetchUnbilled, generateHmisExport, saveHmisConfig, saveHmisMapping,
-  type CensusReport, type CollectionsReport, type DiagnosticsReport, type HmisConfigEnvelope,
-  type HmisExport, type HmisMapping, type StockAlertsReport, type UnbilledReport,
+  createReportDigest, deleteReportTemplate, fetchBuilderCatalog, fetchCensus, fetchCollections,
+  fetchDiagnostics, fetchDigestRuns, fetchHmisConfig, fetchHmisExports,
+  fetchHmisMappings, fetchReportDigests, fetchReportTemplates, fetchStockAlerts, fetchUnbilled,
+  generateHmisExport, runCustomReport, saveHmisConfig, saveHmisMapping, saveReportTemplate,
+  sendReportDigestNow, toggleReportDigest,
+  type BuilderSource, type CensusReport, type CollectionsReport, type CustomReportResult,
+  type DiagnosticsReport, type HmisConfigEnvelope, type HmisExport, type HmisMapping,
+  type ReportDigestRun, type ReportDigestSchedule, type SavedReportTemplate,
+  type StockAlertsReport, type UnbilledReport,
 } from "./api";
 import { hmisExportToCsv, occupancyPercent, triggerDownload } from "./presentation";
 import "../emergency/emergency.css";
 import "../ipd/ipd.css";
 import "../billing/billing.css";
 
-type Tab = "census" | "collections" | "unbilled" | "diagnostics" | "stock" | "hmis";
+type Tab = "census" | "collections" | "unbilled" | "diagnostics" | "stock" | "builder" | "hmis";
 
 function todayIso() {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kathmandu" });
@@ -24,6 +31,7 @@ function todayIso() {
 
 export default function ReportsPage() {
   const { user, facility } = useAuth();
+  const { t } = useI18n();
   const canConfigure = hasPermission(user, "reports.configure");
   const canExport = hasPermission(user, "reports.export");
 
@@ -45,13 +53,28 @@ export default function ReportsPage() {
   const [mappings, setMappings] = useState<HmisMapping[]>([]);
   const [exportsList, setExportsList] = useState<HmisExport[]>([]);
 
+  const [builderSources, setBuilderSources] = useState<BuilderSource[]>([]);
+  const [builderSource, setBuilderSource] = useState("census");
+  const [selectedColumns, setSelectedColumns] = useState<string[]>(["metric", "category", "value", "period"]);
+  const [builderSearch, setBuilderSearch] = useState("");
+  const [builderSortBy, setBuilderSortBy] = useState("");
+  const [builderSortDir, setBuilderSortDir] = useState<"asc" | "desc">("asc");
+  const [dragCol, setDragCol] = useState<string | null>(null);
+  const [builderResult, setBuilderResult] = useState<CustomReportResult | null>(null);
+  const [templates, setTemplates] = useState<SavedReportTemplate[]>([]);
+  const [templateName, setTemplateName] = useState("");
+  const [digests, setDigests] = useState<ReportDigestSchedule[]>([]);
+  const [digestRuns, setDigestRuns] = useState<ReportDigestRun[]>([]);
+  const [digestForm, setDigestForm] = useState({ name: "", template_id: "", report_key: "census", frequency: "daily" as "daily" | "weekly" | "monthly", send_hour_nepal: 7, recipients: "" });
+
   const [cfgForm, setCfgForm] = useState({ org_unit_code: "", org_unit_name: "", data_set_code: "" });
   const [mapForm, setMapForm] = useState({ indicator_key: "opd_visits", data_element_code: "", category_option_combo: "", display_name: "" });
-  const [exportForm, setExportForm] = useState({ period: todayIso().slice(0, 7).replace("-", ""), period_start: todayIso(), period_end: todayIso() });
+  const [exportForm, setExportForm] = useState({ period: bsPeriodForAd(todayIso()) || todayIso().slice(0, 7).replace("-", ""), period_start: todayIso(), period_end: todayIso() });
 
-  const applyLoaded = useCallback(([c, col, u, d, s, cfg, maps, exps]: [
+  const applyLoaded = useCallback(([c, col, u, d, s, cfg, maps, exps, cat, tpls, digs, runs]: [
     CensusReport, CollectionsReport, UnbilledReport, DiagnosticsReport, StockAlertsReport,
     HmisConfigEnvelope, HmisMapping[], HmisExport[],
+    { sources: BuilderSource[] }, SavedReportTemplate[], ReportDigestSchedule[], ReportDigestRun[],
   ]) => {
     setError(null);
     setCensus(c);
@@ -69,6 +92,10 @@ export default function ReportsPage() {
     }
     setMappings(maps);
     setExportsList(exps);
+    setBuilderSources(cat.sources);
+    setTemplates(tpls);
+    setDigests(digs);
+    setDigestRuns(runs);
   }, []);
 
   const load = useCallback(async () => {
@@ -83,6 +110,10 @@ export default function ReportsPage() {
         fetchHmisConfig(),
         fetchHmisMappings(),
         fetchHmisExports(),
+        fetchBuilderCatalog(),
+        fetchReportTemplates(),
+        fetchReportDigests(),
+        fetchDigestRuns(),
       ]));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load reports.");
@@ -102,6 +133,10 @@ export default function ReportsPage() {
       fetchHmisConfig(),
       fetchHmisMappings(),
       fetchHmisExports(),
+      fetchBuilderCatalog(),
+      fetchReportTemplates(),
+      fetchReportDigests(),
+      fetchDigestRuns(),
     ])
       .then((res) => { if (active) applyLoaded(res); })
       .catch((err) => { if (active) setError(err instanceof Error ? err.message : "Could not load reports."); })
@@ -146,20 +181,20 @@ export default function ReportsPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="GOVERNANCE & MIS"
-        title="Operational reports & HMIS"
-        description="Facility-scoped census, collections, unbilled audit, diagnostics backlog, stock alerts, and DHIS2/HMIS exports."
+        eyebrow={t("reports.eyebrow")}
+        title={t("reports.title")}
+        description={t("reports.description")}
       />
 
       <Card>
         <div className="bill-form">
           <label>
             From date
-            <TextInput type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            <BikramSambatDatePicker value={dateFrom} onChange={setDateFrom} allowClear={false} aria-label="From date" />
           </label>
           <label>
             To date
-            <TextInput type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            <BikramSambatDatePicker value={dateTo} onChange={setDateTo} allowClear={false} aria-label="To date" />
           </label>
           <label>
             Unbilled age ≥ (hours)
@@ -171,12 +206,13 @@ export default function ReportsPage() {
 
       <div className="tabs er-tabs" role="tablist" aria-label="Report sections">
         {([
-          ["census", "Daily census"],
-          ["collections", "Collections & shifts"],
-          ["unbilled", "Unbilled audit"],
-          ["diagnostics", "Diagnostics backlog"],
-          ["stock", "Stock & expiry"],
-          ["hmis", "MoHP HMIS / DHIS2"],
+          ["census", t("reports.tabCensus")],
+          ["collections", t("reports.tabCollections")],
+          ["unbilled", t("reports.tabUnbilled")],
+          ["diagnostics", t("reports.tabDiagnostics")],
+          ["stock", t("reports.tabStock")],
+          ["builder", t("reports.tabBuilder")],
+          ["hmis", t("reports.tabHmis")],
         ] as [Tab, string][]).map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
             {label}
@@ -386,6 +422,226 @@ export default function ReportsPage() {
         </div>
       )}
 
+      {!loading && tab === "builder" && (() => {
+        const activeSource = builderSources.find((s) => s.key === builderSource) ?? builderSources[0];
+        const availableCols = activeSource?.columns ?? [];
+        const moveColumn = (idx: number, delta: -1 | 1) => {
+          const next = [...selectedColumns];
+          const target = idx + delta;
+          if (target < 0 || target >= next.length) return;
+          [next[idx], next[target]] = [next[target], next[idx]];
+          setSelectedColumns(next);
+        };
+        const dropColumnOn = (targetCol: string) => {
+          if (!dragCol || dragCol === targetCol) return;
+          const next = [...selectedColumns];
+          const fromIdx = next.indexOf(dragCol);
+          const toIdx = next.indexOf(targetCol);
+          if (fromIdx === -1 || toIdx === -1) return;
+          next.splice(fromIdx, 1);
+          next.splice(toIdx, 0, dragCol);
+          setSelectedColumns(next);
+          setDragCol(null);
+        };
+        const builderFilters = { date_from: dateFrom, date_to: dateTo, older_than_hours: olderThanHours || "0", search: builderSearch };
+        return (
+          <div className="page-stack">
+            <Card>
+              <h2>{t("reports.builderTitle")}</h2>
+              <p className="hint">{t("reports.builderHint")}</p>
+              <div className="bill-form">
+                <label>Data source
+                  <SelectInput value={builderSource} onChange={(e) => {
+                    const nextKey = e.target.value;
+                    setBuilderSource(nextKey);
+                    const found = builderSources.find((s) => s.key === nextKey);
+                    setSelectedColumns(found ? found.columns.map((c) => c.key) : []);
+                    setBuilderSortBy("");
+                    setBuilderResult(null);
+                  }}>
+                    {builderSources.map((src) => <option key={src.key} value={src.key}>{src.label}</option>)}
+                  </SelectInput>
+                </label>
+                <label>Search text<TextInput value={builderSearch} onChange={(e) => setBuilderSearch(e.target.value)} placeholder="Filter rows…" /></label>
+                <label>Sort by
+                  <SelectInput value={builderSortBy} onChange={(e) => setBuilderSortBy(e.target.value)}>
+                    <option value="">Default order</option>
+                    {availableCols.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                  </SelectInput>
+                </label>
+                <label>Direction
+                  <SelectInput value={builderSortDir} onChange={(e) => setBuilderSortDir(e.target.value as "asc" | "desc")}>
+                    <option value="asc">Ascending</option>
+                    <option value="desc">Descending</option>
+                  </SelectInput>
+                </label>
+              </div>
+              <div className="portal-form-grid" style={{ marginTop: 12 }}>
+                <div>
+                  <h3>Available fields</h3>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {availableCols.map((col) => {
+                      const active = selectedColumns.includes(col.key);
+                      return (
+                        <Button key={col.key} type="button" variant={active ? "primary" : "secondary"}
+                          onClick={() => setSelectedColumns(active ? selectedColumns.filter((k) => k !== col.key) : [...selectedColumns, col.key])}>
+                          {active ? "✓ " : "+ "}{col.label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div>
+                  <h3>Selected column order (drag to reorder)</h3>
+                  <ul className="perms" style={{ display: "grid", gap: 6 }}>
+                    {selectedColumns.map((colKey, idx) => {
+                      const colMeta = availableCols.find((c) => c.key === colKey);
+                      return (
+                        <li
+                          key={colKey}
+                          draggable
+                          onDragStart={() => setDragCol(colKey)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => dropColumnOn(colKey)}
+                          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 10px", border: "1px dashed #cbd5e1", borderRadius: 8, cursor: "grab" }}
+                        >
+                          <span>☰ <strong>{colMeta?.label ?? colKey}</strong></span>
+                          <span style={{ display: "flex", gap: 4 }}>
+                            <Button type="button" variant="quiet" disabled={idx === 0} onClick={() => moveColumn(idx, -1)}>↑</Button>
+                            <Button type="button" variant="quiet" disabled={idx === selectedColumns.length - 1} onClick={() => moveColumn(idx, 1)}>↓</Button>
+                            <Button type="button" variant="quiet" onClick={() => setSelectedColumns(selectedColumns.filter((k) => k !== colKey))}>✕</Button>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </div>
+              <div className="page-actions" style={{ marginTop: 12 }}>
+                <Button type="button" onClick={() => void runAction(async () => {
+                  const res = await runCustomReport({ data_source: builderSource, columns: selectedColumns, filters: builderFilters, sort_by: builderSortBy, sort_dir: builderSortDir });
+                  setBuilderResult(res);
+                }, "Custom report preview updated.")}>Run preview</Button>
+                {canExport && builderResult && (
+                  <Button type="button" variant="secondary" onClick={() => {
+                    const header = builderResult.columns.map((c) => `"${c.label.replaceAll('"', '""')}"`).join(",");
+                    const lines = builderResult.rows.map((r) => builderResult.columns.map((c) => `"${String(r[c.key] ?? "").replaceAll('"', '""')}"`).join(","));
+                    triggerDownload(`custom-${builderSource}.csv`, [header, ...lines].join("\n"), "text/csv");
+                  }}>{t("common.downloadCsv")}</Button>
+                )}
+                <TextInput value={templateName} onChange={(e) => setTemplateName(e.target.value)} placeholder="Template name" aria-label="Template name" />
+                <Button type="button" variant="secondary" onClick={() => void runAction(async () => {
+                  await saveReportTemplate({ name: templateName, data_source: builderSource, columns: selectedColumns, filters: builderFilters, sort_by: builderSortBy, sort_dir: builderSortDir });
+                  setTemplateName("");
+                }, "Custom report template saved.")}>Save template</Button>
+              </div>
+            </Card>
+
+            {builderResult && (
+              <Card>
+                <h3>{builderResult.label} ({builderResult.total_rows} rows)</h3>
+                {builderResult.rows.length ? (
+                  <DataTable>
+                    <thead><tr>{builderResult.columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+                    <tbody>
+                      {builderResult.rows.map((row, idx) => (
+                        <tr key={idx}>{builderResult.columns.map((c) => <td key={c.key}>{String(row[c.key] ?? "—")}</td>)}</tr>
+                      ))}
+                    </tbody>
+                  </DataTable>
+                ) : <EmptyState title="No matching rows" description="Adjust filters or date range and run preview again." />}
+              </Card>
+            )}
+
+            <div className="portal-form-grid">
+              <Card>
+                <h3>Saved report templates</h3>
+                {templates.length ? (
+                  <ul className="perms">
+                    {templates.map((tpl) => (
+                      <li key={tpl.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                        <span><strong>{tpl.name}</strong> ({tpl.data_source} · {tpl.columns.length} cols)</span>
+                        <span style={{ display: "flex", gap: 6 }}>
+                          <Button type="button" variant="secondary" onClick={() => {
+                            setBuilderSource(tpl.data_source);
+                            setSelectedColumns(tpl.columns);
+                            setBuilderSortBy(tpl.sort_by);
+                            setBuilderSortDir(tpl.sort_dir);
+                          }}>Load</Button>
+                          <Button type="button" variant="quiet" onClick={() => void runAction(() => deleteReportTemplate(tpl.id), "Template deleted.")}>Delete</Button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="hint">Save a custom column layout above to reuse or attach to an email digest.</p>}
+              </Card>
+
+              <Card>
+                <h3>{t("reports.digestTitle")}</h3>
+                {canConfigure && (
+                  <form className="bill-form" onSubmit={(e) => {
+                    e.preventDefault();
+                    void runAction(async () => {
+                      await createReportDigest({
+                        name: digestForm.name,
+                        template_id: digestForm.template_id || null,
+                        report_key: digestForm.template_id ? "" : digestForm.report_key,
+                        frequency: digestForm.frequency,
+                        send_hour_nepal: digestForm.send_hour_nepal,
+                        recipients: digestForm.recipients.split(",").map((s) => s.trim()).filter(Boolean),
+                      });
+                      setDigestForm({ name: "", template_id: "", report_key: "census", frequency: "daily", send_hour_nepal: 7, recipients: "" });
+                    }, "Scheduled email digest saved.");
+                  }}>
+                    <label>Digest name<TextInput required value={digestForm.name} onChange={(e) => setDigestForm({ ...digestForm, name: e.target.value })} placeholder="Morning Director Summary" /></label>
+                    <label>Saved template (optional)
+                      <SelectInput value={digestForm.template_id} onChange={(e) => setDigestForm({ ...digestForm, template_id: e.target.value })}>
+                        <option value="">Use built-in report</option>
+                        {templates.map((tpl) => <option key={tpl.id} value={tpl.id}>{tpl.name}</option>)}
+                      </SelectInput>
+                    </label>
+                    {!digestForm.template_id && (
+                      <label>Built-in report
+                        <SelectInput value={digestForm.report_key} onChange={(e) => setDigestForm({ ...digestForm, report_key: e.target.value })}>
+                          {builderSources.map((src) => <option key={src.key} value={src.key}>{src.label}</option>)}
+                        </SelectInput>
+                      </label>
+                    )}
+                    <label>Frequency
+                      <SelectInput value={digestForm.frequency} onChange={(e) => setDigestForm({ ...digestForm, frequency: e.target.value as "daily" | "weekly" | "monthly" })}>
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="monthly">Monthly</option>
+                      </SelectInput>
+                    </label>
+                    <label>Hour (Nepal time 0–23)<TextInput type="number" min={0} max={23} value={digestForm.send_hour_nepal} onChange={(e) => setDigestForm({ ...digestForm, send_hour_nepal: Number(e.target.value) })} /></label>
+                    <label>Recipients (comma-separated)<TextInput required value={digestForm.recipients} onChange={(e) => setDigestForm({ ...digestForm, recipients: e.target.value })} placeholder="director@hospital.org, accounts@hospital.org" /></label>
+                    <Button type="submit">Schedule digest</Button>
+                  </form>
+                )}
+                <div style={{ marginTop: 12 }}>
+                  {digests.map((d) => (
+                    <div key={d.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBlock: 6, borderBottom: "1px solid #e2e8f0" }}>
+                      <div>
+                        <strong>{d.name}</strong> <Badge tone={d.is_active ? "success" : "neutral"}>{d.frequency} @ {String(d.send_hour_nepal).padStart(2, "0")}:00</Badge>
+                        <div className="hint">{d.recipients.join(", ")}</div>
+                      </div>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        {(canConfigure || canExport) && <Button type="button" variant="secondary" onClick={() => void runAction(() => sendReportDigestNow(d.id).then(() => undefined), "Digest email sent.")}>{t("reports.sendNow")}</Button>}
+                        {canConfigure && <Button type="button" variant="quiet" onClick={() => void runAction(() => toggleReportDigest(d.id, !d.is_active).then(() => undefined), d.is_active ? "Digest paused." : "Digest resumed.")}>{d.is_active ? "Pause" : "Resume"}</Button>}
+                      </div>
+                    </div>
+                  ))}
+                  {!!digestRuns.length && (
+                    <p className="hint" style={{ marginTop: 8 }}>Recent sends: {digestRuns.slice(0, 3).map((r) => `${r.schedule_name} (${r.status}, ${r.recipient_count} rcpts)`).join(" · ")}</p>
+                  )}
+                </div>
+              </Card>
+            </div>
+          </div>
+        );
+      })()}
+
       {!loading && tab === "hmis" && (
         <div className="page-stack">
           {canConfigure && (
@@ -438,8 +694,8 @@ export default function ReportsPage() {
               <h2>Generate HMIS / DHIS2 export</h2>
               <form className="bill-form" onSubmit={handleGenerateExport}>
                 <label>Period (e.g. 208304)<TextInput required value={exportForm.period} onChange={(e) => setExportForm({ ...exportForm, period: e.target.value })} /></label>
-                <label>Period start<TextInput type="date" required value={exportForm.period_start} onChange={(e) => setExportForm({ ...exportForm, period_start: e.target.value })} /></label>
-                <label>Period end<TextInput type="date" required value={exportForm.period_end} onChange={(e) => setExportForm({ ...exportForm, period_end: e.target.value })} /></label>
+                <label>Period start<BikramSambatDatePicker required allowClear={false} value={exportForm.period_start} onChange={(v) => setExportForm({ ...exportForm, period_start: v })} /></label>
+                <label>Period end<BikramSambatDatePicker required allowClear={false} value={exportForm.period_end} onChange={(v) => setExportForm({ ...exportForm, period_end: v })} /></label>
                 <Button type="submit">Generate immutable snapshot</Button>
               </form>
             </Card>

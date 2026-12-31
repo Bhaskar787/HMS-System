@@ -14,4 +14,12 @@ urlpatterns = [
     path("hmis/exports/", v.HmisExportListView.as_view(), name="reports-hmis-exports"),
     path("hmis/exports/<uuid:pk>/", v.HmisExportDetailView.as_view(), name="reports-hmis-export-detail"),
     path("hmis/exports/<uuid:pk>/download/", v.HmisExportDownloadView.as_view(), name="reports-hmis-export-download"),
+    path("custom-builder/catalog/", v.CustomBuilderCatalogView.as_view(), name="reports-builder-catalog"),
+    path("custom-builder/run/", v.CustomBuilderRunView.as_view(), name="reports-builder-run"),
+    path("custom-builder/templates/", v.SavedReportTemplateListView.as_view(), name="reports-builder-templates"),
+    path("custom-builder/templates/<uuid:pk>/", v.SavedReportTemplateDetailView.as_view(), name="reports-builder-template-detail"),
+    path("digests/", v.ReportDigestListView.as_view(), name="reports-digests"),
+    path("digests/runs/", v.ReportDigestRunListView.as_view(), name="reports-digest-runs"),
+    path("digests/<uuid:pk>/", v.ReportDigestDetailView.as_view(), name="reports-digest-detail"),
+    path("digests/<uuid:pk>/send-now/", v.ReportDigestSendNowView.as_view(), name="reports-digest-send-now"),
 ]

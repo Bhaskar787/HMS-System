@@ -329,3 +329,42 @@ class StockLedger(models.Model):
 
     def delete(self, *args, **kwargs):
         raise AppendOnlyError("Stock ledger entries cannot be deleted.")
+
+
+class StockBatchCorrection(TenantOwnedMixin, AuditedModel):
+    """Two-person request/approval audit trail for correcting a batch's expiry date or prices."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    batch = models.ForeignKey(StockBatch, on_delete=models.PROTECT, related_name="corrections")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    old_expiry_date = models.DateField(null=True, blank=True)
+    old_unit_cost = models.DecimalField(max_digits=14, decimal_places=2)
+    old_mrp = models.DecimalField(max_digits=14, decimal_places=2)
+    new_expiry_date = models.DateField(null=True, blank=True)
+    new_unit_cost = models.DecimalField(max_digits=14, decimal_places=2)
+    new_mrp = models.DecimalField(max_digits=14, decimal_places=2)
+    reason = models.CharField(max_length=250)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=250, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(new_unit_cost__gte=0) & Q(new_mrp__gte=0),
+                name="batch_correction_prices_nonnegative",
+            ),
+            models.CheckConstraint(condition=~Q(reason=""), name="batch_correction_has_reason"),
+            models.CheckConstraint(
+                condition=Q(decided_by__isnull=True) | ~Q(decided_by=F("created_by")),
+                name="batch_correction_two_people",
+            ),
+        ]

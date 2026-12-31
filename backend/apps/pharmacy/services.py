@@ -347,6 +347,8 @@ def return_line(*, facility, line_id, request_id, quantity: Decimal, is_resaleab
         raise ValidationError(f"This medicine is already billed ({charge.billed_reference}). Billing must refund it.")
     number = next_doc_number(facility, "RTN")
     replacement = None
+    credit_note = None
+    refund = None
     if charge.status == PendingCharge.Status.PENDING:
         cancel_charge(facility=facility, charge_id=charge.pk, reason=f"Medicine returned ({number})", actor=actor, request=request)
         if kept > quantity:
@@ -356,17 +358,25 @@ def return_line(*, facility, line_id, request_id, quantity: Decimal, is_resaleab
                 description=charge.description, quantity=kept - quantity, unit_price=charge.unit_price,
                 occurred_at=charge.occurred_at,
             )
+        from apps.billing.invoices import sync_draft_after_return
+        sync_draft_after_return(facility=facility, charge=charge, replacement=replacement, user=actor, request=request)
     else:
         if charge.status == PendingCharge.Status.BILLED:
-            from apps.billing.invoices import credit_returned_charge
-            credit_returned_charge(facility=facility, charge=charge, quantity=quantity, reason=f"Medicine returned ({number})",
-                                   user=actor, request=request)
+            from apps.billing.base import BillingConflict, BillingError
+            from apps.billing.invoices import settle_returned_charge
+            try:
+                credit_note, refund = settle_returned_charge(
+                    facility=facility, charge=charge, quantity=quantity,
+                    reason=f"Medicine returned ({number})", user=actor, request=request,
+                )
+            except (BillingError, BillingConflict) as exc:
+                raise ValidationError(str(exc)) from exc
         if kept > quantity:
             replacement = charge  # the same charge stays, credited or cancelled: charge nothing new
     row = DispenseReturn.objects.create(
         facility=facility, number=number, request_id=request_id, dispense_line=line, quantity=quantity,
         is_resaleable=is_resaleable, dispense_again=dispense_again, reason=reason.strip(), witness=witness,
-        replacement_charge=replacement, created_by=actor,
+        replacement_charge=replacement, credit_note=credit_note, refund=refund, created_by=actor,
     )
     context = _controlled_context(prescription, patient, witness)
     if is_resaleable:

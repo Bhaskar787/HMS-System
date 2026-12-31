@@ -17,6 +17,7 @@ from .models import (
     PurchaseOrder,
     PurchaseOrderLine,
     StockBatch,
+    StockBatchCorrection,
     StockLedger,
     Store,
     StoreIndent,
@@ -393,3 +394,129 @@ def adjust_stock(*, facility, store: Store, item: InventoryItem, batch: StockBat
         metadata={"sku": item.sku, "qty_delta": str(qty_delta)},
     )
     return entry
+
+
+_UNSET = object()
+
+
+@transaction.atomic
+def request_batch_correction(
+    *,
+    facility,
+    batch_id,
+    expiry_date=_UNSET,
+    unit_cost=None,
+    mrp=None,
+    reason: str,
+    actor,
+    request=None,
+) -> StockBatchCorrection:
+    """Queue a batch expiry/price correction for a second supervisor to approve."""
+    clean_reason = (reason or "").strip()
+    if not clean_reason:
+        raise ValidationError("Give a reason for correcting this batch.")
+    batch = StockBatch.objects.select_for_update().select_related("item").get(pk=batch_id, facility=facility)
+    if StockBatchCorrection.objects.filter(
+        facility=facility, batch=batch, status=StockBatchCorrection.Status.PENDING
+    ).exists():
+        raise ValidationError("A correction request for this batch is already waiting for approval.")
+
+    next_expiry = batch.expiry_date if expiry_date is _UNSET else expiry_date
+    next_cost = batch.unit_cost if unit_cost is None else _decimal(unit_cost, "the unit cost")
+    next_mrp = batch.mrp if mrp is None else _decimal(mrp, "the MRP")
+    if next_cost < 0 or next_mrp < 0:
+        raise ValidationError("Batch prices cannot be negative.")
+    if next_expiry == batch.expiry_date and next_cost == batch.unit_cost and next_mrp == batch.mrp:
+        raise ValidationError("Change at least one field (expiry date, unit cost, or MRP).")
+
+    row = StockBatchCorrection.objects.create(
+        tenant=facility.tenant,
+        facility=facility,
+        batch=batch,
+        old_expiry_date=batch.expiry_date,
+        old_unit_cost=batch.unit_cost,
+        old_mrp=batch.mrp,
+        new_expiry_date=next_expiry,
+        new_unit_cost=next_cost,
+        new_mrp=next_mrp,
+        reason=clean_reason,
+        created_by=actor,
+    )
+    record_security_event(
+        request=request,
+        actor=actor,
+        facility=facility,
+        action="stores.batch.correction_requested",
+        result="success",
+        resource_type="stock_batch",
+        resource_id=batch.pk,
+        metadata={"sku": batch.item.sku, "batch_no": batch.batch_no},
+    )
+    return row
+
+
+@transaction.atomic
+def decide_batch_correction(
+    *,
+    facility,
+    correction_id,
+    approve: bool,
+    decision_note: str = "",
+    actor,
+    request=None,
+) -> StockBatchCorrection:
+    """Approve or reject a batch correction. A different supervisor must decide."""
+    row = (
+        StockBatchCorrection.objects.select_for_update()
+        .select_related("batch__item")
+        .get(pk=correction_id, facility=facility)
+    )
+    if row.status != StockBatchCorrection.Status.PENDING:
+        raise ValidationError("Only pending batch corrections can be decided.")
+    if row.created_by_id is None or actor is None or row.created_by_id == actor.pk:
+        raise ValidationError("Segregation of duties: another supervisor must decide this batch correction.")
+    note = (decision_note or "").strip()
+    if not approve and not note:
+        raise ValidationError("Give a reason when rejecting a batch correction.")
+
+    if approve:
+        batch = StockBatch.objects.select_for_update().get(pk=row.batch_id, facility=facility)
+        batch.expiry_date = row.new_expiry_date
+        batch.unit_cost = row.new_unit_cost
+        batch.mrp = row.new_mrp
+        batch.updated_by = actor
+        batch.save(update_fields=["expiry_date", "unit_cost", "mrp", "updated_by", "updated_at"])
+        try:
+            from apps.platform_ops.outbox import emit_event
+            emit_event(
+                facility=facility,
+                event_type="stores.batch_corrected",
+                aggregate_type="stock_batch",
+                aggregate_id=batch.pk,
+                payload={
+                    "batch_no": batch.batch_no,
+                    "sku": batch.item.sku,
+                    "expiry_date": batch.expiry_date.isoformat() if batch.expiry_date else None,
+                    "unit_cost": str(batch.unit_cost),
+                    "mrp": str(batch.mrp),
+                },
+            )
+        except Exception:
+            pass
+
+    row.status = StockBatchCorrection.Status.APPROVED if approve else StockBatchCorrection.Status.REJECTED
+    row.decided_by = actor
+    row.decided_at = timezone.now()
+    row.decision_note = note
+    row.save(update_fields=["status", "decided_by", "decided_at", "decision_note", "updated_at"])
+    record_security_event(
+        request=request,
+        actor=actor,
+        facility=facility,
+        action="stores.batch.correction_approved" if approve else "stores.batch.correction_rejected",
+        result="success",
+        resource_type="stock_batch",
+        resource_id=row.batch_id,
+        metadata={"correction_id": str(row.pk), "batch_no": row.batch.batch_no},
+    )
+    return row

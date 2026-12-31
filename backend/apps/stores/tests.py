@@ -274,3 +274,91 @@ class ReceivingTests(TestCase):
             migration.to_issue_unit(apps, None)
             batch = StockBatch.objects.get()
             self.assertEqual((batch.mrp, batch.unit_cost), (Decimal("1.33"), Decimal("1.00")))
+
+    def test_received_batch_correction_requires_second_supervisor_approval_and_audits(self):
+        sync_rbac()
+        keeper = User.objects.create_user("keeper-corr", "kc@s.local", "Pass12345!")
+        supervisor = User.objects.create_user("sup-corr", "sc@s.local", "Pass12345!")
+        for code, u, role in (
+            ("KC1", keeper, "Storekeeper / purchase"),
+            ("SC1", supervisor, "Hospital administrator"),
+        ):
+            StaffProfile.objects.create(staff_code=code, full_name=code, user=u, facility=self.facility)
+            RoleAssignment.objects.create(
+                user=u, group=Group.objects.get(name=role), facility=self.facility, valid_from=timezone.localdate()
+            )
+        self.receive()
+        batch = StockBatch.objects.get()
+
+        c_keeper = APIClient()
+        c_keeper.force_authenticate(keeper)
+        c_keeper.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+
+        c_sup = APIClient()
+        c_sup.force_authenticate(supervisor)
+        c_sup.credentials(HTTP_X_FACILITY_CODE=self.facility.code)
+
+        # Requesting with no actual changes fails
+        same_req = c_keeper.post(
+            "/api/v1/stores/batch-corrections/",
+            {"batch_id": str(batch.pk), "expiry_date": "2030-01-31", "unit_cost": "1.00", "mrp": "1.33", "reason": "No op"},
+            format="json",
+        )
+        self.assertEqual(same_req.status_code, 400)
+
+        # Valid correction request succeeds
+        req_res = c_keeper.post(
+            "/api/v1/stores/batch-corrections/",
+            {"batch_id": str(batch.pk), "expiry_date": "2031-06-30", "unit_cost": "1.20", "mrp": "1.50", "reason": "Misread box sticker expiry and rate"},
+            format="json",
+        )
+        self.assertEqual(req_res.status_code, 201, req_res.content)
+        cid = req_res.data["id"]
+
+        # Batch values stay unchanged until supervisor approves
+        batch.refresh_from_db()
+        self.assertEqual((batch.expiry_date, batch.unit_cost, batch.mrp), (date(2030, 1, 31), Decimal("1.00"), Decimal("1.33")))
+
+        # Requester cannot self-approve even if another supervisor role; storekeeper lacks stores.approve anyway
+        self.assertEqual(
+            c_keeper.post(f"/api/v1/stores/batch-corrections/{cid}/decide/", {"approve": True}, format="json").status_code,
+            403,
+        )
+        # Supervisor cannot decide without reason on rejection
+        self.assertEqual(
+            c_sup.post(f"/api/v1/stores/batch-corrections/{cid}/decide/", {"approve": False}, format="json").status_code,
+            400,
+        )
+        # Approval by second supervisor updates the batch and records old/new audit trail
+        ok_res = c_sup.post(
+            f"/api/v1/stores/batch-corrections/{cid}/decide/",
+            {"approve": True, "decision_note": "Verified against vendor invoice"},
+            format="json",
+        )
+        self.assertEqual(ok_res.status_code, 200, ok_res.content)
+        self.assertEqual(ok_res.data["status"], "approved")
+        self.assertEqual(ok_res.data["old_unit_cost"], "1.00")
+        self.assertEqual(ok_res.data["new_unit_cost"], "1.20")
+        batch.refresh_from_db()
+        self.assertEqual((batch.expiry_date, batch.unit_cost, batch.mrp), (date(2031, 6, 30), Decimal("1.20"), Decimal("1.50")))
+
+        # Same user who submitted cannot approve their own request even if they hold both roles
+        RoleAssignment.objects.create(
+            user=supervisor,
+            group=Group.objects.get(name="Storekeeper / purchase"),
+            facility=self.facility,
+            valid_from=timezone.localdate(),
+        )
+        req2 = c_sup.post(
+            "/api/v1/stores/batch-corrections/",
+            {"batch_id": str(batch.pk), "mrp": "1.60", "reason": "MRP update"},
+            format="json",
+        )
+        self.assertEqual(req2.status_code, 201)
+        self_approve = c_sup.post(
+            f"/api/v1/stores/batch-corrections/{req2.data['id']}/decide/",
+            {"approve": True},
+            format="json",
+        )
+        self.assertEqual(self_approve.status_code, 400)
+        self.assertIn("another supervisor", self_approve.data["detail"].lower())
