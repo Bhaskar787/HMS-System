@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'features/admin/hospital_admin_shell.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/sign_in_screen.dart';
 import 'features/clinical/clinical_rounds_shell.dart';
@@ -50,9 +51,11 @@ class _HmsMobileAppState extends State<HmsMobileApp> {
       ),
       home: !_auth.signedIn
           ? SignInScreen(controller: _auth)
-          : (_auth.audience == AudienceMode.patient
-              ? PatientPortalShell(auth: _auth)
-              : ClinicalRoundsShell(auth: _auth)),
+          : switch (_auth.audience) {
+              AudienceMode.patient => PatientPortalShell(auth: _auth),
+              AudienceMode.staff => ClinicalRoundsShell(auth: _auth),
+              AudienceMode.admin => HospitalAdminShell(auth: _auth),
+            },
     );
   }
 }

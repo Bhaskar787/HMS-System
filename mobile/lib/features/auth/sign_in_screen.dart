@@ -66,6 +66,11 @@ class _SignInScreenState extends State<SignInScreen> {
                   icon: const Icon(Icons.medical_services_outlined),
                   label: Text(AppStrings.get(loc, 'clinicalRounds')),
                 ),
+                ButtonSegment(
+                  value: AudienceMode.admin,
+                  icon: const Icon(Icons.admin_panel_settings_outlined),
+                  label: Text(AppStrings.get(loc, 'hospitalAdmin')),
+                ),
               ],
               selected: {c.audience},
               onSelectionChanged: (sel) => c.setAudience(sel.first),

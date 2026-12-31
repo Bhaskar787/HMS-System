@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/hms_api_client.dart';
 import '../../core/localization.dart';
 
-enum AudienceMode { patient, staff }
+enum AudienceMode { patient, staff, admin }
 
 class AuthController extends ChangeNotifier {
   AuthController({HmsApiClient? apiClient})

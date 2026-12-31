@@ -177,12 +177,12 @@ class HmsApiClient {
     await requestJson('POST', '/api/v1/portal/share-links/$linkId/revoke/', body: {});
   }
 
-  // ---- Clinical Rounds: Doctor & Nurse (/api/v1/) ----
+  // ---- Clinical Rounds & Hospital Admin (/api/v1/) ----
 
   Future<Map<String, dynamic>> staffSignIn({required String username, required String password}) async {
     final res = await requestJson(
       'POST',
-      '/api/v1/auth/token/',
+      '/api/v1/auth/login/',
       body: {'username': username, 'password': password},
       authenticated: false,
     );
@@ -230,5 +230,80 @@ class HmsApiClient {
       '/api/v1/nursing/orders/$orderId/doses/',
       body: {'outcome': outcome, 'note': note},
     );
+  }
+
+  // ---- Hospital Admin (/api/v1/) ----
+
+  Future<Map<String, dynamic>> fetchAdminCensus() async =>
+      Map<String, dynamic>.from(await requestJson('GET', '/api/v1/reports/census/') as Map);
+
+  Future<Map<String, dynamic>> fetchAdminCollections() async =>
+      Map<String, dynamic>.from(await requestJson('GET', '/api/v1/reports/collections/') as Map);
+
+  Future<Map<String, dynamic>> fetchAdminUnbilled() async =>
+      Map<String, dynamic>.from(await requestJson('GET', '/api/v1/reports/unbilled/') as Map);
+
+  Future<Map<String, dynamic>> fetchAdminStockAlerts() async =>
+      Map<String, dynamic>.from(await requestJson('GET', '/api/v1/reports/stock-alerts/') as Map);
+
+  Future<List<Map<String, dynamic>>> fetchBatchCorrections() async {
+    final res = await requestJson('GET', '/api/v1/stores/batch-corrections/');
+    final list = res is List ? res : (res as Map)['results'] as List? ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<Map<String, dynamic>> decideBatchCorrection(
+    String correctionId, {
+    required bool approve,
+    String decisionNote = '',
+  }) async =>
+      Map<String, dynamic>.from(
+        await requestJson(
+          'POST',
+          '/api/v1/stores/batch-corrections/$correctionId/decide/',
+          body: {'approve': approve, 'decision_note': decisionNote},
+        ) as Map,
+      );
+
+  Future<List<Map<String, dynamic>>> fetchPurchaseOrders() async {
+    final res = await requestJson('GET', '/api/v1/stores/purchase-orders/');
+    final list = res is List ? res : (res as Map)['results'] as List? ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<void> approvePurchaseOrder(String poId) async {
+    await requestJson('POST', '/api/v1/stores/purchase-orders/$poId/approve/', body: {});
+  }
+
+  Future<Map<String, dynamic>> fetchBillingApprovals() async =>
+      Map<String, dynamic>.from(await requestJson('GET', '/api/v1/billing/approvals/') as Map);
+
+  Future<void> decideBillingRefund(String refundId, {required bool approve, String note = ''}) async {
+    await requestJson(
+      'POST',
+      '/api/v1/billing/refunds/$refundId/decision/',
+      body: {'approve': approve, 'note': note},
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> fetchFeatureModules() async {
+    final res = await requestJson('GET', '/api/v1/modules/');
+    final list = res is List ? res : (res as Map)['results'] as List? ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<Map<String, dynamic>> toggleFeatureModule(String code, {required bool isEnabled}) async =>
+      Map<String, dynamic>.from(
+        await requestJson('PATCH', '/api/v1/modules/$code/', body: {'is_enabled': isEnabled}) as Map,
+      );
+
+  Future<List<Map<String, dynamic>>> fetchOutboxEvents() async {
+    final res = await requestJson('GET', '/api/v1/outbox/events/');
+    final list = res is List ? res : (res as Map)['results'] as List? ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<void> replayOutboxEvent(String eventId) async {
+    await requestJson('POST', '/api/v1/outbox/events/$eventId/replay/', body: {});
   }
 }
