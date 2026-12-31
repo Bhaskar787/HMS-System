@@ -93,6 +93,7 @@ void main() {
           statusCode: 200,
           body: jsonEncode({
             'deposit_balance': '0.00',
+            'online_payments_enabled': true,
             'invoices': [
               {'id': 'inv-1', 'number': 'INV-101', 'total': '500.00', 'paid': '0.00', 'balance': '500.00'},
             ],
@@ -129,6 +130,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Balance Due: NPR 500.00'), findsOneWidget);
     await tester.tap(find.text('Pay eSewa'));
+    await tester.pumpAndSettle();
+    expect(transport.history.any((r) => r.uri.path.endsWith('/pay/')), isFalse);
+    await tester.tap(find.text('Pay NPR 500.00'));
     await tester.pumpAndSettle();
     expect(
       transport.history.any((r) => r.method == 'POST' && r.uri.path == '/api/v1/portal/billing/invoices/inv-1/pay/'),
@@ -194,18 +198,43 @@ void main() {
             'date': '2026-12-31',
             'orders': [
               {
-                'order': {'id': 'ord-1', 'medicine_name': 'Paracetamol 500mg', 'dose': '1 tab'},
+                'order': {'id': 'ord-0', 'drug_name': 'Stopped medicine', 'dose': '5 mg', 'schedule': 'as_needed', 'status': 'stopped'},
                 'record_count': 0,
                 'needs_second_nurse': false,
+              },
+              {
+                'order': {'id': 'ord-2', 'drug_name': 'Insulin', 'dose': '6 units', 'schedule': 'as_needed', 'status': 'active'},
+                'record_count': 0,
+                'needs_second_nurse': true,
+              },
+              {
+                'order': {
+                  'id': 'ord-1', 'drug_name': 'Paracetamol', 'strength': '500mg', 'dose': '1 tab',
+                  'route': 'oral', 'schedule': 'times', 'status': 'active',
+                },
+                'record_count': 3,
+                'needs_second_nurse': false,
+                'overdue': [],
+                'slots': [
+                  {'scheduled_for': '2026-12-31T06:00:00+05:45', 'outcome': 'given', 'is_due': false},
+                  {'scheduled_for': '2026-12-31T10:00:00+05:45', 'outcome': '', 'is_due': true},
+                ],
               },
             ],
           }),
         );
     transport.handlers['POST /api/v1/nursing/orders/ord-1/doses/'] = (req) {
       final body = jsonDecode(req.body ?? '{}') as Map<String, dynamic>;
-      expect(body['seen_records'], 0);
+      expect(body['seen_records'], 3);
       expect(body['outcome'], 'given');
+      expect(body['scheduled_for'], '2026-12-31T10:00:00+05:45');
       return ApiResponse(statusCode: 201, body: jsonEncode({'id': 'dose-1', 'outcome': 'given'}));
+    };
+
+    transport.handlers['POST /api/v1/nursing/admissions/adm-1/vitals/'] = (req) {
+      // Only what was typed: nothing is filled in for the nurse.
+      expect(jsonDecode(req.body ?? '{}'), {'pulse': 91});
+      return const ApiResponse(statusCode: 201, body: '{}');
     };
 
     final client = HmsApiClient(baseUrl: 'https://hms.example.org', transport: transport);
@@ -229,9 +258,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Hari Bahadur (Male Ward · M-02)'), findsOneWidget);
 
+    bool sent(String path) => transport.history.any((r) => r.method == 'POST' && r.uri.path.endsWith(path));
+    await tester.tap(find.text('Record Vitals'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save vitals'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter at least one measurement.'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('vitals_pulse')), '900');
+    await tester.tap(find.text('Save vitals'));
+    await tester.pumpAndSettle();
+    expect(sent('/vitals/'), isFalse);
+    await tester.enterText(find.byKey(const Key('vitals_pulse')), '91');
+    await tester.tap(find.text('Save vitals'));
+    await tester.pumpAndSettle();
+    expect(sent('/vitals/'), isTrue);
+
     await tester.tap(find.text('MAR'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Give Dose'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Stopped medicine'), findsNothing);
+    await tester.tap(find.textContaining('Insulin')); // needs a second nurse, so it cannot be chosen here
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Paracetamol 500mg'));
+    await tester.pumpAndSettle();
+    expect(sent('/doses/'), isFalse);
+    await tester.tap(find.text('Dose given'));
     await tester.pumpAndSettle();
     expect(
       transport.history.any((r) => r.method == 'POST' && r.uri.path == '/api/v1/nursing/orders/ord-1/doses/'),
@@ -348,6 +400,10 @@ void main() {
 
     await tester.tap(find.text('Approve'));
     await tester.pumpAndSettle();
+    expect(transport.history.any((r) => r.uri.path.endsWith('/decide/')), isFalse);
+    await tester.tap(find.widgetWithText(FilledButton, 'Approve').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Batch correction approved.'), findsOneWidget);
     expect(
       transport.history.any((r) => r.method == 'POST' && r.uri.path == '/api/v1/stores/batch-corrections/bc-1/decide/'),
       isTrue,
@@ -358,6 +414,8 @@ void main() {
     expect(find.textContaining('Insurance Claims (claims)'), findsOneWidget);
 
     await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Switch on'));
     await tester.pumpAndSettle();
     expect(
       transport.history.any((r) => r.method == 'PATCH' && r.uri.path == '/api/v1/modules/claims/'),
@@ -433,5 +491,30 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Approve'), findsOneWidget);
     expect(find.text('Reject'), findsOneWidget);
+  });
+
+  testWidgets('A request that fails is shown as a failure, never as an empty list or a zero', (tester) async {
+    final transport = FakeHttpTransport();
+    ApiResponse down(_) => const ApiResponse(statusCode: 503, body: '{"detail": "Service is down."}');
+    for (final path in ['queue/doctor/today', 'ipd/admissions', 'nursing/worklist', 'reports/census']) {
+      transport.handlers['GET /api/v1/$path/'] = down;
+    }
+    for (final (mode, message) in [
+      (AudienceMode.staff, 'The OPD queue could not be loaded'),
+      (AudienceMode.admin, 'Patient numbers could not be loaded'),
+    ]) {
+      final auth = AuthController(
+        apiClient: HmsApiClient(baseUrl: 'https://hms.example.org', transport: transport),
+      )
+        ..audience = mode
+        ..signedIn = true;
+      await tester.pumpWidget(HmsMobileApp(key: ValueKey(mode), authController: auth));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      expect(find.text('No patients waiting in OPD queue.'), findsNothing);
+      expect(find.textContaining('OPD: 0'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      auth.dispose();
+    }
   });
 }

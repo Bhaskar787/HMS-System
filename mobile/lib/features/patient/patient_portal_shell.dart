@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/bikram_sambat.dart';
 import '../../core/localization.dart';
+import '../../core/ui.dart';
 import '../auth/auth_controller.dart';
 
 class PatientPortalShell extends StatefulWidget {
@@ -28,32 +29,56 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
     _load();
   }
 
+  /// Why a section is missing, by name. One closed service must not empty the others.
+  final Map<String, String> _failed = {};
+
+  Future<T> _fetch<T>(String name, Future<T> request, T empty) async {
+    try {
+      final result = await request;
+      _failed.remove(name);
+      return result;
+    } catch (e) {
+      _failed[name] = errorText(e);
+      return empty;
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _message = null;
     });
     final c = widget.auth.client;
+    const noRows = <Map<String, dynamic>>[];
+    await Future.wait([
+      _fetch('appointments', c.fetchPortalAppointments(), noRows).then((v) => _appointments = v),
+      _fetch('tokens', c.fetchPortalQueueTokens(), noRows).then((v) => _tokens = v),
+      _fetch('billing', c.fetchPortalBilling(), const <String, dynamic>{}).then((v) => _billing = v),
+      _fetch('reports', c.fetchPortalLabReports(), noRows).then((v) => _labReports = v),
+      _fetch('links', c.fetchPortalShareLinks(), noRows).then((v) => _shareLinks = v),
+    ]);
+    if (mounted) setState(() => _loading = false);
+  }
+
+  bool _paying = false;
+
+  Future<void> _pay(String invoiceId, String number, String amount) async {
+    if (_paying) return;
+    _paying = true;
+    // One key for this attempt, so a repeated request can never pay twice.
+    final key = 'mob-$invoiceId-${DateTime.now().microsecondsSinceEpoch}';
     try {
-      final results = await Future.wait([
-        c.fetchPortalAppointments(),
-        c.fetchPortalQueueTokens(),
-        c.fetchPortalBilling(),
-        c.fetchPortalLabReports(),
-        c.fetchPortalShareLinks(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _appointments = results[0] as List<Map<String, dynamic>>;
-        _tokens = results[1] as List<Map<String, dynamic>>;
-        _billing = results[2] as Map<String, dynamic>;
-        _labReports = results[3] as List<Map<String, dynamic>>;
-        _shareLinks = results[4] as List<Map<String, dynamic>>;
-      });
+      if (!await confirmAction(context,
+          title: 'Pay with eSewa?', message: '$number · NPR $amount', action: 'Pay NPR $amount')) {
+        return;
+      }
+      await widget.auth.client.initiatePortalInvoicePay(invoiceId, 'esewa', amount: amount, idempotencyKey: key);
+      await _load();
+      if (mounted) setState(() => _message = 'Payment recorded for $number.');
     } catch (e) {
-      if (mounted) setState(() => _message = e.toString());
+      if (mounted) setState(() => _message = errorText(e));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      _paying = false;
     }
   }
 
@@ -124,7 +149,9 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
         const SizedBox(height: 12),
         const Text('Live e-Token Queue', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (_tokens.isEmpty)
+        if (_failed['tokens'] case final reason?)
+          LoadFailedCard(what: 'Your queue token', reason: reason)
+        else if (_tokens.isEmpty)
           const Card(child: ListTile(title: Text('No active walk-in or appointment tokens today.')))
         else
           ..._tokens.map(
@@ -148,6 +175,7 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
   }
 
   Widget _buildAppointments(bool nep) {
+    if (_failed['appointments'] case final reason?) return LoadFailedCard(what: 'Your visits', reason: reason);
     if (_appointments.isEmpty) {
       return const Card(child: ListTile(title: Text('No upcoming or past appointments.')));
     }
@@ -171,6 +199,8 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
   }
 
   Widget _buildBilling() {
+    if (_failed['billing'] case final reason?) return LoadFailedCard(what: 'Your bills', reason: reason);
+    final canPay = _billing['online_payments_enabled'] == true;
     final invoices = (_billing['invoices'] as List?) ?? const [];
     final computedDue = invoices.fold<double>(0.0, (sum, raw) {
       final inv = raw as Map;
@@ -196,20 +226,12 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
             child: ListTile(
               title: Text('${inv['number'] ?? 'Invoice'} · NPR $payAmount'),
               subtitle: Text('Total: NPR ${inv['total'] ?? payAmount} · Paid: NPR ${inv['paid'] ?? '0.00'}'),
-              trailing: FilledButton.tonal(
-                onPressed: invId.isEmpty || (double.tryParse(payAmount) ?? 0) <= 0
-                    ? null
-                    : () async {
-                        try {
-                          await widget.auth.client.initiatePortalInvoicePay(invId, 'esewa', amount: payAmount);
-                          await _load();
-                          if (mounted) setState(() => _message = 'eSewa payment completed for ${inv['number']}.');
-                        } catch (e) {
-                          if (mounted) setState(() => _message = e.toString());
-                        }
-                      },
-                child: const Text('Pay eSewa'),
-              ),
+              trailing: !canPay || invId.isEmpty || (double.tryParse(payAmount) ?? 0) <= 0
+                  ? null
+                  : FilledButton.tonal(
+                      onPressed: () => _pay(invId, (inv['number'] ?? 'Invoice').toString(), payAmount),
+                      child: const Text('Pay eSewa'),
+                    ),
             ),
           );
         }),
@@ -232,11 +254,12 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
                 setState(() => _message = 'Share link ready: ${created['share_path'] ?? created['token_prefix'] ?? 'ok'}');
               }
             } catch (e) {
-              if (mounted) setState(() => _message = e.toString());
+              if (mounted) setState(() => _message = errorText(e));
             }
           },
         ),
         const SizedBox(height: 12),
+        if (_failed['links'] case final reason?) LoadFailedCard(what: 'Your share links', reason: reason),
         ..._shareLinks.map(
           (link) => Card(
             child: ListTile(
@@ -245,8 +268,12 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
               trailing: IconButton(
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () async {
-                  await widget.auth.client.revokePortalShareLink(link['id'].toString());
-                  await _load();
+                  try {
+                    await widget.auth.client.revokePortalShareLink(link['id'].toString());
+                    await _load();
+                  } catch (e) {
+                    if (mounted) setState(() => _message = errorText(e));
+                  }
                 },
               ),
             ),
@@ -254,7 +281,9 @@ class _PatientPortalShellState extends State<PatientPortalShell> {
         ),
         const Divider(height: 24),
         const Text('Authorized Lab Reports', style: TextStyle(fontWeight: FontWeight.bold)),
-        if (_labReports.isEmpty)
+        if (_failed['reports'] case final reason?)
+          LoadFailedCard(what: 'Your lab reports', reason: reason)
+        else if (_labReports.isEmpty)
           const Card(child: ListTile(title: Text('No authorized lab reports yet.')))
         else
           ..._labReports.map((r) {

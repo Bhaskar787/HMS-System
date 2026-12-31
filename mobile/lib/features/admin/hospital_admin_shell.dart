@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/bikram_sambat.dart';
 import '../../core/localization.dart';
+import '../../core/ui.dart';
 import '../auth/auth_controller.dart';
 
 class HospitalAdminShell extends StatefulWidget {
@@ -32,50 +33,57 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
     _load();
   }
 
+  /// Why a section is missing, by name. A failed total must not read as zero.
+  final Map<String, String> _failed = {};
+
+  Future<T> _fetch<T>(String name, Future<T> request, T empty) async {
+    try {
+      final result = await request;
+      _failed.remove(name);
+      return result;
+    } catch (e) {
+      _failed[name] = errorText(e);
+      return empty;
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _notice = null;
     });
     final c = widget.auth.client;
-    try {
-      final results = await Future.wait([
-        c.fetchAdminCensus().catchError((_) => <String, dynamic>{}),
-        c.fetchAdminCollections().catchError((_) => <String, dynamic>{}),
-        c.fetchAdminUnbilled().catchError((_) => <String, dynamic>{}),
-        c.fetchAdminStockAlerts().catchError((_) => <String, dynamic>{}),
-        c.fetchBatchCorrections().catchError((_) => <Map<String, dynamic>>[]),
-        c.fetchPurchaseOrders().catchError((_) => <Map<String, dynamic>>[]),
-        c.fetchBillingApprovals().catchError((_) => <String, dynamic>{}),
-        c.fetchFeatureModules().catchError((_) => <Map<String, dynamic>>[]),
-        c.fetchOutboxEvents().catchError((_) => <Map<String, dynamic>>[]),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _census = results[0] as Map<String, dynamic>;
-        _collections = results[1] as Map<String, dynamic>;
-        _unbilled = results[2] as Map<String, dynamic>;
-        _stockAlerts = results[3] as Map<String, dynamic>;
-        _batchCorrections = results[4] as List<Map<String, dynamic>>;
-        _purchaseOrders = results[5] as List<Map<String, dynamic>>;
-        _billingApprovals = results[6] as Map<String, dynamic>;
-        _modules = results[7] as List<Map<String, dynamic>>;
-        _outboxEvents = results[8] as List<Map<String, dynamic>>;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _notice = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
+    const none = <String, dynamic>{};
+    const noRows = <Map<String, dynamic>>[];
+    await Future.wait([
+      _fetch('census', c.fetchAdminCensus(), none).then((v) => _census = v),
+      _fetch('collections', c.fetchAdminCollections(), none).then((v) => _collections = v),
+      _fetch('unbilled', c.fetchAdminUnbilled(), none).then((v) => _unbilled = v),
+      _fetch('stock', c.fetchAdminStockAlerts(), none).then((v) => _stockAlerts = v),
+      _fetch('corrections', c.fetchBatchCorrections(), noRows).then((v) => _batchCorrections = v),
+      _fetch('orders', c.fetchPurchaseOrders(), noRows).then((v) => _purchaseOrders = v),
+      _fetch('refunds', c.fetchBillingApprovals(), none).then((v) => _billingApprovals = v),
+      _fetch('modules', c.fetchFeatureModules(), noRows).then((v) => _modules = v),
+      _fetch('events', c.fetchOutboxEvents(), noRows).then((v) => _outboxEvents = v),
+    ]);
+    if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _run(Future<void> Function() task, String okMsg) async {
+  bool _busy = false;
+
+  /// With [ask], the person confirms first: these decisions move money or switch parts of the hospital off.
+  Future<void> _run(Future<void> Function() task, String okMsg, {String? ask, String action = 'Approve'}) async {
+    if (_busy) return;
+    _busy = true;
     try {
+      if (ask != null && !await confirmAction(context, title: '$action?', message: ask, action: action)) return;
       await task();
-      if (mounted) setState(() => _notice = okMsg);
       await _load();
+      if (mounted) setState(() => _notice = okMsg);
     } catch (e) {
-      if (mounted) setState(() => _notice = e.toString());
+      if (mounted) setState(() => _notice = errorText(e));
+    } finally {
+      _busy = false;
     }
   }
 
@@ -158,7 +166,9 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
           ),
         ),
         const SizedBox(height: 10),
-        Card(
+        if (_failed['census'] case final reason?)
+          LoadFailedCard(what: 'Patient numbers', reason: reason)
+        else Card(
           child: ListTile(
             title: Text(
               'OPD: ${_census['opd_visits'] ?? 0} · ER: ${_census['er_visits'] ?? 0} · IPD: ${_census['ipd_current_admitted'] ?? 0}',
@@ -168,13 +178,17 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
             ),
           ),
         ),
-        Card(
+        if (_failed['collections'] case final reason?)
+          LoadFailedCard(what: 'Collections', reason: reason)
+        else Card(
           child: ListTile(
             title: Text('Collections: NPR ${totals['payments'] ?? '0.00'}'),
             subtitle: Text('Refunds: NPR ${totals['refunds'] ?? '0.00'} · Deposits held: NPR ${totals['deposit_balance_held'] ?? '0.00'}'),
           ),
         ),
-        Card(
+        if (_failed['unbilled'] ?? _failed['stock'] case final reason?)
+          LoadFailedCard(what: 'Unbilled charges and stock alerts', reason: reason)
+        else Card(
           child: ListTile(
             title: Text('Unbilled pending charges: ${unbilledSummary['total_pending'] ?? 0}'),
             subtitle: Text(
@@ -198,7 +212,9 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
       children: [
         const Text('Stores Batch Corrections', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (pendingCorrections.isEmpty)
+        if (_failed['corrections'] case final reason?)
+          LoadFailedCard(what: 'Batch corrections', reason: reason)
+        else if (pendingCorrections.isEmpty)
           const Card(child: ListTile(title: Text('No pending batch correction requests.')))
         else
           ...pendingCorrections.map(
@@ -224,6 +240,7 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
                           onPressed: () => _run(
                             () => widget.auth.client.decideBatchCorrection(c['id'].toString(), approve: true),
                             'Batch correction approved.',
+                            ask: 'Change the cost and price of ${c['item_name']} [${c['batch_no']}]?',
                           ),
                           child: Text(AppStrings.get(loc, 'approve')),
                         ),
@@ -235,6 +252,8 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
                               decisionNote: 'Rejected from admin mobile',
                             ),
                             'Batch correction rejected.',
+                            ask: 'Reject the correction for ${c['item_name']} [${c['batch_no']}]?',
+                            action: 'Reject',
                           ),
                           child: Text(AppStrings.get(loc, 'reject')),
                         ),
@@ -248,7 +267,9 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
         const SizedBox(height: 12),
         const Text('Draft Purchase Orders', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (draftPos.isEmpty)
+        if (_failed['orders'] case final reason?)
+          LoadFailedCard(what: 'Purchase orders', reason: reason)
+        else if (draftPos.isEmpty)
           const Card(child: ListTile(title: Text('No draft purchase orders awaiting approval.')))
         else
           ...draftPos.map(
@@ -271,6 +292,7 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
                         onPressed: () => _run(
                           () => widget.auth.client.approvePurchaseOrder(po['id'].toString()),
                           'Approved PO ${po['po_number']}.',
+                    ask: '${po['po_number']} · ${po['vendor_name'] ?? ''} · NPR ${po['total_amount'] ?? '0'}',
                         ),
                         child: Text(AppStrings.get(loc, 'approve')),
                       ),
@@ -283,7 +305,9 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
         const SizedBox(height: 12),
         const Text('Billing Refund Approvals', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (pendingRefunds.isEmpty)
+        if (_failed['refunds'] case final reason?)
+          LoadFailedCard(what: 'Refunds', reason: reason)
+        else if (pendingRefunds.isEmpty)
           const Card(child: ListTile(title: Text('No high-value refunds awaiting approval.')))
         else
           ...pendingRefunds.map(
@@ -306,6 +330,7 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
                         onPressed: () => _run(
                           () => widget.auth.client.decideBillingRefund(r['id'].toString(), approve: true),
                           'Refund approved.',
+                    ask: 'Refund NPR ${r['amount'] ?? '0'} to ${r['patient_name'] ?? 'this patient'}?',
                         ),
                         child: Text(AppStrings.get(loc, 'approve')),
                       ),
@@ -326,7 +351,9 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
       children: [
         const Text('Feature Modules', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (_modules.isEmpty)
+        if (_failed['modules'] case final reason?)
+          LoadFailedCard(what: 'Modules', reason: reason)
+        else if (_modules.isEmpty)
           const Card(child: ListTile(title: Text('No module list returned.')))
         else
           ..._modules.map((m) {
@@ -342,6 +369,8 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
                     : (next) => _run(
                           () => widget.auth.client.toggleFeatureModule(code, isEnabled: next),
                           'Module $code ${next ? 'enabled' : 'disabled'}.',
+                          ask: '${m['name'] ?? code} will be ${next ? 'available to' : 'hidden from'} everyone at this hospital.',
+                          action: next ? 'Switch on' : 'Switch off',
                         ),
               ),
             );
@@ -349,7 +378,9 @@ class _HospitalAdminShellState extends State<HospitalAdminShell> {
         const SizedBox(height: 12),
         const Text('Outbox Failed / Dead-letter Events', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        if (deadEvents.isEmpty)
+        if (_failed['events'] case final reason?)
+          LoadFailedCard(what: 'Outbox events', reason: reason)
+        else if (deadEvents.isEmpty)
           const Card(child: ListTile(title: Text('No failed or dead-letter outbox events.')))
         else
           ...deadEvents.map(

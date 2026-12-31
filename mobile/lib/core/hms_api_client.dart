@@ -158,15 +158,14 @@ class HmsApiClient {
     String invoiceId,
     String gateway, {
     required String amount,
-    String? idempotencyKey,
+    required String idempotencyKey,
   }) async {
-    final key = idempotencyKey ?? 'mob-${DateTime.now().microsecondsSinceEpoch}';
     return Map<String, dynamic>.from(
       await requestJson(
         'POST',
         '/api/v1/portal/billing/invoices/$invoiceId/pay/',
         body: {'gateway': gateway, 'amount': amount},
-        extraHeaders: {'Idempotency-Key': key},
+        extraHeaders: {'Idempotency-Key': idempotencyKey},
       ) as Map,
     );
   }
@@ -266,7 +265,8 @@ class HmsApiClient {
   Future<void> recordMarDose(
     String orderId, {
     required String outcome,
-    int seenRecords = 0,
+    required int seenRecords,
+    String? scheduledFor,
     String doseGiven = '',
     String reason = '',
   }) async {
@@ -276,6 +276,7 @@ class HmsApiClient {
       body: {
         'outcome': outcome,
         'seen_records': seenRecords,
+        'scheduled_for': ?scheduledFor,
         'dose_given': doseGiven,
         'reason': reason,
       },

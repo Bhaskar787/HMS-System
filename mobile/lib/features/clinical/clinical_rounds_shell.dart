@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../core/bikram_sambat.dart';
 import '../../core/localization.dart';
+import '../../core/ui.dart';
 import '../auth/auth_controller.dart';
+import 'dose_picker.dart';
+import 'vitals_dialog.dart';
 
 class ClinicalRoundsShell extends StatefulWidget {
   const ClinicalRoundsShell({super.key, required this.auth});
@@ -26,67 +29,91 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
     _load();
   }
 
+  /// Why a list is missing, by name. A failed list must not read as "no patients".
+  final Map<String, String> _failed = {};
+
+  Future<List<Map<String, dynamic>>> _fetch(String name, Future<List<Map<String, dynamic>>> request) async {
+    try {
+      final rows = await request;
+      _failed.remove(name);
+      return rows;
+    } catch (e) {
+      _failed[name] = errorText(e);
+      return const [];
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _notice = null;
     });
     final c = widget.auth.client;
-    try {
-      final results = await Future.wait([
-        c.fetchDoctorQueue().catchError((_) => <Map<String, dynamic>>[]),
-        c.fetchAdmissions().catchError((_) => <Map<String, dynamic>>[]),
-        c.fetchNursingWorklist().catchError((_) => <Map<String, dynamic>>[]),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _queue = results[0];
-        _admissions = results[1];
-        _nursingWorklist = results[2];
-      });
-    } catch (e) {
-      if (mounted) setState(() => _notice = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
+    final results = await Future.wait([
+      _fetch('queue', c.fetchDoctorQueue()),
+      _fetch('admissions', c.fetchAdmissions()),
+      _fetch('worklist', c.fetchNursingWorklist()),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _queue = results[0];
+      _admissions = results[1];
+      _nursingWorklist = results[2];
+      _loading = false;
+    });
   }
 
-  Future<void> _giveDoseForAdmission(Map<String, dynamic> item) async {
+  Future<void> _recordVitals(String admissionId, String patientName) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => VitalsDialog(
+        patientName: patientName,
+        onSave: (measured) => widget.auth.client.recordVitals(admissionId, measured),
+      ),
+    );
+    if (saved == true && mounted) setState(() => _notice = 'Vitals recorded for $patientName.');
+  }
+
+  bool _recordingDose = false;
+
+  Future<void> _giveDose(String admissionId, String patientName) async {
+    if (_recordingDose) return;
+    _recordingDose = true;
     final c = widget.auth.client;
     try {
-      final explicitOrderId = item['order_id']?.toString();
-      if (explicitOrderId != null && explicitOrderId.isNotEmpty) {
-        await c.recordMarDose(
-          explicitOrderId,
-          outcome: 'given',
-          seenRecords: (item['record_count'] as int?) ?? 0,
-        );
-        await _load();
-        if (mounted) setState(() => _notice = 'Recorded dose given.');
+      final choices = dosesToGive(await c.fetchAdmissionMar(admissionId));
+      if (!mounted) return;
+      if (choices.isEmpty) {
+        setState(() => _notice = 'No medicine is due for $patientName.');
         return;
       }
-      final admId = item['id']?.toString() ?? '';
-      if (admId.isEmpty) return;
-      final chart = await c.fetchAdmissionMar(admId);
-      final orders = (chart['orders'] as List? ?? const []).cast<Map>();
-      if (orders.isEmpty) {
-        if (mounted) setState(() => _notice = 'No active medication orders on chart.');
-        return;
-      }
-      final row = Map<String, dynamic>.from(orders.first);
-      final order = Map<String, dynamic>.from(row['order'] as Map);
+      final choice = await showDialog<DoseChoice>(
+        context: context,
+        builder: (_) => DosePicker(patientName: patientName, choices: choices),
+      );
+      if (choice == null || !mounted) return;
+      final sure = await confirmAction(
+        context,
+        title: 'Record this dose as given?',
+        message: '$patientName\n${choice.medicine} · ${choice.dose}\n'
+            '${[choice.route, choice.timing].where((e) => e.isNotEmpty).join(' · ')}',
+        action: 'Dose given',
+      );
+      if (!sure) return;
       await c.recordMarDose(
-        order['id'].toString(),
+        choice.orderId,
         outcome: 'given',
-        seenRecords: (row['record_count'] as int?) ?? 0,
-        doseGiven: (order['dose'] ?? '').toString(),
+        seenRecords: choice.seenRecords,
+        scheduledFor: choice.scheduledFor,
+        doseGiven: choice.dose,
       );
       await _load();
-      if (mounted) {
-        setState(() => _notice = 'Dose given: ${order['medicine_name'] ?? 'medication'}.');
-      }
+      if (mounted) setState(() => _notice = 'Dose given to $patientName: ${choice.medicine}.');
     } catch (e) {
-      if (mounted) setState(() => _notice = e.toString());
+      if (mounted) setState(() => _notice = errorText(e));
+    } finally {
+      _recordingDose = false;
     }
   }
 
@@ -155,12 +182,14 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
               await widget.auth.client.doctorCallNext();
               await _load();
             } catch (e) {
-              if (mounted) setState(() => _notice = e.toString());
+              if (mounted) setState(() => _notice = errorText(e));
             }
           },
         ),
         const SizedBox(height: 12),
-        if (_queue.isEmpty)
+        if (_failed['queue'] case final reason?)
+          LoadFailedCard(what: 'The OPD queue', reason: reason)
+        else if (_queue.isEmpty)
           const Card(child: ListTile(title: Text('No patients waiting in OPD queue.')))
         else
           ..._queue.map(
@@ -182,6 +211,7 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
   }
 
   Widget _buildWardRounds(AppLocale loc, bool nep) {
+    if (_failed['admissions'] case final reason?) return LoadFailedCard(what: 'Ward patients', reason: reason);
     if (_admissions.isEmpty) {
       return const Card(child: ListTile(title: Text('No active inpatient admissions on your ward.')));
     }
@@ -214,14 +244,7 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: FilledButton.tonal(
-                    onPressed: () async {
-                      try {
-                        await widget.auth.client.recordVitals(admId, {'pulse': 76, 'temperature_c': '36.8', 'spo2': 98});
-                        if (mounted) setState(() => _notice = 'Vitals recorded for $patientName.');
-                      } catch (e) {
-                        if (mounted) setState(() => _notice = e.toString());
-                      }
-                    },
+                    onPressed: () => _recordVitals(admId, patientName),
                     child: Text(AppStrings.get(loc, 'recordVitals')),
                   ),
                 ),
@@ -234,6 +257,7 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
   }
 
   Widget _buildNursingMar(AppLocale loc) {
+    if (_failed['worklist'] case final reason?) return LoadFailedCard(what: 'The nursing worklist', reason: reason);
     if (_nursingWorklist.isEmpty) {
       return const Card(child: ListTile(title: Text('No pending nursing doses due right now.')));
     }
@@ -255,7 +279,7 @@ class _ClinicalRoundsShellState extends State<ClinicalRoundsShell> {
             title: Text(titleText),
             subtitle: Text(subtitleText),
             trailing: FilledButton.tonal(
-              onPressed: () => _giveDoseForAdmission(item),
+              onPressed: () => _giveDose(item['id'].toString(), patientName),
               child: Text(AppStrings.get(loc, 'giveDose')),
             ),
           ),
