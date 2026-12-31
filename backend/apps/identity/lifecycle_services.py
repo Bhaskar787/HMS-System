@@ -111,9 +111,14 @@ def _department_details(row, action):
 
 
 def _staff_details(row, action):
+    from apps.core.modules import is_module_enabled
     from apps.laboratory.selectors import unresolved_orders
     from apps.queue.selectors import unresolved_ticket_states
     practitioner = PractitionerProfile.objects.filter(staff=row).first()
+    hr_blockers = []
+    if is_module_enabled(row.facility, "hr"):
+        from apps.hr.selectors import staff_departure_blockers
+        hr_blockers = staff_departure_blockers(row)
     items = {
         "role_assignments": _ids(_assignments(user_id=row.user_id)) if row.user_id else [],
         "active_schedules": _ids(DoctorSchedule.objects.filter(practitioner=practitioner, is_active=True).filter(
@@ -121,13 +126,14 @@ def _staff_details(row, action):
         "appointments_and_holds": _ids(_appointments(practitioner=practitioner)) if practitioner else [],
         "unresolved_walk_in_tickets": unresolved_ticket_states(practitioner=practitioner) if practitioner else [],
         "unresolved_laboratory_orders": unresolved_orders(practitioner=practitioner) if practitioner else [],
+        "hr_offboarding_blockers": hr_blockers,
     }
     return _snapshot({
         "status": row.status, "active": row.user.is_active, "joined": str(row.joined_on),
         "left": str(row.left_on), "facility_active": row.facility.is_active,
         "department_active": row.department.is_active if row.department_id else True,
         "registration_valid_until": str(practitioner.valid_until) if practitioner else None,
-    }, items, ("appointments_and_holds", "unresolved_walk_in_tickets") if action == "depart" else ())
+    }, items, ("appointments_and_holds", "unresolved_walk_in_tickets", "hr_offboarding_blockers") if action == "depart" else ())
 
 
 def _policy(kind, action):

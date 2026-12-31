@@ -2,7 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../features/auth/AuthProvider";
-import { canAccessOwnPractitionerSetup, canUseQueue, canManagePatientAccess, canViewOwnClinicSessions, canOpenEmergency, canOpenIcu, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenTheatre, hasPermission, isModuleEnabled } from "../features/auth/access";
+import { canAccessOwnPractitionerSetup, canUseQueue, canManagePatientAccess, canViewOwnClinicSessions, canOpenBloodBank, canOpenEmergency, canOpenHr, canOpenIcu, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenRadiology, canOpenTheatre, hasPermission, isModuleEnabled } from "../features/auth/access";
 import { routes, staffReturnPath } from "./routePaths";
 import { canAccessAdminFeatures } from "./workspaceAccess";
 
@@ -59,6 +59,21 @@ export function InpatientsRoute() {
 export function MicrobiologyRoute() {
   const { user } = useAuth();
   return canOpenMicrobiology(user) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
+}
+
+export function RadiologyRoute() {
+  const { user } = useAuth();
+  return canOpenRadiology(user) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
+}
+
+export function BloodBankRoute() {
+  const { user } = useAuth();
+  return canOpenBloodBank(user) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
+}
+
+export function HrRoute() {
+  const { user } = useAuth();
+  return canOpenHr(user) ? <Outlet /> : <Navigate to={routes.unauthorized} replace />;
 }
 
 export function NursingRoute() {

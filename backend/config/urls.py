@@ -107,6 +107,9 @@ urlpatterns = [
     path("api/v1/laboratory/", include("apps.laboratory.result_urls")),
     path("api/v1/laboratory/", include("apps.laboratory.analyzer_urls")),
     path("api/v1/microbiology/", include("apps.microbiology.urls")),
+    path("api/v1/radiology/", include("apps.radiology.urls")),
+    path("api/v1/pacs/", include("apps.radiology.pacs_urls")),
+    path("api/v1/blood-bank/", include("apps.blood_bank.urls")),
     path("api/v1/call-centre/", include("apps.call_centre.urls")),
     path("api/v1/emr/", include("apps.emr.urls")),
     path("api/v1/emergency/", include("apps.emergency.urls")),
@@ -120,4 +123,5 @@ urlpatterns = [
     path("api/v1/stores/", include("apps.stores.urls")),
     path("api/v1/pharmacy/", include("apps.pharmacy.urls")),
     path("api/v1/narcotics/", include("apps.pharmacy.narcotics_urls")),
+    path("api/v1/hr/", include("apps.hr.urls")),
 ]

@@ -1,4 +1,4 @@
-import { canOpenEmergency, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
+import { canOpenBloodBank, canOpenEmergency, canOpenHr, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenRadiology, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -52,6 +52,9 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   if (canOpenIcu(user)) shortcuts.push({ title: "Intensive care", description: "Hourly charts, fluid balance and scores for ICU and HDU.", to: routes.icu, icon: "patients", label: "Patient care" });
   if (isModuleEnabled(user, "call_centre") && hasPermission(user, "call_centre.read")) shortcuts.push({ title: "Call centre", description: "Log calls, ring people back and book for callers.", to: routes.callCentre, icon: "calendar", label: "Patient access" });
   if (canOpenMicrobiology(user)) shortcuts.push({ title: "Microbiology & histopathology", description: "Cultures, tissue reports and antibiogram counts.", to: routes.microbiology, icon: "search", label: "Laboratory" });
+  if (canOpenRadiology(user)) shortcuts.push({ title: "Radiology & imaging", description: "Imaging orders, modality worklist, dose logs, reports and PACS links.", to: routes.radiology, icon: "search", label: "Diagnostics" });
+  if (canOpenBloodBank(user)) shortcuts.push({ title: "Blood bank", description: "Donor screening, TTI quarantine, crossmatch, issue and transfusion log.", to: routes.bloodBank, icon: "patients", label: "Diagnostics" });
+  if (canOpenHr(user)) shortcuts.push({ title: "HR, rosters & payroll", description: "Council credentials, privileges, duty rosters, attendance and payroll.", to: routes.hr, icon: "shield", label: "Administration" });
   if (hasOwnWalkInQueue(user)) shortcuts.push({ title: "My walk-in queue", description: "Call your next walk-in patient, start and complete visits.", to: routes.myQueue, icon: "patients", label: "Queue" });
 
   if (isModuleEnabled(user, "admin") && hasPermission(user, "admin.write")) {
@@ -142,6 +145,9 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   const labs = visibleLabSections(user);
   const laboratory: NavigationItem[] = labs.length ? [{ label: "Laboratory", to: "/laboratory", icon: "settings", end: true }] : [];
   if (canOpenMicrobiology(user)) laboratory.push({ label: "Microbiology & tissue", to: routes.microbiology, icon: "search" });
+  if (canOpenRadiology(user)) laboratory.push({ label: "Radiology & PACS", to: routes.radiology, icon: "search" });
+  if (canOpenBloodBank(user)) laboratory.push({ label: "Blood bank", to: routes.bloodBank, icon: "patients" });
+  if (canOpenHr(user)) administration.push({ label: "HR, rosters & payroll", to: routes.hr, icon: "shield" });
   const supply: NavigationItem[] = [];
   if (isModuleEnabled(user, "pharmacy") && hasPermission(user, "pharmacy.read")) supply.push({ label: "Pharmacy", to: routes.pharmacy, icon: "patients" });
   if (isModuleEnabled(user, "narcotics") && hasPermission(user, "narcotics.read")) supply.push({ label: "Controlled drugs", to: routes.narcotics, icon: "shield" });
