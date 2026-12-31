@@ -66,6 +66,7 @@ export default function AuthenticatedLayout() {
     [routes.theatre]: "Operating theatre", [routes.icu]: "Intensive care",
     [routes.callCentre]: "Call centre", [routes.microbiology]: "Microbiology & histopathology",
     [routes.stores]: "Stores & procurement", [routes.pharmacy]: "Pharmacy", [routes.narcotics]: "Controlled drugs",
+    [routes.platform]: "Platform & AI",
     [routes.unauthorized]: "Access restricted",
     [routes.changePassword]: "Password update required",
     [routes.facilities]: "Hospital facilities",

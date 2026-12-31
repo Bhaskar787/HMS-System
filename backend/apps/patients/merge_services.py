@@ -146,6 +146,8 @@ def inspect_pair(source, canonical, facility):
     from apps.call_centre.models import Enquiry
     deps["open_enquiries"] = list(Enquiry.objects.select_for_update(nowait=True).filter(
         patient_id__in=ids, status=Enquiry.Status.OPEN).order_by("pk").values("id", "version"))
+    from apps.platform_ops.selectors import merge_blockers as platform_merge_blockers, merge_rows as platform_merge_rows
+    deps.update(platform_merge_rows(ids))
     from .models import PatientLegacyIdMap
     from apps.portal.models import SyntheticPortalProvenance
     deps["legacy"] = list(PatientLegacyIdMap.objects.filter(patient_id__in=ids).order_by("pk").values())
@@ -179,6 +181,7 @@ def inspect_pair(source, canonical, facility):
         blockers.append("Prescriptions are waiting at the pharmacy. Dispense or close them first.")
     if deps["open_enquiries"]:
         blockers.append("Open call centre enquiries exist. Close them first.")
+    blockers += platform_merge_blockers(deps)
     active_ids = [r for r in deps["identifiers"] if r["is_active"]]
     for a in active_ids:
         for b in active_ids:

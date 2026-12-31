@@ -7,6 +7,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.audit import record_security_event
 from apps.identity.models import PractitionerProfile, StaffProfile
+from apps.platform_ops.outbox import emit_event
 
 from .critical_selectors import available_actions, notification_state, visible
 from .models import LabCriticalEvent, LabCriticalNotification, LabObservation, LabObservationSample, LabParameter, LabReferenceRule
@@ -109,6 +110,8 @@ def assess_result(request, order, result):
             assessment=assessment, basis=basis, created_by=request.user, updated_by=request.user,
         )
         _audit(request, notification, "created", revision=result.revision)
+        if assessment == Assessment.MATCHED:
+            emit_event(facility=order.facility, event_type="result.critical", aggregate_type="lab_critical_notification", aggregate_id=notification.pk, payload={"order_id": str(order.pk), "result_set_id": str(result.pk), "parameter_id": str(observation.parameter_id)})
     return len(observations)
 
 

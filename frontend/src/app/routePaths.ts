@@ -48,6 +48,7 @@ export const routes = {
   stores: "/stores",
   pharmacy: "/pharmacy",
   narcotics: "/narcotics",
+  platform: "/platform",
   changePassword: "/change-password",
   setupPassword: "/login/setup-password",
   legacySetupPassword: "/setup-password",

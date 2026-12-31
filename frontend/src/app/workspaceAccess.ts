@@ -1,4 +1,4 @@
-import { canOpenEmergency, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
+import { canOpenAiPilots, canOpenEdge, canOpenEmergency, canOpenFhir, canOpenInpatients, canOpenMicrobiology, canOpenNursing, canOpenOutbox, canOpenPlatform, canOpenTheatre, canOpenIcu, canUseQueue, canAccessOwnPractitionerSetup, canViewOwnClinicSessions, canManagePatientAccess, hasPermission, isModuleEnabled, visibleLabSections } from "../features/auth/access";
 import type { Me } from "../features/auth/api";
 import { routes } from "./routePaths";
 
@@ -73,6 +73,18 @@ export function dashboardShortcuts(user: Me | null): WorkspaceShortcut[] {
   }
   if (canAccessAdminFeatures(user)) {
     shortcuts.push({ title: "Feature modules", description: "Review enabled modules and update them when your access allows.", to: routes.modules, icon: "settings", label: "Administration" });
+  }
+  if (canOpenOutbox(user)) {
+    shortcuts.push({ title: "Outbox monitor", description: "Inspect transactional domain events, webhook subscriptions and dead-letter replays.", to: `${routes.platform}?tab=outbox`, icon: "settings", label: "Platform & AI" });
+  }
+  if (canOpenEdge(user)) {
+    shortcuts.push({ title: "Edge & downtime sync", description: "Monitor edge nodes, render ZPL labels and reconcile offline back-entries.", to: `${routes.platform}?tab=edge`, icon: "settings", label: "Platform & AI" });
+  }
+  if (canOpenFhir(user)) {
+    shortcuts.push({ title: "FHIR R4 explorer", description: "Inspect FHIR R4 CapabilityStatement and facility-scoped clinical bundles.", to: `${routes.platform}?tab=fhir`, icon: "search", label: "Platform & AI" });
+  }
+  if (canOpenAiPilots(user)) {
+    shortcuts.push({ title: "Governed AI pilots", description: "Manage AI opt-in consent, run clinical/billing pilots and review draft outputs.", to: `${routes.platform}?tab=ai_pilots`, icon: "shield", label: "Platform & AI" });
   }
   if (user.is_superuser) shortcuts.push({ title: "Hospital facilities", description: "Manage facilities and choose the active system context.", to: routes.facilities, icon: "settings", label: "System" });
   return shortcuts;
@@ -162,6 +174,7 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
     ...(laboratory.length ? [{ title: "Laboratory", items: laboratory }] : []),
     ...(own.length ? [{ title: "My setup", items: own }] : []),
     ...(administration.length ? [{ title: "Administration", items: administration }] : []),
+    ...(canOpenPlatform(user) ? [{ title: "Platform & AI", items: [{ label: "Platform workspace", to: routes.platform, icon: "settings" as const }] }] : []),
     ...(user.is_superuser ? [{ title: "System", items: [{ label: "Hospital facilities", to: routes.facilities, icon: "settings" as const }] }] : []),
   ];
   return groups;

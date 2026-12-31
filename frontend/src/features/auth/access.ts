@@ -39,6 +39,26 @@ export function canOpenMicrobiology(user: Me | null): boolean {
     && ["write", "approve", "configure", "antibiogram"].some((action) => hasPermission(user, `microbiology.${action}`));
 }
 
+export function canOpenOutbox(user: Me | null): boolean {
+  return isModuleEnabled(user, "outbox") && hasPermission(user, "outbox.read");
+}
+
+export function canOpenEdge(user: Me | null): boolean {
+  return isModuleEnabled(user, "edge") && hasPermission(user, "edge.read");
+}
+
+export function canOpenFhir(user: Me | null): boolean {
+  return isModuleEnabled(user, "fhir") && hasPermission(user, "fhir.read");
+}
+
+export function canOpenAiPilots(user: Me | null): boolean {
+  return isModuleEnabled(user, "ai_pilots") && hasPermission(user, "ai_pilots.read");
+}
+
+export function canOpenPlatform(user: Me | null): boolean {
+  return canOpenOutbox(user) || canOpenEdge(user) || canOpenFhir(user) || canOpenAiPilots(user);
+}
+
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
     user

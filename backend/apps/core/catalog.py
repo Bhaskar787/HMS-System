@@ -42,6 +42,10 @@ MODULES = [
     ("mrd", "Medical records (MRD)", "support", "P3", False),
     ("reports", "MIS & statutory reports", "governance", "P1", False),
     ("admin", "Masters, users & facility setup", "governance", "P1", True),
+    ("outbox", "Transactional outbox & events", "governance", "P4", False),
+    ("edge", "Edge node & downtime sync", "governance", "P4", False),
+    ("fhir", "FHIR R4 interoperability", "governance", "P4", False),
+    ("ai_pilots", "Governed AI pilots", "governance", "P4", False),
 ]
 
 DOMAINS = [

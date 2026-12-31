@@ -6,6 +6,7 @@ from apps.core.lifecycle import (
     LifecycleConflict, LifecyclePolicy, consume_lifecycle_confirmation, issue_lifecycle_confirmation,
 )
 from apps.identity.models import PractitionerProfile
+from apps.platform_ops.outbox import emit_event
 
 from .models import LabResultSet, LabReviewDecision
 from .order_access import RESULT_AUTHORIZE, RESULT_VERIFY
@@ -106,4 +107,6 @@ def decide(request, result_id, action, *, expected_revision, expected_review_ver
     audit_actions = {Action.VERIFY: "verified", Action.AUTHORIZE: "authorized", Action.RETURN: "returned"}
     _audit(request, order, row, audit_actions[action], decision_id=str(decision.pk), number=row.number,
            revision=row.revision, review_version=decision.sequence, reason_code=reason)
+    if action == Action.AUTHORIZE:
+        emit_event(facility=scope.facility, event_type="result.authorised", aggregate_type="lab_result_set", aggregate_id=row.pk, payload={"order_id": str(order.pk), "number": row.number, "revision": row.revision})
     return decision

@@ -541,6 +541,84 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
             "IT administrator": "write",
         },
     ),
+    ModuleRBACManifest(
+        module="outbox",
+        role_levels={
+            "IT administrator": "write",
+            "Hospital administrator": "read",
+        },
+        extra_actions=("replay", "configure"),
+        extra_grants={
+            "IT administrator": ("replay", "configure"),
+            "Hospital administrator": ("replay",),
+        },
+        permission_names={
+            "outbox.replay": "Replay failed or dead-letter outbox events",
+            "outbox.configure": "Configure webhook subscriptions and delivery targets",
+        },
+    ),
+    ModuleRBACManifest(
+        module="edge",
+        role_levels={
+            "IT administrator": "write",
+            "Hospital administrator": "approve",
+            "Doctor": "approve",
+            "Nurse": "write",
+            "Lab technologist": "write",
+            "Pharmacist": "write",
+        },
+        extra_actions=("configure", "reconcile"),
+        extra_grants={
+            "IT administrator": ("configure",),
+            "Hospital administrator": ("configure", "reconcile"),
+            "Doctor": ("reconcile",),
+        },
+        permission_names={
+            "edge.configure": "Register edge nodes and manage ZPL label templates",
+            "edge.reconcile": "Review and commit offline downtime back-entries",
+        },
+    ),
+    ModuleRBACManifest(
+        module="fhir",
+        role_levels={
+            "Doctor": "read",
+            "Nurse": "read",
+            "Lab technologist": "read",
+            "Pathologist": "read",
+            "Pharmacist": "read",
+            "Insurance officer": "read",
+            "Hospital administrator": "read",
+            "IT administrator": "read",
+        },
+    ),
+    ModuleRBACManifest(
+        module="ai_pilots",
+        role_levels={
+            "Front office": "read",
+            "Doctor": "write",
+            "Nurse": "read",
+            "Pharmacist": "read",
+            "Storekeeper / purchase": "read",
+            "Cashier / billing": "write",
+            "Insurance officer": "write",
+            "Hospital administrator": "approve",
+            "IT administrator": "read",
+        },
+        extra_actions=("configure", "review", "manage_consent"),
+        extra_grants={
+            "Hospital administrator": ("configure", "review", "manage_consent"),
+            "IT administrator": ("configure",),
+            "Doctor": ("review", "manage_consent"),
+            "Nurse": ("manage_consent",),
+            "Insurance officer": ("review",),
+            "Cashier / billing": ("review",),
+        },
+        permission_names={
+            "ai_pilots.configure": "Configure facility AI pilot opt-in and adapters",
+            "ai_pilots.review": "Accept, edit, or reject AI draft suggestions",
+            "ai_pilots.manage_consent": "Record or withdraw per-patient AI opt-in consent",
+        },
+    ),
 )
 
 MODULE_MANIFESTS: dict[str, ModuleRBACManifest] = {

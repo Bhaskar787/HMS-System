@@ -7,6 +7,7 @@ from django.utils import timezone
 from apps.charges.models import PendingCharge
 from apps.charges.services import capture_charge
 from apps.core.services import next_number
+from apps.platform_ops.outbox import emit_event
 from apps.emr import services as emr
 from apps.emr.bsdate import bs_year
 from apps.identity.selectors import practitioner_for_user
@@ -209,6 +210,7 @@ def discharge(*, facility, admission_id, kind, data, user, request=None, now=Non
         admission.patient.save(update_fields=["status"])
     capture_bed_time(admission, now)
     audit(request, user, facility, "ipd.admission.discharged", "admission", admission.pk, outcome=kind)
+    emit_event(facility=facility, event_type="admission.discharged", aggregate_type="admission", aggregate_id=admission.pk, payload={"outcome": kind, "encounter_id": str(admission.encounter_id)})
     return row
 
 

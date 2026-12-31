@@ -23,6 +23,7 @@ from apps.core.models import Facility, FacilityModule
 from apps.core.modules import is_module_enabled
 from apps.core.services import next_number
 from apps.identity.models import PractitionerProfile
+from apps.platform_ops.outbox import emit_event
 
 from .bsdate import bs_year
 from .models import (
@@ -170,6 +171,7 @@ def complete(visit: Visit, now=None):
     encounter.consultation_started_at = encounter.consultation_started_at or now
     encounter.closed_at = now
     encounter.save(update_fields=["status", "consultation_started_at", "closed_at"])
+    emit_event(facility=encounter.facility, event_type="encounter.completed", aggregate_type="encounter", aggregate_id=encounter.pk, payload={"number": encounter.number, "encounter_type": encounter.encounter_type})
     return encounter
 
 
