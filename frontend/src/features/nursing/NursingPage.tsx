@@ -23,7 +23,7 @@ export default function NursingPage() {
   const { data, problem, reload } = useLoad(fetcher, "Could not load the ward.", true);
   const reads = hasPermission(user, "ipd.read");
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care" title="Nursing" description="Admitted patients by bed, doses waiting and shift handover." />
+    <PageHeader title="Nursing" description="Admitted patients by bed, doses waiting and shift handover." />
     <div className="tabs er-tabs" role="tablist" aria-label="Nursing sections">
       {([["patients", "Patients"], ["handovers", "Shift handover"]] as const).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key}
         className={tab === key ? "on" : ""} onClick={() => setTab(key)}>{label}</button>)}

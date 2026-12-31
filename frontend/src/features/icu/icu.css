@@ -1,11 +1,11 @@
 /* Intensive care flowsheet. Lists, facts and forms reuse the er-, ipd- and ot- styles. */
 
-.icu-sheet .data-table th, .icu-sheet .data-table td { padding: 8px 10px; vertical-align: top; font-size: calc(13px * var(--hms-text-scale, 1)); }
+.icu-sheet .data-table th, .icu-sheet .data-table td { padding: 8px 10px; vertical-align: top; font-size: var(--fs-sm); }
 .icu-sheet .data-table th[scope="row"] { font-variant-numeric: tabular-nums; }
 .icu-sheet .data-table td:nth-child(2), .icu-sheet .data-table td:nth-child(3) { min-width: 190px; }
 .icu-sheet .data-table .icu-number { min-width: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
-.icu-sheet .icu-missing, .icu-sheet .icu-missing:hover { background: #fff5f4; }
-.icu-missing strong { color: #b3201f; }
-.icu-sheet .icu-outside { background: #f7f9fc; }
+.icu-sheet .icu-missing, .icu-sheet .icu-missing:hover { background: var(--danger-soft); }
+.icu-missing strong { color: var(--danger); }
+.icu-sheet .icu-outside { background: var(--surface-2); }
 .icu-form { min-width: 0; margin: 0; padding: 0; border: 0; }
 .icu-form legend { margin-bottom: 8px; padding: 0; font-weight: 600; }

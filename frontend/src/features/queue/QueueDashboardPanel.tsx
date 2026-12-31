@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { authorizationScope, canUseQueue } from "../auth/access";
+import { LoadingState } from "../../shared/components/ui";
 import { api } from "../../shared/api/client";
 import { routes } from "../../app/routePaths";
 import type { TicketStatus } from "./api";
@@ -42,7 +43,7 @@ export default function QueueDashboardPanel({ date }: { date: string }) {
       <Link to={ownQueue ? routes.myQueue : routes.walkIn}>{ownQueue ? "Open my queue" : "Open tickets"}</Link></header>
     {failed ? <p className="home-note" role="alert">Walk-in numbers could not be loaded.{" "}
         <button type="button" className="home-link" onClick={() => setRevision(n => n + 1)}>Try again</button></p>
-      : !data ? <p className="home-note" role="status">Loading walk-ins…</p>
+      : !data ? <LoadingState label="Loading walk-ins…" />
       : data.counts.total === 0 ? <p className="home-note">No walk-in patients yet.</p>
       : <>
         <dl className="home-counts">{main.map(item => <div key={item.key}><dt>{item.label}</dt><dd>{data.counts[item.key].toLocaleString()}</dd></div>)}</dl>

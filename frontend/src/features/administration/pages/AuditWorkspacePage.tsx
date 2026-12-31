@@ -27,7 +27,7 @@ export default function AuditWorkspacePage({ kind }: { kind: Kind }) {
   const { user } = useAuth();
   if (!user) return null;
   return <div className="page-stack">
-    <PageHeader eyebrow="Administration" title="Roles & permissions" description="Review permission changes and security activity." />
+    <PageHeader title="Roles & permissions" description="Review permission changes and security activity." />
     <RBACWorkspaceTabs user={user} />
     <AuditTable key={kind + authorizationScope(user)} kind={kind} />
   </div>;

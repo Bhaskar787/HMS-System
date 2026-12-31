@@ -1,16 +1,17 @@
 import "./home.css";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../features/auth/AuthProvider";
-import { authorizationScope, canUseQueue, hasPermission, isModuleEnabled } from "../features/auth/access";
+import { authorizationScope, canOpenEmergency, canOpenInpatients, canUseQueue, hasPermission, isModuleEnabled } from "../features/auth/access";
 import { fetchPatientDirectory } from "../features/patients/api";
 import { fetchAppointmentPage, type Appointment } from "../features/scheduling/api";
 import { appointmentStatusLabel } from "../features/scheduling/appointmentPresentation";
 import QueueDashboardPanel from "../features/queue/QueueDashboardPanel";
-import HmsCommandDialog from "../shared/components/HmsCommandDialog";
+import { LoadingState } from "../shared/components/ui";
 import { formatHospitalTime } from "../shared/formatting";
 import DashboardFacilitySelector from "./DashboardFacilitySelector";
-import { dashboardShortcuts, homeActions } from "./workspaceAccess";
+import { BedsNow, EmergencyNow } from "./HomeCarePanels";
+import { homeActions } from "./workspaceAccess";
 import { routes } from "./routePaths";
 
 const TIME_ZONE = "Asia/Kathmandu";
@@ -25,7 +26,7 @@ function displayDay(day: string) {
 }
 function greeting() {
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", hourCycle: "h23" }).format(new Date()));
-  return hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 }
 
 type Schedule = { next: Appointment[]; active: number; arrived: number; completed: number };
@@ -57,7 +58,7 @@ function AppointmentsPanel({ date, today, ownName }: { date: string; today: stri
     <header><h2 id="home-appointments">{date === today ? "Next appointments" : "Appointments"}</h2><Link to={date === today ? routes.appointments : `${routes.appointments}?date=${date}`}>See all</Link></header>
     {failed ? <p className="home-note" role="alert">Appointments could not be loaded.{" "}
         <button type="button" className="home-link" onClick={() => setRevision(n => n + 1)}>Try again</button></p>
-      : !data ? <p className="home-note" role="status">Loading appointments…</p>
+      : !data ? <LoadingState label="Loading appointments…" />
       : <>
         {data.next.length > 0 ? <ul className="home-list">{data.next.map(item => <li key={item.id}>
             <time dateTime={item.start_at}>{formatHospitalTime(item.start_at)}</time>
@@ -88,31 +89,34 @@ export default function DashboardPage() {
   const today = kathmanduToday();
   const [picked, setPicked] = useState<string | null>(null);
   const date = picked ?? today;
-  const shortcuts = useMemo(() => dashboardShortcuts(user), [user]);
   const actions = homeActions(user);
   if (!user) return null;
   const scope = `${authorizationScope(user)}:${department ?? ""}`;
   const appointments = isModuleEnabled(user, "appointments") && hasPermission(user, "appointments.read");
   const walkIns = canUseQueue(user, "queue.read");
+  const emergency = date === today && canOpenEmergency(user) && hasPermission(user, "emergency.read");
+  const beds = date === today && canOpenInpatients(user) && hasPermission(user, "ipd.read");
+  const panels = [appointments, walkIns, emergency, beds].filter(Boolean).length;
   const registers = isModuleEnabled(user, "registration") && hasPermission(user, "registration.read") && hasPermission(user, "registration.write");
   const firstName = user.staff?.full_name?.trim().split(/\s+/)[0] || user.username;
   return <div className="home">
     <header className="home-heading">
-      <div><h1>Good {greeting()}, {firstName}</h1>
+      <div><h1>{greeting()}, {firstName}</h1>
         <p>{date === today ? `Today, ${displayDay(date)}` : displayDay(date)}{registers && <NewPatients key={scope} date={date} />}</p></div>
       <div className="home-tools"><DashboardFacilitySelector />
         {(appointments || walkIns) && <label className="home-date"><span className="sr-only">Show another day</span>
           <input type="date" value={date} onChange={event => { const next = event.target.value; setPicked(next && next !== today ? next : null); }} /></label>}
-        {date !== today && <button type="button" className="home-link" onClick={() => setPicked(null)}>Back to today</button>}
-        {shortcuts.length > 0 && <HmsCommandDialog items={shortcuts} />}</div>
+        {date !== today && <button type="button" className="home-link" onClick={() => setPicked(null)}>Back to today</button>}</div>
     </header>
     {actions.length > 0 && <nav className="home-actions" aria-label="Common tasks">
       {actions.map((action, index) => <Link key={action.to} to={action.to} className={index === 0 ? "is-main" : ""}>{action.label}</Link>)}</nav>}
-    {(appointments || walkIns) && <div className={`home-panels ${appointments && walkIns ? "" : "is-single"}`}>
+    {panels > 0 && <div className={`home-panels ${panels === 1 ? "is-single" : appointments ? "has-lead" : ""}`}>
       {appointments && <AppointmentsPanel key={scope} date={date} today={today} ownName={user.staff?.full_name} />}
       {walkIns && <QueueDashboardPanel key={`queue:${scope}`} date={date} />}
+      {emergency && <EmergencyNow key={`er:${scope}`} />}
+      {beds && <BedsNow key={`beds:${scope}`} />}
     </div>}
-    {!actions.length && !appointments && !walkIns && <section className="home-panel"><header><h2>Nothing to open yet</h2></header>
+    {!actions.length && panels === 0 && <section className="home-panel"><header><h2>Nothing to open yet</h2></header>
       <p className="home-note">Your account has no work areas. Ask your hospital administrator to give you a role.</p></section>}
   </div>;
 }

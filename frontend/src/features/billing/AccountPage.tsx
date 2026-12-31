@@ -32,7 +32,7 @@ export default function AccountPage() {
   const deposits = account?.deposits_on && isModuleEnabled(user, "cashier") && hasPermission(user, "deposits.read");
   const due = account?.invoices.filter((row) => row.status === "finalised").reduce((sum, row) => sum + Math.max(0, paisa(row.balance) ?? 0), 0) ?? 0;
   return <div className="page-stack">
-    <PageHeader eyebrow="Billing" title={account?.patient.name ?? "Patient account"} description={account && `${account.patient.uhid}, ${patientSexLabel(account.patient.sex)}, born ${patientDate(account.patient.dob)}`}
+    <PageHeader title={account?.patient.name ?? "Patient account"} description={account && `${account.patient.uhid}, ${patientSexLabel(account.patient.sex)}, born ${patientDate(account.patient.dob)}`}
       actions={<Link className="button button-secondary" to="/billing">All patients</Link>} />
     <LoadStatus data={data} problem={problem} reload={reload} label="Loading account…" />
     {receipt && <ReceiptSlip receipt={receipt} onClose={() => setReceipt(null)} />}

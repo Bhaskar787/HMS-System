@@ -41,7 +41,7 @@ function Sheet({ id }: { id: string }) {
   const stale = Boolean(date) && data.date !== date;
   const move = (next: string) => { setCorrecting(null); setDate(next); };
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care · Intensive care" title={patient.name}
+    <PageHeader title={patient.name}
       description={`${patient.uhid} · ${admission.number} · ${patientSexLabel(patient.sex)}, ${ageText(patient.dob, patient.dob_is_estimated, Date.parse(data.now))}`}
       actions={<>{back}{hasPermission(user, "ipd.read") && <Link className="button button-secondary" to={`/inpatients/${id}`}>Admission</Link>}</>} />
     <div className="er-summary"><Badge tone={here ? "info" : "neutral"}>{here ? "In the unit" : "Has left the unit"}</Badge><span>{placeText(admission.bed)}</span><span>{admission.doctor_name}</span>

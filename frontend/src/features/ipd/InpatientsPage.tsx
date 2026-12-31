@@ -25,7 +25,7 @@ export default function InpatientsPage() {
   ];
   const [tab, setTab] = useState<Tab>(tabs[0]?.[0] ?? "board");
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care" title="Inpatients" description="Beds, admissions, transfers and discharge." />
+    <PageHeader title="Inpatients" description="Beds, admissions, transfers and discharge." />
     {tabs.length > 1 && <div className="tabs er-tabs" role="tablist" aria-label="Inpatient sections">
       {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key}
         className={tab === key ? "on" : ""} onClick={() => setTab(key)}>{label}</button>)}

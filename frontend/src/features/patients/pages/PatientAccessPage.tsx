@@ -103,7 +103,7 @@ export default function PatientAccessPage() {
   const pageRefreshing = loadResult.key !== loadKey;
 
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient authorization" title="Department access" description="Request, independently approve and revoke time-limited access to patient records." />
+    <PageHeader title="Department access" description="Request, independently approve and revoke time-limited access to patient records." />
     {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
     {notice && <FeedbackMessage kind="notice">{notice}</FeedbackMessage>}
     {canRequest && <Card><h2>Request access</h2><p>Use an already authorized patient reference. If you cannot find the patient, contact central registration.</p>

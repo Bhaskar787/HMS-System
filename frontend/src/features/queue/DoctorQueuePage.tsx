@@ -60,7 +60,7 @@ export default function DoctorQueuePage() {
   const next = queue?.waiting[0];
 
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care · Queue" title="My walk-in queue"
+    <PageHeader title="My walk-in queue"
       description={queue ? `${queue.doctor_name} · ${queue.date}. Patients appear here once they have arrived; priority patients come first.` : "Your walk-in patients for today."}
       actions={<Button variant="secondary" type="button" disabled={busy} onClick={() => void reload()}>Refresh</Button>} />
 

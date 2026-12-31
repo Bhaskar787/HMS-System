@@ -20,7 +20,7 @@ export default function BillingPage() {
   ];
   const [tab, setTab] = useState<Tab>("patients");
   return <div className="page-stack">
-    <PageHeader eyebrow="Billing" title="Billing" description="Price the work done, issue invoices and follow what is due." />
+    <PageHeader title="Billing" description="Price the work done, issue invoices and follow what is due." />
     <div className="tabs er-tabs" role="tablist" aria-label="Billing sections">
       {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>{label}</button>)}
     </div>

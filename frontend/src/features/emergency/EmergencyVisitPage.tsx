@@ -44,7 +44,7 @@ export default function EmergencyVisitPage() {
   const wait = waitState(visit, now);
   const { patient } = visit;
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care · Emergency visit" title={patient.name}
+    <PageHeader title={patient.name}
       description={`${patient.uhid} · ${visit.number} · ${patientSexLabel(patient.sex)}, ${ageText(patient.dob, patient.dob_is_estimated, now)}`}
       actions={<>{back}{visit.is_my_patient && isModuleEnabled(user, "emr") && hasPermission(user, "emr.read")
         && <Link className="button button-primary" to={`/visits/${visit.encounter_id}`}>Notes and prescriptions</Link>}</>} />

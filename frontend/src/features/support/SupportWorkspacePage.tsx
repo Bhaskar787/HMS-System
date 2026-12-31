@@ -243,7 +243,7 @@ export default function SupportWorkspacePage() {
   if (!sections.length || !currentTab) {
     return (
       <div className="page-stack">
-        <PageHeader eyebrow="SUPPORT SERVICES" title="Support operations" />
+        <PageHeader title="Support operations" />
         <Card><EmptyState title="No support modules available" description="Enable a support module and grant read access to view this workspace." /></Card>
       </div>
     );
@@ -254,12 +254,11 @@ export default function SupportWorkspacePage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="SUPPORT SERVICES"
         title="Support operations"
         description="Manage CSSD sterilisation, dietary kitchen lists, housekeeping & laundry, ambulance dispatch, biomedical assets, MRD registers, and feedback SLAs."
       />
 
-      <div className="rbac-tabs" role="tablist" aria-label="Support service sections">
+      <div className="tabs" role="tablist" aria-label="Support service sections">
         {sections.map((section) => (
           <button
             key={section.key}

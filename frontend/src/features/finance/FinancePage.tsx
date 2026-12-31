@@ -140,7 +140,6 @@ export default function FinancePage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="FINANCE & GENERAL LEDGER"
         title="Accounts & General Ledger"
         description="Double-entry GL, fiscal period locks, billing/claims/stores sync, bank reconciliation, financial statements and doctor payouts."
       />

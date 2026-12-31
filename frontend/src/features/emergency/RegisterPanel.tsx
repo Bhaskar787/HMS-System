@@ -81,7 +81,7 @@ export default function RegisterPanel() {
       <Button type="submit" variant="secondary" disabled={busy}>Search</Button>
     </form>}
     {mode === "existing" && results && (results.length === 0
-      ? <p className="field-help">No matching patient. Do not wait: register them as {canCreate ? "a new or " : "an "}unknown patient.</p>
+      ? <p className="field-help">{canCreate ? "No matching patient. Do not wait: register them as a new or unknown patient." : "No matching patient. Do not wait: register them as an unknown patient."}</p>
       : <ul className="er-results">{results.map((patient) => <li key={patient.id}><label>
         <input type="radio" name="er-patient" checked={chosen?.id === patient.id} onChange={() => setChosen(patient)} />
         <span><strong>{patient.name}</strong> {patient.uhid} · {patientSexLabel(patient.sex)} · born {patientDate(patient.dob)}</span>

@@ -181,7 +181,6 @@ export default function ReportsPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow={t("reports.eyebrow")}
         title={t("reports.title")}
         description={t("reports.description")}
       />
@@ -503,7 +502,7 @@ export default function ReportsPage() {
                           onDragStart={() => setDragCol(colKey)}
                           onDragOver={(e) => e.preventDefault()}
                           onDrop={() => dropColumnOn(colKey)}
-                          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 10px", border: "1px dashed #cbd5e1", borderRadius: 8, cursor: "grab" }}
+                          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 10px", border: "1px dashed var(--line-strong)", borderRadius: 8, cursor: "grab" }}
                         >
                           <span>☰ <strong>{colMeta?.label ?? colKey}</strong></span>
                           <span style={{ display: "flex", gap: 4 }}>

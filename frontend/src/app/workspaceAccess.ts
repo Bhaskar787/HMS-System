@@ -201,3 +201,44 @@ export function sidebarGroups(user: Me | null): NavigationGroup[] {
   ];
   return groups;
 }
+
+/** Pages each role opens most, in order. Anyone else gets the first pages of the default list they can open. */
+const PHONE_TABS: Record<string, string[]> = {
+  "Doctor": [routes.myQueue, routes.appointments, routes.patientDirectory],
+  "Nurse": [routes.nursing, routes.inpatients, routes.emergency],
+  "Front office": [routes.walkIn, routes.appointments, routes.patientDirectory],
+  "Cashier / billing": [routes.cashier, routes.billing],
+  "Insurance officer": [routes.claims, routes.billing],
+  "Accounts manager": [routes.finance, routes.reports, routes.billing],
+  "Lab technologist": ["/laboratory", routes.microbiology, routes.bloodBank],
+  "Pathologist": ["/laboratory", routes.microbiology, routes.bloodBank],
+  "Radiologist": [routes.radiology],
+  "Pharmacist": [routes.pharmacy, routes.narcotics, routes.stores],
+  "Storekeeper / purchase": [routes.stores],
+};
+const PHONE_DEFAULT = [routes.patientDirectory, routes.appointments, routes.emergency, routes.inpatients];
+const PHONE_LABELS: Record<string, string> = {
+  [routes.myQueue]: "My queue", [routes.walkIn]: "Walk-in", [routes.appointments]: "Bookings", [routes.narcotics]: "Controlled",
+  [routes.stores]: "Stores", [routes.finance]: "Accounts", [routes.reports]: "Reports", [routes.claims]: "Claims",
+  [routes.microbiology]: "Microbiology", [routes.radiology]: "Radiology", "/laboratory": "Laboratory",
+};
+
+/** Home and up to three pages for the bar at the bottom of phone screens. Only pages already in this person's menu. */
+export function phoneTabs(user: Me | null): NavigationItem[] {
+  const menu = sidebarGroups(user).flatMap((group) => group.items);
+  // Someone with many roles, such as an administrator, has no single daily page: use the default list.
+  const roles = [...new Set(user?.roles.map((role) => role.role) ?? [])];
+  const wanted = [...(roles.length <= 2 ? roles.flatMap((role) => PHONE_TABS[role] ?? []) : []), ...PHONE_DEFAULT];
+  const chosen = [...new Set(wanted)].flatMap((to) => menu.filter((item) => item.to === to)).slice(0, 3);
+  return [...menu.filter((item) => item.to === routes.home), ...chosen].map((item) => ({ ...item, label: PHONE_LABELS[item.to] ?? item.label }));
+}
+
+/** Everything this person can open, for the Ctrl+K palette: described shortcuts first, then the rest of the menu. */
+export function commandItems(user: Me | null): Pick<WorkspaceShortcut, "title" | "description" | "to" | "label">[] {
+  const described = dashboardShortcuts(user);
+  const known = new Set(described.map((item) => item.to));
+  const menu = sidebarGroups(user).flatMap((group) => group.items
+    .filter((item) => !known.has(item.to))
+    .map((item) => ({ title: item.label, description: "", to: item.to, label: group.title || "Workspace" })));
+  return [...described, ...menu];
+}

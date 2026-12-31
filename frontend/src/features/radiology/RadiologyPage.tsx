@@ -3,7 +3,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { hasPermission, isModuleEnabled } from "../auth/access";
 import { searchPatients, type PatientSearchResult } from "../patients/api";
 import FeedbackMessage from "../../shared/components/FeedbackMessage";
-import { Badge, Button, Card, EmptyState, PageHeader } from "../../shared/components/ui";
+import { Badge, Button, Card, EmptyState, PageHeader, LoadingState  } from "../../shared/components/ui";
 import {
   addReportAddendum, authoriseReport, cancelImagingOrder, createModality, createProcedure,
   createTemplate, fetchImagingOrders, fetchModalities, fetchMwl, fetchPacsConfig,
@@ -117,11 +117,10 @@ export default function RadiologyPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="DIAGNOSTICS · RIS & PACS"
         title="Radiology & imaging"
         description="Place imaging orders, run modality worklist & MPPS, log radiation dose, and authorise versioned reports."
       />
-      <div className="rbac-tabs" role="tablist" aria-label="Radiology sections">
+      <div className="tabs" role="tablist" aria-label="Radiology sections">
         {([
           ["orders", "Orders & reporting"],
           ["mwl", "Modality worklist (MWL)"],
@@ -136,7 +135,7 @@ export default function RadiologyPage() {
 
       {error && <FeedbackMessage kind="error">{error}</FeedbackMessage>}
       {notice && <FeedbackMessage kind="notice">{notice}</FeedbackMessage>}
-      {loading && <Card><p className="loading-state" role="status">Loading radiology workspace…</p></Card>}
+      {loading && <Card><LoadingState label="Loading radiology workspace…" /></Card>}
 
       {!loading && tab === "orders" && (
         <>

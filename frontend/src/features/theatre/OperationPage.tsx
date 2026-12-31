@@ -52,7 +52,7 @@ function OperationView({ id }: { id: string }) {
   const panel = { data, onChange: setData };
   const { patient } = data;
   return <div className="page-stack">
-    <PageHeader eyebrow="Patient care · Operation" title={patient.name}
+    <PageHeader title={patient.name}
       description={`${patient.uhid} · ${data.number} · ${patientSexLabel(patient.sex)}, ${ageText(patient.dob, patient.dob_is_estimated, now)}`} actions={back} />
     <LoadStatus data={data} problem={problem} reload={reload} label="" />
     <div className="er-summary">

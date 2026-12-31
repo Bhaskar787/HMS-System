@@ -22,7 +22,7 @@ export default function PharmacyWorkspacePage() {
   ] as const).filter(([, , permission]) => hasPermission(user, permission));
   const [tab, setTab] = useState<Tab>(tabs[0]?.[0] ?? "expiry");
   return <div className="page-stack pharmacy-page">
-    <PageHeader eyebrow="PHARMACY & SUPPLY" title="Pharmacy" description="Dispense prescriptions, take returns and watch expiry dates." />
+    <PageHeader title="Pharmacy" description="Dispense prescriptions, take returns and watch expiry dates." />
     <div className="tabs" role="tablist" aria-label="Pharmacy sections">
       {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>{label}</button>)}
     </div>
