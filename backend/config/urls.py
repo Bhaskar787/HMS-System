@@ -113,6 +113,8 @@ urlpatterns = [
     path("api/v1/billing/", include("apps.billing.urls")),
     path("api/v1/cashier/", include("apps.billing.cashier_urls")),
     path("api/v1/deposits/", include("apps.billing.deposit_urls")),
+    path("api/v1/ot/", include("apps.ot.urls")),
+    path("api/v1/icu/", include("apps.icu.urls")),
     path("api/v1/stores/", include("apps.stores.urls")),
     path("api/v1/pharmacy/", include("apps.pharmacy.urls")),
     path("api/v1/narcotics/", include("apps.pharmacy.narcotics_urls")),
