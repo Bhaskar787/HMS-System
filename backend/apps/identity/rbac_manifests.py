@@ -341,20 +341,50 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
         module="radiology",
         role_levels={
             "Doctor": "read",
+            "Nurse": "read",
             "Radiologist": "approve",
             "Insurance officer": "read",
+            "Hospital administrator": "write",
+        },
+        extra_actions=("order", "perform", "configure"),
+        extra_grants={
+            "Doctor": ("order",),
+            "Radiologist": ("order", "perform"),
+            "Hospital administrator": ("configure",),
+        },
+        permission_names={
+            "radiology.order": "Place and cancel imaging orders",
+            "radiology.perform": "Schedule, update MPPS, log radiation dose, and draft radiology reports",
+            "radiology.configure": "Configure imaging modalities, procedures, and report templates",
         },
     ),
     ModuleRBACManifest(
         module="pacs",
-        role_levels={"Doctor": "read", "Radiologist": "write"},
+        role_levels={"Doctor": "read", "Radiologist": "write", "Hospital administrator": "write"},
+        extra_actions=("configure",),
+        extra_grants={"Radiologist": ("configure",), "Hospital administrator": ("configure",)},
+        permission_names={"pacs.configure": "Configure facility PACS viewer and DICOMweb integration"},
     ),
     ModuleRBACManifest(
         module="blood_bank",
         role_levels={
             "Doctor": "read",
+            "Nurse": "read",
             "Lab technologist": "write",
             "Pathologist": "approve",
+            "Hospital administrator": "read",
+        },
+        extra_actions=("request", "transfuse", "configure"),
+        extra_grants={
+            "Doctor": ("request", "transfuse"),
+            "Nurse": ("transfuse",),
+            "Pathologist": ("configure",),
+            "Hospital administrator": ("configure",),
+        },
+        permission_names={
+            "blood_bank.request": "Place and cancel patient blood component requests",
+            "blood_bank.transfuse": "Record bedside transfusion monitoring and haemovigilance reactions",
+            "blood_bank.configure": "Configure facility blood bank eligibility and crossmatch settings",
         },
     ),
     ModuleRBACManifest(
@@ -505,7 +535,23 @@ MODULE_MANIFEST_LIST: tuple[ModuleRBACManifest, ...] = (
     ),
     ModuleRBACManifest(
         module="hr",
-        role_levels={"Hospital administrator": "write"},
+        role_levels={
+            "Hospital administrator": "write",
+            "Accounts manager": "read",
+        },
+        extra_actions=("configure", "roster", "attendance_ingest", "payroll_run", "payroll_approve"),
+        extra_grants={
+            "Hospital administrator": ("configure", "roster", "attendance_ingest", "payroll_run", "payroll_approve"),
+            "Accounts manager": ("payroll_run", "payroll_approve"),
+            "IT administrator": ("attendance_ingest",),
+        },
+        permission_names={
+            "hr.configure": "Configure shift templates, payroll settings, and pay structures",
+            "hr.roster": "Manage duty rosters and view attendance logs",
+            "hr.attendance_ingest": "Ingest biometric and device attendance punches",
+            "hr.payroll_run": "Create and calculate payroll runs",
+            "hr.payroll_approve": "Approve and finalise payroll runs",
+        },
     ),
     ModuleRBACManifest(
         module="cssd",

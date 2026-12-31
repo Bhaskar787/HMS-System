@@ -143,6 +143,10 @@ def inspect_pair(source, canonical, facility):
     deps.update(ot_merge_rows(ids))
     from apps.claims.selectors import merge_blockers as claims_merge_blockers, merge_rows as claims_merge_rows
     deps.update(claims_merge_rows(ids))
+    from apps.radiology.selectors import merge_blockers as rad_merge_blockers, merge_rows as rad_merge_rows
+    deps.update(rad_merge_rows(ids))
+    from apps.blood_bank.selectors import merge_blockers as bb_merge_blockers, merge_rows as bb_merge_rows
+    deps.update(bb_merge_rows(ids))
     from apps.pharmacy.selectors import unresolved_prescriptions
     deps["prescriptions_to_dispense"] = list(unresolved_prescriptions(ids).order_by("pk").values("id", "status"))
     from apps.call_centre.models import Enquiry
@@ -176,7 +180,7 @@ def inspect_pair(source, canonical, facility):
         blockers.append("An open emergency visit exists.")
     if any(r["status"] == AdmissionRequest.Status.PENDING for r in deps["admission_requests"]):
         blockers.append("A pending admission request exists.")
-    blockers += ipd_merge_blockers(deps) + billing_merge_blockers(deps) + ot_merge_blockers(deps) + claims_merge_blockers(deps)
+    blockers += ipd_merge_blockers(deps) + billing_merge_blockers(deps) + ot_merge_blockers(deps) + claims_merge_blockers(deps) + rad_merge_blockers(deps) + bb_merge_blockers(deps)
     if deps["prescriptions_to_dispense"]:
         blockers.append("Prescriptions are waiting at the pharmacy. Dispense or close them first.")
     if deps["open_enquiries"]:

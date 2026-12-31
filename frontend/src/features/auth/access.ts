@@ -54,6 +54,21 @@ export function canOpenReports(user: Me | null): boolean {
     && ["read", "export", "configure"].some((action) => hasPermission(user, `reports.${action}`));
 }
 
+export function canOpenRadiology(user: Me | null): boolean {
+  return isModuleEnabled(user, "radiology")
+    && ["read", "order", "perform", "approve", "configure"].some((action) => hasPermission(user, `radiology.${action}`));
+}
+
+export function canOpenBloodBank(user: Me | null): boolean {
+  return isModuleEnabled(user, "blood_bank")
+    && ["read", "request", "write", "approve", "transfuse", "configure"].some((action) => hasPermission(user, `blood_bank.${action}`));
+}
+
+export function canOpenHr(user: Me | null): boolean {
+  return isModuleEnabled(user, "hr")
+    && ["read", "write", "approve", "configure", "roster", "attendance_ingest", "payroll_run", "payroll_approve"].some((action) => hasPermission(user, `hr.${action}`));
+}
+
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
     user

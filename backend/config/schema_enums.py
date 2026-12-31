@@ -2,9 +2,10 @@
 from importlib import import_module
 
 
-def choices_for(module, model, field):
+def choices_for(module, model, field=""):
     def choices():
-        return getattr(getattr(import_module(module), model), field).choices
+        obj = getattr(import_module(module), model)
+        return (getattr(obj, field) if field else obj).choices
     return choices
 
 
@@ -19,8 +20,10 @@ ENUMS = {
     "AdmissionOutcome": choices_for("apps.ipd.models", "Discharge", "Kind"),
     "DoseOutcome": choices_for("apps.ipd.models", "DoseRecord", "Outcome"),
     "FluidKind": choices_for("apps.ipd.models", "FluidEntry", "Kind"),
+    "FluidDirection": choices_for("apps.ipd.models", "FluidEntry", "Direction"),
     "MedicationOrderStatus": choices_for("apps.ipd.models", "MedicationOrder", "Status"),
     "OperationStatus": choices_for("apps.ot.models", "Operation", "Status"),
+    "OperationUrgency": choices_for("apps.ot.models", "Operation", "Urgency"),
     "TheatreEntryKind": choices_for("apps.ot.models", "TheatreEntry", "Kind"),
     "OperationConsentKind": choices_for("apps.ot.models", "OperationConsent", "Kind"),
     "SignedDocumentStatus": (("none", "Not started"), ("draft", "Draft"), ("signed", "Signed")),
@@ -86,4 +89,30 @@ ENUMS = {
     "BankStatementLineStatus": choices_for("apps.finance.models", "BankStatementLine", "Status"),
     "DoctorShareType": choices_for("apps.finance.models", "DoctorShareRule", "ShareType"),
     "DoctorPayoutStatus": choices_for("apps.finance.models", "DoctorPayoutStatement", "Status"),
+    "RadiologyModalityType": choices_for("apps.radiology.models", "Modality", "Type"),
+    "ImagingOrderPriority": choices_for("apps.radiology.models", "ImagingOrder", "Priority"),
+    "ImagingOrderStatus": choices_for("apps.radiology.models", "ImagingOrder", "Status"),
+    "ImagingPregnancyStatus": choices_for("apps.radiology.models", "ImagingOrder", "PregnancyStatus"),
+    "ImagingContrastScreen": choices_for("apps.radiology.models", "ImagingOrder", "ContrastScreen"),
+    "ImagingReportStatus": choices_for("apps.radiology.models", "ImagingReport", "Status"),
+    "BloodAboGroup": choices_for("apps.blood_bank.models", "AboGroup", ""),
+    "BloodRhFactor": choices_for("apps.blood_bank.models", "RhFactor", ""),
+    "BloodComponentType": choices_for("apps.blood_bank.models", "ComponentType", ""),
+    "BloodDonorDeferralStatus": choices_for("apps.blood_bank.models", "BloodDonor", "DeferralStatus"),
+    "BloodTtiMarkerResult": choices_for("apps.blood_bank.models", "BloodDonation", "MarkerResult"),
+    "BloodTtiStatus": choices_for("apps.blood_bank.models", "BloodDonation", "TtiStatus"),
+    "BloodComponentStatus": choices_for("apps.blood_bank.models", "BloodComponent", "Status"),
+    "BloodRequestUrgency": choices_for("apps.blood_bank.models", "BloodRequest", "Urgency"),
+    "BloodRequestStatus": choices_for("apps.blood_bank.models", "BloodRequest", "Status"),
+    "BloodCrossMatchResult": choices_for("apps.blood_bank.models", "CrossMatch", "Compatibility"),
+    "TransfusionRecordStatus": choices_for("apps.blood_bank.models", "TransfusionRecord", "Status"),
+    "TransfusionReactionSeverity": choices_for("apps.blood_bank.models", "TransfusionReaction", "Severity"),
+    "HrCredentialCouncil": choices_for("apps.hr.models", "CredentialRecord", "Council"),
+    "HrCredentialStatus": choices_for("apps.hr.models", "CredentialRecord", "VerificationStatus"),
+    "HrPrivilegeStatus": choices_for("apps.hr.models", "ClinicalPrivilege", "Status"),
+    "HrRosterStatus": choices_for("apps.hr.models", "DutyRoster", "Status"),
+    "HrAttendanceDirection": choices_for("apps.hr.models", "AttendanceLog", "Direction"),
+    "HrPayrollSsfBase": choices_for("apps.hr.models", "PayrollConfig", "SsfBase"),
+    "HrPayRunStatus": choices_for("apps.hr.models", "PayRun", "Status"),
+    "HrClearanceStatus": choices_for("apps.hr.models", "StaffClearance", "Status"),
 }
