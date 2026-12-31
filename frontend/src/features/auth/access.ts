@@ -39,6 +39,12 @@ export function canOpenMicrobiology(user: Me | null): boolean {
     && ["write", "approve", "configure", "antibiogram"].some((action) => hasPermission(user, `microbiology.${action}`));
 }
 
+export const SUPPORT_MODULES = ["cssd", "dietary", "housekeeping", "ambulance", "biomedical", "mrd", "feedback"] as const;
+
+export function canOpenSupport(user: Me | null): boolean {
+  return SUPPORT_MODULES.some((moduleCode) => isModuleEnabled(user, moduleCode) && hasPermission(user, `${moduleCode}.read`));
+}
+
 function isOwnFacilityDoctor(user: Me | null): boolean {
   return Boolean(
     user

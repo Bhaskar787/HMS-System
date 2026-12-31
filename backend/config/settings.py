@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "apps.billing",
     "apps.pharmacy",
     "apps.call_centre",
+    "apps.support",
 ]
 
 MIDDLEWARE = [
@@ -139,6 +140,8 @@ REST_FRAMEWORK = {
         "portal_availability": env("PORTAL_AVAILABILITY_RATE", default="60/min"),
         "portal_booking": env("PORTAL_BOOKING_RATE", default="10/min"),
         "portal_cancel": env("PORTAL_CANCEL_RATE", default="20/min"),
+        "portal_payment": env("PORTAL_PAYMENT_RATE", default="20/min"),
+        "portal_share_read": env("PORTAL_SHARE_READ_RATE", default="60/min"),
         "portal_auth": "20/min",       # patient register / link / login, per IP
         "analyzer_intake_ip": "240/min",
         "analyzer_intake_device": "120/min",

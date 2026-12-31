@@ -66,10 +66,17 @@ def portal_capabilities():
                 if settings.PORTAL_FACILITY_CODE else None)
     available = bool(facility and is_module_enabled(facility, "portal"))
     appointments = available and is_module_enabled(facility, "appointments")
+    billing = available and is_module_enabled(facility, "billing")
+    deposits = available and is_module_enabled(facility, "deposits")
+    queue = available and is_module_enabled(facility, "queue")
     return {
         "portal_available": available,
         "registration_available": available and is_module_enabled(facility, "registration"),
         "appointments_available": appointments,
         "online_confirmation_available": appointments and demo_confirmation_enabled(),
         "booking_available": appointments and demo_confirmation_enabled(),
+        "queue_available": queue,
+        "billing_available": billing,
+        "deposits_available": deposits,
+        "online_payments_available": (billing or deposits) and settings.PAYMENT_MODE == "demo",
     }

@@ -30,7 +30,8 @@ def portal_deployment_checks(app_configs, **kwargs):
             if not valid:
                 findings.append(Error("Patient mobile verification provider is invalid.", id="portal.E002"))
     for name in ("portal_capabilities", "portal_patient", "portal_patient_ip",
-                 "portal_availability", "portal_booking", "portal_cancel"):
+                 "portal_availability", "portal_booking", "portal_cancel",
+                 "portal_payment", "portal_share_read"):
         rate = settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].get(name, "")
         if not re.fullmatch(r"[1-9][0-9]*/(?:s|sec|second|m|min|minute|h|hour|d|day)", rate):
             findings.append(Error("A patient portal throttle rate is invalid.", id="portal.E003"))

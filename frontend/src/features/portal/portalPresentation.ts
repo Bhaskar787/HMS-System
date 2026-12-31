@@ -24,3 +24,32 @@ export function portalAppointmentActions(
       item.demo_confirmation_enabled && item.status === "held"),
   };
 }
+
+export function canJoinTeleconsult(
+  item: { teleconsult_status?: string | null; teleconsult_can_join?: boolean },
+  capabilities: { portal_available: boolean } | null,
+): boolean {
+  return Boolean(
+    capabilities?.portal_available &&
+    item.teleconsult_can_join &&
+    ["scheduled", "live"].includes(item.teleconsult_status ?? ""),
+  );
+}
+
+export function portalP3Sections(capabilities: {
+  portal_available: boolean;
+  queue_available?: boolean;
+  billing_available?: boolean;
+  deposits_available?: boolean;
+} | null) {
+  const portal = Boolean(capabilities?.portal_available);
+  return {
+    queue: Boolean(portal && capabilities?.queue_available),
+    payments: Boolean(portal && (capabilities?.billing_available || capabilities?.deposits_available)),
+    shareLinks: portal,
+  };
+}
+
+export function isInvoicePayable(balance: string, onlinePaymentsEnabled: boolean): boolean {
+  return onlinePaymentsEnabled && Number(balance) > 0;
+}

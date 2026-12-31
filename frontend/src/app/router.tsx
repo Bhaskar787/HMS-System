@@ -2,7 +2,7 @@
 import { createBrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
-import { AdminFeatureAccessRoute, AuthenticatedRoute, EmergencyRoute, FacilityAuditRoute, IcuRoute, InpatientsRoute, MicrobiologyRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SystemSuperuserRoute, TheatreRoute } from "./RouteGuards";
+import { AdminFeatureAccessRoute, AuthenticatedRoute, EmergencyRoute, FacilityAuditRoute, IcuRoute, InpatientsRoute, MicrobiologyRoute, ModuleRoute, NursingRoute, OwnClinicSessionsRoute, OwnPractitionerSetupRoute, PatientAccessRoute, PermissionRoute, QueuePermissionRoute, PublicOnlyRoute, SupportRoute, SystemSuperuserRoute, TheatreRoute } from "./RouteGuards";
 import { NotFoundPage, PasswordChangeRequiredPage, UnauthorizedPage } from "./Pages";
 import { routes, staffReturnPath } from "./routePaths";
 
@@ -40,6 +40,10 @@ const PortalGuard = lazy(() => import("../features/portal/PortalPages").then(m =
 const PortalHomePage = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalHomePage })));
 const PortalBookingPage = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalBookingPage })));
 const PortalAppointmentsPage = lazy(() => import("../features/portal/PortalPages").then(m => ({ default: m.PortalAppointmentsPage })));
+const PortalQueuePage = lazy(() => import("../features/portal/PortalP3Pages").then(m => ({ default: m.PortalQueuePage })));
+const PortalPaymentsPage = lazy(() => import("../features/portal/PortalP3Pages").then(m => ({ default: m.PortalPaymentsPage })));
+const PortalShareLinksPage = lazy(() => import("../features/portal/PortalP3Pages").then(m => ({ default: m.PortalShareLinksPage })));
+const PortalSharedRecordPage = lazy(() => import("../features/portal/PortalP3Pages").then(m => ({ default: m.PortalSharedRecordPage })));
 const PortalReportsPage = lazy(() => import("../features/portal/PortalReportsPage"));
 
 const LabWorkspace = lazy(() => import("../features/laboratory/Workspace"));
@@ -63,6 +67,7 @@ const CallCentrePage = lazy(() => import("../features/call_centre/CallCentrePage
 const StoresWorkspacePage = lazy(() => import("../features/stores/StoresWorkspacePage"));
 const PharmacyWorkspacePage = lazy(() => import("../features/pharmacy/PharmacyWorkspacePage"));
 const NarcoticsPage = lazy(() => import("../features/pharmacy/NarcoticsPage"));
+const SupportWorkspacePage = lazy(() => import("../features/support/SupportWorkspacePage"));
 
 const DashboardPage = lazy(() => import("./DashboardPage"));
 
@@ -84,10 +89,14 @@ function LoginRoute() {
 }
 
 export const router = createBrowserRouter([
+  { path: routes.portalSharedRecord, element: <PortalSharedRecordPage /> },
   { path: routes.portal, element: <PortalGuard />, children: [
     { index: true, element: <PortalHomePage /> },
     { path: "book", element: <PortalBookingPage /> },
     { path: "appointments", element: <PortalAppointmentsPage /> },
+    { path: "queue", element: <PortalQueuePage /> },
+    { path: "payments", element: <PortalPaymentsPage /> },
+    { path: "share", element: <PortalShareLinksPage /> },
     { path: "reports", element: <PortalReportsPage /> },
     { path: "reports/:versionId", element: <PortalReportsPage /> },
     { path: "*", element: <section className="portal-panel"><h1>Page not found</h1><p className="portal-muted">We couldn’t find that patient portal page.</p><div className="portal-actions"><Link className="portal-secondary" to="/portal">Back to portal</Link></div></section> },
@@ -189,6 +198,7 @@ export const router = createBrowserRouter([
     { element: <ModuleRoute module="narcotics" />, children: [
       { element: <PermissionRoute permission="narcotics.read" />, children: [{ path: routes.narcotics, element: <NarcoticsPage /> }] },
     ] },
+    { element: <SupportRoute />, children: [{ path: routes.support, element: <SupportWorkspacePage /> }] },
     { element: <OwnPractitionerSetupRoute />, children: [
       { path: routes.myClinicalSetup, element: <DoctorSetupPage scope="self" /> },
       { path: routes.myClinicalSetupWorkflow, element: <DoctorSetupPage scope="self" /> },
