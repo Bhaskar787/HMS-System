@@ -13,6 +13,7 @@ from django.utils import timezone
 from apps.charges.models import PendingCharge
 from apps.charges.services import cancel_charge, capture_charge
 from apps.core.audit import record_security_event
+from apps.platform_ops.outbox import emit_event
 from apps.core.modules import is_module_enabled
 from apps.emr.models import Prescription
 from apps.patients.models import Patient
@@ -290,6 +291,7 @@ def dispense(*, facility, store, prescription_id, request_id, lines, overrides, 
             "safety_overrides": sorted(alert["kind"] for alert in result["alerts"]),
         },
     )
+    emit_event(facility=facility, event_type="medication.dispensed", aggregate_type="dispense", aggregate_id=row.pk, payload={"number": row.number, "prescription_id": str(prescription.pk), "store": store.code, "lines": len(plans)})
     return row
 
 
